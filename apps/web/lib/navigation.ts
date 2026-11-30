@@ -1,7 +1,16 @@
 export type NavigationIcon =
   | "agent"
+  | "chat"
   | "conversation"
   | "library"
+  | "skills"
+  | "mcp"
+  | "memory"
+  | "runs"
+  | "eval"
+  | "agentrl"
+  | "deepresearch"
+  | "security"
   | "provider"
   | "route"
   | "routeGroups"
@@ -30,6 +39,21 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
       { href: "/agents", label: "Agent", icon: "agent" },
       { href: "/conversations", label: "会话", icon: "conversation" },
       { href: "/resources", label: "资源库", icon: "library" },
+    ],
+  },
+  {
+    id: "opentalos",
+    label: "OpenTalos",
+    items: [
+      { href: "/", label: "对话", icon: "chat" },
+      { href: "/skills", label: "Skills", icon: "skills" },
+      { href: "/mcp", label: "MCP", icon: "mcp" },
+      { href: "/memory", label: "记忆", icon: "memory" },
+      { href: "/runs", label: "运行记录", icon: "runs" },
+      { href: "/eval", label: "Agent 评估", icon: "eval" },
+      { href: "/agentrl", label: "AgentRL", icon: "agentrl" },
+      { href: "/deepresearch", label: "DeepResearch", icon: "deepresearch" },
+      { href: "/security", label: "安全与共享", icon: "security" },
     ],
   },
   {
@@ -98,9 +122,6 @@ export function navigationItemForPath(pathname: string): {
   );
   if (legacy) {
     return { section: "高级功能", label: legacy.label };
-  }
-  if (pathname === "/security") {
-    return { section: "高级功能", label: "安全与共享" };
   }
   return null;
 }

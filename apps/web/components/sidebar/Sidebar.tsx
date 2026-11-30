@@ -7,16 +7,22 @@ import { usePathname } from "next/navigation";
 
 import { SearchModal } from "@/components/search/SearchModal";
 import {
+  ActivityIcon,
+  BeakerIcon,
+  BrainIcon,
   ChartBarIcon,
   KeyIcon,
   LayoutGridIcon,
   LibraryIcon,
+  MessageCircleIcon,
   MessageSquareIcon,
   PuzzleIcon,
   RouteIcon,
   ServerIcon,
   SettingsIcon,
   ShieldIcon,
+  SparklesIcon,
+  TelescopeIcon,
   TerminalIcon,
   XIcon,
 } from "@/components/ui/icons";
@@ -42,8 +48,17 @@ const navLinkCls =
 
 const ICONS: Record<NavigationIcon, ComponentType<SVGProps<SVGSVGElement>>> = {
   agent: TerminalIcon,
+  chat: MessageCircleIcon,
   conversation: MessageSquareIcon,
   library: LibraryIcon,
+  skills: SparklesIcon,
+  mcp: ServerIcon,
+  memory: BrainIcon,
+  runs: ActivityIcon,
+  eval: ChartBarIcon,
+  agentrl: BeakerIcon,
+  deepresearch: TelescopeIcon,
+  security: ShieldIcon,
   provider: KeyIcon,
   route: RouteIcon,
   routeGroups: LayoutGridIcon,

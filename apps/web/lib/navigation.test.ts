@@ -9,6 +9,7 @@ describe("Magpie navigation", () => {
   test("covers all requested sidebar groups", () => {
     expect(NAVIGATION_GROUPS.map((group) => group.label)).toEqual([
       "使用",
+      "OpenTalos",
       "模型",
       "观测",
       "扩展",
@@ -19,6 +20,15 @@ describe("Magpie navigation", () => {
       "Agent",
       "会话",
       "资源库",
+      "对话",
+      "Skills",
+      "MCP",
+      "记忆",
+      "运行记录",
+      "Agent 评估",
+      "AgentRL",
+      "DeepResearch",
+      "安全与共享",
       "供应商",
       "路由",
       "路由组",
@@ -35,8 +45,12 @@ describe("Magpie navigation", () => {
       label: "路由组",
     });
     expect(navigationItemForPath("/skills/date")).toEqual({
-      section: "高级功能",
+      section: "OpenTalos",
       label: "Skills",
+    });
+    expect(navigationItemForPath("/")).toEqual({
+      section: "OpenTalos",
+      label: "对话",
     });
   });
 });

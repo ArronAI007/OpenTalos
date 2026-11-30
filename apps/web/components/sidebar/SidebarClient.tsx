@@ -8,7 +8,7 @@ import { copyText } from "@/lib/clipboard";
 import { sortTasks } from "@/lib/task-sort";
 import { partitionTasks, visibleUngrouped } from "@/lib/task-projects";
 import { TASK_TITLE_UPDATED_EVENT, type TaskTitleUpdatedDetail } from "@/lib/task-events";
-import { ChartBarIcon, KeyIcon, LayoutGridIcon, LibraryIcon, MessageSquareIcon, PencilSquareIcon, PinIcon, PuzzleIcon, RouteIcon, SearchIcon, ServerIcon, SettingsIcon, ShieldIcon, StarIcon, TerminalIcon } from "@/components/ui/icons";
+import { ActivityIcon, BeakerIcon, BrainIcon, ChartBarIcon, KeyIcon, LayoutGridIcon, LibraryIcon, MessageCircleIcon, MessageSquareIcon, PencilSquareIcon, PinIcon, PuzzleIcon, RouteIcon, SearchIcon, ServerIcon, SettingsIcon, ShieldIcon, SparklesIcon, StarIcon, TelescopeIcon, TerminalIcon } from "@/components/ui/icons";
 import { LogoMark } from "./Logo";
 import { TaskListMenu } from "./TaskListMenu";
 import { ArchivedSection } from "./ArchivedSection";
@@ -72,7 +72,7 @@ interface SidebarRailProps {
 export function SidebarRail({ busy, onCreate, onExpand, onOpenSearch, className }: SidebarRailProps) {
   const iconBtn = "rounded-lg p-1.5 text-text-secondary hover:bg-surface hover:text-text";
   return (
-    <nav aria-label="主导航" className={`flex w-14 shrink-0 flex-col items-center gap-1 border-r border-border bg-sidebar p-2 ${className ?? ""}`}>
+    <nav aria-label="主导航" className={`flex w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border bg-sidebar p-2 ${className ?? ""}`}>
       <button type="button" aria-label="打开侧栏" title="打开侧栏" onClick={onExpand} className={iconBtn}>
         <LogoMark />
       </button>
@@ -98,6 +98,35 @@ export function SidebarRail({ busy, onCreate, onExpand, onOpenSearch, className 
       <Link href="/resources" aria-label="资源库" title="资源库" className={iconBtn}>
         <LibraryIcon />
       </Link>
+      <div className="my-1 h-px w-8 shrink-0 bg-border" />
+      <Link href="/" aria-label="对话" title="对话" className={iconBtn}>
+        <MessageCircleIcon />
+      </Link>
+      <Link href="/skills" aria-label="Skills" title="Skills" className={iconBtn}>
+        <SparklesIcon />
+      </Link>
+      <Link href="/mcp" aria-label="MCP" title="MCP" className={iconBtn}>
+        <ServerIcon />
+      </Link>
+      <Link href="/memory" aria-label="记忆" title="记忆" className={iconBtn}>
+        <BrainIcon />
+      </Link>
+      <Link href="/runs" aria-label="运行记录" title="运行记录" className={iconBtn}>
+        <ActivityIcon />
+      </Link>
+      <Link href="/eval" aria-label="Agent 评估" title="Agent 评估" className={iconBtn}>
+        <ChartBarIcon />
+      </Link>
+      <Link href="/agentrl" aria-label="AgentRL" title="AgentRL" className={iconBtn}>
+        <BeakerIcon />
+      </Link>
+      <Link href="/deepresearch" aria-label="DeepResearch" title="DeepResearch" className={iconBtn}>
+        <TelescopeIcon />
+      </Link>
+      <Link href="/security" aria-label="安全与共享" title="安全与共享" className={iconBtn}>
+        <ShieldIcon />
+      </Link>
+      <div className="my-1 h-px w-8 shrink-0 bg-border" />
       <Link href="/providers" aria-label="供应商" title="供应商" className={iconBtn}>
         <KeyIcon />
       </Link>
