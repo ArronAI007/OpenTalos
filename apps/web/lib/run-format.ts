@@ -14,3 +14,15 @@ export function formatDuration(
   if (run.status === "running") return "进行中";
   return `${run.duration_seconds.toFixed(1)}s`;
 }
+
+export function formatStartedAt(value: string | null): string {
+  if (!value) return "—";
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(value);
+  if (!match) return value;
+  const [, , month, day, hour, minute, second] = match;
+  return `${month}-${day} ${hour}:${minute}:${second}`;
+}
+
+export function shortRunId(sessionId: string): string {
+  return `#${sessionId.slice(-4)}`;
+}

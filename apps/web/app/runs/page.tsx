@@ -4,7 +4,12 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { listRuns, reportUrl, type RunSummary } from "@/lib/runs-api";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
-import { formatDuration, statusLabel } from "@/lib/run-format";
+import {
+  formatDuration,
+  formatStartedAt,
+  shortRunId,
+  statusLabel,
+} from "@/lib/run-format";
 
 export default function RunsPage() {
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
@@ -31,7 +36,7 @@ export default function RunsPage() {
     <section className="p-6">
       <h1 className="mb-4 text-xl font-semibold">运行记录</h1>
       <p className="mb-4 text-sm text-text-secondary">
-        最近的 Agent 运行轨迹，点击“查看报告”打开该次运行已生成的详细报告。
+        每条用户消息都会生成一次独立 Agent 运行；同一会话的多轮输入会显示为多条记录。
       </p>
 
       <div className="rounded-xl border border-border bg-surface p-4">
@@ -44,6 +49,7 @@ export default function RunsPage() {
                 <th className="py-2 pr-4 font-medium">状态</th>
                 <th className="py-2 pr-4 font-medium">Agent</th>
                 <th className="py-2 pr-4 font-medium">任务</th>
+                <th className="py-2 pr-4 font-medium">开始时间</th>
                 <th className="py-2 pr-4 font-medium">耗时</th>
                 <th className="py-2 pr-4 font-medium">Token</th>
                 <th className="py-2 font-medium">报告</th>
@@ -59,17 +65,25 @@ export default function RunsPage() {
                   </td>
                   <td className="py-2 pr-4">{run.agent_name ?? "—"}</td>
                   <td className="py-2 pr-4">
-                    {run.task_id ? (
-                      run.task_title ? (
-                        <Link href={`/t/${run.task_id}`} className="hover:underline">
-                          {run.task_title}
-                        </Link>
+                    <div>
+                      {run.task_id ? (
+                        run.task_title ? (
+                          <Link href={`/t/${run.task_id}`} className="hover:underline">
+                            {run.task_title}
+                          </Link>
+                        ) : (
+                          <span className="text-text-secondary">（任务已删除）</span>
+                        )
                       ) : (
-                        <span className="text-text-secondary">（任务已删除）</span>
-                      )
-                    ) : (
-                      <span className="text-text-secondary">（无关联任务）</span>
-                    )}
+                        <span className="text-text-secondary">（无关联任务）</span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-text-secondary">
+                      {shortRunId(run.session_id)}
+                    </div>
+                  </td>
+                  <td className="py-2 pr-4 font-mono text-xs">
+                    {formatStartedAt(run.started_at)}
                   </td>
                   <td className="py-2 pr-4">{formatDuration(run)}</td>
                   <td className="py-2 pr-4">
