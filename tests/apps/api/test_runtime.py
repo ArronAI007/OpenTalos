@@ -1515,8 +1515,10 @@ class TestChatProviderConfigLiveReload:
         return ChatRuntime(store, trace_dir=tmp_path / "traces")
 
     async def test_new_task_uses_an_enabled_control_plane_chat_model(
-        self, store: ChatStore, tmp_path: Path
+        self, store: ChatStore, tmp_path: Path, monkeypatch
     ) -> None:
+        for variable in ("MODEL_PROVIDER", "MODEL_NAME", "MODEL_API_KEY", "MODEL_BASE_URL"):
+            monkeypatch.delenv(variable, raising=False)
         control = ControlPlaneStore(store.path)
         account = control.create_account(
             provider="mock",
@@ -1547,6 +1549,9 @@ class TestChatProviderConfigLiveReload:
         assert runtime.model_name == "control-mock-model"
         assert agent.model_client.model_name == "control-mock-model"
         assert agent.model_client.provider == "mock"
+        assert runtime.model_client.model_name == "control-mock-model"
+        assert runtime.model_client.provider == "mock"
+        await runtime.aclose()
 
     async def test_new_task_uses_the_active_chat_config(self, store: ChatStore, tmp_path: Path) -> None:
         store.create_provider_config(

@@ -254,8 +254,28 @@ class ChatRuntime:
 
     def _client(self) -> ModelClient:
         if self._model_client is None:
-            self._model_client = ModelClient()
+            self._model_client = self._client_from_active_config() or ModelClient()
         return self._model_client
+
+    def _client_from_active_config(self) -> ModelClient | None:
+        active = self._store.get_active_provider_config("chat")
+        if active is not None:
+            return ModelClient(
+                provider=active["backend"],
+                model_name=active["model_name"],
+                api_key=active["api_key"],
+                base_url=active["base_url"],
+            )
+        control_model = self._control_plane_chat_model()
+        if control_model is None:
+            return None
+        provider = self._runtime_provider_for_control_model(control_model)
+        return ModelClient(
+            provider=provider,
+            model_name=control_model["model_id"],
+            api_key=control_model["api_key"],
+            base_url=control_model.get("base_url"),
+        )
 
     def _resolve_chat_model_client(self) -> tuple[ModelClient, bool]:
         """每个全新 task_id 调用一次：显式注入的 model_client 直接复用（测试/脚本路径，不查
@@ -266,24 +286,10 @@ class ChatRuntime:
         """
         if self._model_client_overridden:
             return self._client(), False
-        active = self._store.get_active_provider_config("chat")
-        if active is not None:
-            client = ModelClient(
-                provider=active["backend"], model_name=active["model_name"],
-                api_key=active["api_key"], base_url=active["base_url"],
-            )
+        client = self._client_from_active_config()
+        if client is not None:
             return client, True
-        control_model = self._control_plane_chat_model()
-        if control_model is None:
-            return self._client(), False
-        provider = self._runtime_provider_for_control_model(control_model)
-        client = ModelClient(
-            provider=provider,
-            model_name=control_model["model_id"],
-            api_key=control_model["api_key"],
-            base_url=control_model.get("base_url"),
-        )
-        return client, True
+        return self._client(), False
 
     def _control_plane_chat_model(self) -> dict[str, Any] | None:
         if self._model_control_store is None:
@@ -366,7 +372,11 @@ class ChatRuntime:
     def add_extra_tools(self, tools: list[Any]) -> None:
         self._extra_tools.extend(tools)
 
-    def _build_registry(self, task_id: str) -> ToolRegistry:
+    def _build_registry(
+        self,
+        task_id: str,
+        model_client: ModelClient | None = None,
+    ) -> ToolRegistry:
         # subagent_tools 必须是和 main_tools 物理上不同的 ToolRegistry 实例——dispatch_subagent
         # 只注册进 main_tools，否则子 agent 会连带看到它自己，能够递归再分派。
         subagent_tools = self._new_registry()
@@ -374,7 +384,13 @@ class ChatRuntime:
 
         main_tools = self._new_registry()
         self._collect_base_tools(main_tools)
-        main_tools.register(DispatchSubagentTool(self._client(), subagent_tools, approval_gate=self._gate_for(task_id)))
+        main_tools.register(
+            DispatchSubagentTool(
+                model_client or self.model_client,
+                subagent_tools,
+                approval_gate=self._gate_for(task_id),
+            )
+        )
 
         wrapper = EventToolRegistry(main_tools)
         self._registries[task_id] = wrapper
@@ -463,7 +479,7 @@ class ChatRuntime:
             effective_compaction_limit = default_compaction_token_limit(model_client.model_name)
         agent = build_agent(
             f"task-{task['id'][:8]}", model_client,
-            tool_registry=self._build_registry(task["id"]),
+            tool_registry=self._build_registry(task["id"], model_client),
             system_prompt_suffix=suffix,
             trace_dir=str(self._trace_dir) if self._trace_dir else None,
             trace_metadata={"task_id": task["id"]},
@@ -553,10 +569,15 @@ class ChatRuntime:
         except Exception:  # noqa: BLE001 - 召回失败不影响对话主流程（embedding 调用可能因为网络/配置问题失败）
             return []
 
-    async def _extract_and_remember(self, user_text: str, assistant_text: str) -> None:
+    async def _extract_and_remember(
+        self,
+        model_client: ModelClient,
+        user_text: str,
+        assistant_text: str,
+    ) -> None:
         # 记忆是锦上添花：任何失败静默吞掉，不影响对话主流程。
         try:
-            completion = await self._client().acomplete(build_extraction_messages(user_text, assistant_text))
+            completion = await model_client.acomplete(build_extraction_messages(user_text, assistant_text))
             extracted = parse_extraction(completion.text)
             if extracted:
                 await self._store.semantic.remember(extracted.content, importance=extracted.importance)
@@ -705,13 +726,13 @@ class ChatRuntime:
         # 推荐/标题并行预发（语义同旧实现）：与回复生成同时起跑，done 后通常已就绪。
         suggest_task = (
             asyncio.create_task(
-                suggest_followups(self._client(), await asyncio.to_thread(self._store.list_messages, task_id))
+                suggest_followups(agent.model_client, await asyncio.to_thread(self._store.list_messages, task_id))
             )
             if not skip_suggestions
             else None
         )
         title_task = (
-            asyncio.create_task(suggest_title(self._client(), content))
+            asyncio.create_task(suggest_title(agent.model_client, content))
             if is_first_message and not skip_suggestions
             else None
         )
@@ -787,7 +808,7 @@ class ChatRuntime:
                     pass
                 # 长期记忆提取（默认关闭）：客户端已收到 done，这里多一次模型调用不影响其体验。
                 if self._memory_enabled:
-                    await self._extract_and_remember(content, final_reply)
+                    await self._extract_and_remember(agent.model_client, content, final_reply)
         except Exception as exc:  # noqa: BLE001 - 兜底：任何异常都转成 error 事件，保证 run 收敛
             await self._append(run, {"type": "error", "message": str(exc)})
         finally:
