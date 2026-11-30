@@ -9,14 +9,8 @@ import {
   MetricCard,
 } from "@/components/ui/ManagementPage";
 import {
-  ActivityIcon,
-  BeakerIcon,
-  BrainIcon,
-  ChartBarIcon,
   ChevronRightIcon,
-  ServerIcon,
   ShieldIcon,
-  TelescopeIcon,
 } from "@/components/ui/icons";
 import {
   fetchConfig,
@@ -28,7 +22,7 @@ import {
   type ProviderAccount,
 } from "@/lib/model-control-api";
 import { fetchGatewayHealth, GATEWAY_URL } from "@/lib/gateway-api";
-import { LEGACY_NAV_ITEMS } from "@/lib/navigation";
+import { SETTINGS_NAV_ITEMS } from "@/lib/navigation";
 import {
   checkForUpdate,
   downloadUpdate,
@@ -37,16 +31,6 @@ import {
   type ReleaseInfo,
   type UpdateCheckResult,
 } from "@/lib/release-api";
-
-const LEGACY_ICONS = {
-  "/skills": ChartBarIcon,
-  "/mcp": ServerIcon,
-  "/memory": BrainIcon,
-  "/runs": ActivityIcon,
-  "/eval": ChartBarIcon,
-  "/agentrl": BeakerIcon,
-  "/deepresearch": TelescopeIcon,
-} as const;
 
 export default function SettingsPage() {
   const [config, setConfig] = useState<AppConfig | null>(null);
@@ -122,7 +106,7 @@ export default function SettingsPage() {
     <section className="p-6">
       <ManagementPageHeader
         title="设置"
-        description="桌面运行状态、外观和高级功能入口。"
+        description="桌面运行状态、外观、更新、隐私与安全。"
       />
 
       <div className="mb-6 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
@@ -238,32 +222,20 @@ export default function SettingsPage() {
 
       <section className="mt-6 rounded-lg border border-border bg-surface">
         <div className="border-b border-border px-4 py-3">
-          <h2 className="text-sm font-medium">高级功能</h2>
+          <h2 className="text-sm font-medium">隐私与安全</h2>
         </div>
         <div className="divide-y divide-border">
-          {LEGACY_NAV_ITEMS.map((item) => {
-            const Icon =
-              LEGACY_ICONS[item.href as keyof typeof LEGACY_ICONS] ?? ActivityIcon;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-sidebar"
-              >
-                <Icon className="text-text-secondary" />
-                <span className="min-w-0 flex-1">{item.label}</span>
-                <ChevronRightIcon className="text-text-secondary" />
-              </Link>
-            );
-          })}
-          <Link
-            href="/security"
-            className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-sidebar"
-          >
-            <ShieldIcon className="text-text-secondary" />
-            <span className="min-w-0 flex-1">安全与共享控制面</span>
-            <ChevronRightIcon className="text-text-secondary" />
-          </Link>
+          {SETTINGS_NAV_ITEMS.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-sidebar"
+            >
+              <ShieldIcon className="text-text-secondary" />
+              <span className="min-w-0 flex-1">{item.label}</span>
+              <ChevronRightIcon className="text-text-secondary" />
+            </Link>
+          ))}
         </div>
       </section>
 

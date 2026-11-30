@@ -9,33 +9,26 @@ describe("Magpie navigation", () => {
   test("covers all requested sidebar groups", () => {
     expect(NAVIGATION_GROUPS.map((group) => group.label)).toEqual([
       "使用",
-      "OpenTalos",
       "模型",
+      "工作台",
       "观测",
-      "扩展",
     ]);
     expect(
       NAVIGATION_GROUPS.flatMap((group) => group.items.map((item) => item.label))
     ).toEqual([
+      "对话",
       "Agent",
       "会话",
       "资源库",
-      "对话",
-      "Skills",
-      "MCP",
-      "记忆",
-      "运行记录",
-      "Agent 评估",
-      "AgentRL",
-      "DeepResearch",
-      "安全与共享",
       "供应商",
       "路由",
       "路由组",
       "网关",
+      "DeepResearch",
+      "AgentRL",
+      "Agent 评估",
       "用量",
-      "脱敏",
-      "插件",
+      "运行记录",
     ]);
   });
 
@@ -45,12 +38,20 @@ describe("Magpie navigation", () => {
       label: "路由组",
     });
     expect(navigationItemForPath("/skills/date")).toEqual({
-      section: "OpenTalos",
-      label: "Skills",
+      section: "资源库",
+      label: "技能",
     });
     expect(navigationItemForPath("/")).toEqual({
-      section: "OpenTalos",
+      section: "使用",
       label: "对话",
+    });
+    expect(navigationItemForPath("/privacy")).toEqual({
+      section: "设置",
+      label: "隐私与脱敏",
+    });
+    expect(navigationItemForPath("/plugins")).toEqual({
+      section: "资源库",
+      label: "OpenTalos 插件",
     });
   });
 });

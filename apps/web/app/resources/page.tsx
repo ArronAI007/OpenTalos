@@ -38,6 +38,7 @@ import {
   listMemories,
   type Memory,
 } from "@/lib/memory-api";
+import { listPlugins, type PluginRecord } from "@/lib/m7-api";
 import {
   EmptyState,
   ManagementPageHeader,
@@ -69,6 +70,7 @@ type SectionId =
   | "environment"
   | "subagents"
   | "commands"
+  | "plugins"
   | "specific"
   | "claude-plugins"
   | "pi-packages"
@@ -92,6 +94,7 @@ const GENERAL_NAV: NavItem[] = [
   { id: "environment", label: "环境变量", icon: KeyIcon },
   { id: "subagents", label: "子代理", icon: UsersIcon },
   { id: "commands", label: "斜杠命令", icon: TerminalIcon },
+  { id: "plugins", label: "OpenTalos 插件", icon: PlugIcon },
 ];
 
 const SPECIFIC_NAV: NavItem[] = [
@@ -121,6 +124,7 @@ const SECTION_DESCRIPTIONS: Record<SectionId, string> = {
   environment: "保存可复用的环境变量资源，不读取 Agent 现有密钥。",
   subagents: "管理 Claude Code、Codex 等 Agent 的子代理定义。",
   commands: "管理可复用的斜杠命令和提示词。",
+  plugins: "安装、校验和启用 OpenTalos Provider、Middleware 与 UI 插件。",
   specific: "按已安装 Agent 查看专属资源与兼容能力。",
   "claude-plugins": "查看本机 Claude Code 插件市场中发现的插件。",
   "pi-packages": "查看 Pi 的托管运行时和包信息。",
@@ -141,6 +145,7 @@ export default function ResourcesPage() {
   );
   const [library, setLibrary] = useState<AgentLibraryItem[]>([]);
   const [memories, setMemories] = useState<Memory[]>([]);
+  const [plugins, setPlugins] = useState<PluginRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -159,6 +164,7 @@ export default function ResourcesPage() {
       listAgentResources(),
       listAgentLibrary(),
       listMemories(),
+      listPlugins(),
     ]).then((results) => {
       const [
         nextSkills,
@@ -168,6 +174,7 @@ export default function ResourcesPage() {
         nextResources,
         nextLibrary,
         nextMemories,
+        nextPlugins,
       ] = results;
       if (nextSkills.status === "fulfilled") setSkills(nextSkills.value);
       else setSkills({ reachable: false, skills: [], error: "无法读取技能" });
@@ -178,6 +185,7 @@ export default function ResourcesPage() {
       else setResourceIndex({ home: "", resources: [], agents: [] });
       if (nextLibrary.status === "fulfilled") setLibrary(nextLibrary.value);
       if (nextMemories.status === "fulfilled") setMemories(nextMemories.value);
+      if (nextPlugins.status === "fulfilled") setPlugins(nextPlugins.value);
 
       const failed = results.find((result) => result.status === "rejected");
       if (failed?.status === "rejected") {
@@ -216,6 +224,7 @@ export default function ResourcesPage() {
       environment: countKind("env"),
       subagents: countKind("subagents"),
       commands: countKind("commands"),
+      plugins: plugins.length,
       specific: resourceIndex?.agents.length ?? 0,
       "claude-plugins": localResources.filter(
         (item) => item.metadata.group === "claude-plugins"
@@ -237,6 +246,7 @@ export default function ResourcesPage() {
     localResources,
     mcpServers.length,
     memories.length,
+    plugins.length,
     resourceIndex?.agents.length,
     skills?.skills.length,
   ]);
@@ -318,7 +328,7 @@ export default function ResourcesPage() {
     <section className="p-6">
       <ManagementPageHeader
         title="资源库"
-        description="统一管理 Agent、指令、记忆、MCP、技能和专属资源。"
+        description="统一管理 Agent、指令、记忆、MCP、技能、插件和专属资源。"
       />
 
       <div className="grid min-h-[620px] gap-5 lg:grid-cols-[210px_minmax(0,1fr)]">
@@ -395,6 +405,10 @@ export default function ResourcesPage() {
               query={needle}
               onToggle={toggleSkill}
             />
+          )}
+
+          {section === "plugins" && (
+            <PluginsPanel plugins={plugins} query={needle} />
           )}
 
           {libraryKind && (
@@ -786,6 +800,73 @@ function SkillsPanel({
           </button>
         </div>
       ))}
+    </div>
+  );
+}
+
+function PluginsPanel({
+  plugins,
+  query,
+}: {
+  plugins: PluginRecord[];
+  query: string;
+}) {
+  const filtered = plugins.filter(
+    (plugin) =>
+      !query ||
+      `${plugin.name} ${plugin.description} ${plugin.type} ${plugin.capabilities.join(" ")}`
+        .toLowerCase()
+        .includes(query)
+  );
+
+  return (
+    <div className="space-y-4">
+      <Link
+        href="/plugins"
+        className="flex items-center gap-3 rounded-lg border border-border bg-surface p-4 hover:border-text-secondary"
+      >
+        <PlugIcon width={17} height={17} className="text-text-secondary" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">打开 OpenTalos 插件管理</p>
+          <p className="mt-0.5 text-xs text-text-secondary">
+            发现、安装、校验或启用扩展。
+          </p>
+        </div>
+        <ExternalLinkIcon width={14} height={14} className="text-text-secondary" />
+      </Link>
+
+      {filtered.length === 0 ? (
+        <EmptyState title="还没有安装插件" />
+      ) : (
+        <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+          {filtered.map((plugin) => (
+            <div
+              key={plugin.id}
+              className="rounded-lg border border-border bg-surface p-4"
+            >
+              <div className="flex items-center gap-2">
+                <PlugIcon
+                  width={16}
+                  height={16}
+                  className="text-text-secondary"
+                />
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                  {plugin.name}
+                </span>
+                <span className="text-[11px] text-text-secondary">
+                  {plugin.version}
+                </span>
+              </div>
+              <p className="mt-2 line-clamp-2 text-xs text-text-secondary">
+                {plugin.description}
+              </p>
+              <p className="mt-2 text-[11px] text-text-secondary">
+                {plugin.type} · {plugin.enabled ? "已启用" : "已停用"}
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
