@@ -161,6 +161,16 @@ def create_model_control_router(
             raise HTTPException(400, str(error)) from error
         return {"defaults": store.list_default_models()}
 
+    @router.delete("/default-models/{purpose}")
+    async def clear_default_model(
+        purpose: Literal["chat", "embedding"],
+    ) -> dict:
+        try:
+            store.clear_default_model(purpose)
+        except ControlPlaneValidationError as error:
+            raise HTTPException(400, str(error)) from error
+        return {"defaults": store.list_default_models()}
+
     @router.post("/imports/legacy")
     async def import_legacy() -> dict:
         return {"imported": store.import_legacy_configs(store.list_legacy_configs())}

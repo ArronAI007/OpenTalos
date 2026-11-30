@@ -373,6 +373,13 @@ class ControlPlaneStore:
             ).fetchone()
         return dict(row) if row else None
 
+    def clear_default_model(self, purpose: str) -> None:
+        key = _DEFAULT_MODEL_KEYS.get(purpose)
+        if key is None:
+            raise ControlPlaneValidationError(f"unsupported model purpose: {purpose}")
+        with self._connect() as connection:
+            connection.execute("DELETE FROM control_settings WHERE key = ?", (key,))
+
     def get_default_chat_model(self) -> dict[str, Any] | None:
         """Return the selected chat model, falling back to the newest account."""
 
@@ -399,9 +406,17 @@ class ControlPlaneStore:
         return self.get_default_model("embedding")
 
     def list_default_models(self) -> dict[str, dict[str, Any] | None]:
+        chat = _public_default_model(self.get_default_chat_model())
+        if chat is not None:
+            chat["selection"] = (
+                "manual" if self.get_default_model("chat") is not None else "automatic"
+            )
+        embedding = _public_default_model(self.get_default_embedding_model())
+        if embedding is not None:
+            embedding["selection"] = "manual"
         return {
-            "chat": _public_default_model(self.get_default_chat_model()),
-            "embedding": _public_default_model(self.get_default_embedding_model()),
+            "chat": chat,
+            "embedding": embedding,
         }
 
     def import_legacy_configs(self, configs: list[dict[str, Any]]) -> int:

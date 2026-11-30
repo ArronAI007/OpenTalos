@@ -80,6 +80,7 @@ async def test_control_plane_account_crud_and_model_discovery(control_api) -> No
     assert listed.json()["models"][0]["display_name"] == "GPT-4o"
     defaults = (await control_api.get("/api/model-control/default-models")).json()["defaults"]
     assert defaults["chat"]["model_id"] == "gpt-4o"
+    assert defaults["chat"]["selection"] == "automatic"
     assert "api_key" not in defaults["chat"]
     assert defaults["embedding"] is None
 
@@ -89,6 +90,11 @@ async def test_control_plane_account_crud_and_model_discovery(control_api) -> No
     )
     assert selected.status_code == 200
     assert selected.json()["defaults"]["chat"]["model_id"] == "gpt-4o"
+    assert selected.json()["defaults"]["chat"]["selection"] == "manual"
+
+    cleared = await control_api.delete("/api/model-control/default-models/chat")
+    assert cleared.status_code == 200
+    assert cleared.json()["defaults"]["chat"]["selection"] == "automatic"
 
     config = (await control_api.get("/api/config")).json()
     assert config["model_name"] == "gpt-4o"

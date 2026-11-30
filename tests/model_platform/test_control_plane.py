@@ -155,6 +155,9 @@ def test_default_chat_model_ignores_embedding_and_unsupported_backends(
         "chat", account_id=chat["id"], model_id="text-embedding"
     )
     assert selected["model_id"] == "text-embedding"
+    assert store.list_default_models()["chat"]["selection"] == "manual"
+    store.clear_default_model("chat")
+    assert store.list_default_models()["chat"]["selection"] == "automatic"
 
     store.update_account(chat["id"], enabled=False)
     assert store.get_default_chat_model() is None

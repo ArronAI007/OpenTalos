@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  clearDefaultModel,
   createProviderAccount,
   createRoutingGroup,
   deleteControlPlaneProfile,
@@ -220,13 +221,17 @@ export function ModelControlPlane() {
 
   const handleSetDefault = async (
     purpose: "chat" | "embedding",
-    accountId: string,
-    modelId: string
+    selection: string
   ) => {
     setBusy(true);
     setError(null);
     try {
-      setDefaults(await setDefaultModel(purpose, accountId, modelId));
+      if (!selection) {
+        setDefaults(await clearDefaultModel(purpose));
+        return;
+      }
+      const [accountId, ...modelParts] = selection.split("::");
+      setDefaults(await setDefaultModel(purpose, accountId, modelParts.join("::")));
     } catch (err) {
       setError(err instanceof Error ? err.message : "设置默认模型失败");
     } finally {
@@ -321,6 +326,22 @@ export function ModelControlPlane() {
       setBusy(false);
     }
   };
+
+  const defaultModelOptions = accounts.flatMap((account) =>
+    account.enabled
+      ? (models[account.id] ?? []).map((model) => ({
+          key: `${account.id}::${model.model_id}`,
+          label: `${account.name} · ${model.model_id}`,
+        }))
+      : []
+  );
+  const chatDefaultValue =
+    defaults?.chat?.selection === "manual"
+      ? `${defaults.chat.account_id}::${defaults.chat.model_id}`
+      : "";
+  const embeddingDefaultValue = defaults?.embedding
+    ? `${defaults.embedding.account_id}::${defaults.embedding.model_id}`
+    : "";
 
   return (
     <section className="mb-8 border-b border-border pb-8">
@@ -419,23 +440,45 @@ export function ModelControlPlane() {
 
       <div className="mb-5 rounded-lg border border-border bg-sidebar/60 px-3 py-3">
         <h3 className="mb-2 text-sm font-medium">默认模型</h3>
-        <div className="grid gap-2 text-xs md:grid-cols-2">
-          <div>
-            <span className="text-text-secondary">聊天</span>
-            <p className="mt-0.5 font-mono text-text">
-              {defaults?.chat
-                ? `${defaults.chat.account_name} · ${defaults.chat.model_id}`
-                : "未选择"}
-            </p>
-          </div>
-          <div>
-            <span className="text-text-secondary">Embedding</span>
-            <p className="mt-0.5 font-mono text-text">
-              {defaults?.embedding
-                ? `${defaults.embedding.account_name} · ${defaults.embedding.model_id}`
-                : "未选择"}
-            </p>
-          </div>
+        <div className="grid gap-3 md:grid-cols-2">
+          <label className="text-xs text-text-secondary">
+            <span>聊天模型</span>
+            <select
+              aria-label="聊天默认模型"
+              value={chatDefaultValue}
+              disabled={busy || !defaults}
+              onChange={(event) => void handleSetDefault("chat", event.target.value)}
+              className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text disabled:opacity-50"
+            >
+              <option value="">
+                {defaults?.chat
+                  ? `自动选择（当前 ${defaults.chat.account_name} · ${defaults.chat.model_id}）`
+                  : "自动选择"}
+              </option>
+              {defaultModelOptions.map((option) => (
+                <option key={option.key} value={option.key}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs text-text-secondary">
+            <span>Embedding 模型</span>
+            <select
+              aria-label="Embedding 默认模型"
+              value={embeddingDefaultValue}
+              disabled={busy || !defaults}
+              onChange={(event) => void handleSetDefault("embedding", event.target.value)}
+              className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text disabled:opacity-50"
+            >
+              <option value="">未选择</option>
+              {defaultModelOptions.map((option) => (
+                <option key={option.key} value={option.key}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       </div>
 
@@ -491,42 +534,32 @@ export function ModelControlPlane() {
                 <div className="mt-2 space-y-1">
                   <p className="text-[11px] text-text-secondary">模型目录</p>
                   <div className="flex flex-wrap gap-1">
-                  {(models[account.id] ?? []).slice(0, 12).map((model) => (
-                    <div
-                      key={model.id}
-                      className="inline-flex items-center gap-1 rounded border border-border bg-sidebar px-1.5 py-0.5 text-[11px] text-text-secondary"
-                    >
-                      <span title={model.protocol}>{model.model_id}</span>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleSetDefault("chat", account.id, model.model_id)}
-                        className={`rounded px-1 py-0.5 hover:bg-surface disabled:opacity-50 ${
-                          defaults?.chat?.account_id === account.id &&
-                          defaults.chat.model_id === model.model_id
-                            ? "bg-surface font-medium text-text"
-                            : ""
-                        }`}
-                        aria-label={`将 ${model.model_id} 设为聊天默认模型`}
-                      >
-                        聊天
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleSetDefault("embedding", account.id, model.model_id)}
-                        className={`rounded px-1 py-0.5 hover:bg-surface disabled:opacity-50 ${
-                          defaults?.embedding?.account_id === account.id &&
-                          defaults.embedding.model_id === model.model_id
-                            ? "bg-surface font-medium text-text"
-                            : ""
-                        }`}
-                        aria-label={`将 ${model.model_id} 设为 Embedding 默认模型`}
-                      >
-                        Embedding
-                      </button>
-                    </div>
-                  ))}
+                    {(models[account.id] ?? []).slice(0, 12).map((model) => {
+                      const isChatDefault =
+                        defaults?.chat?.account_id === account.id &&
+                        defaults.chat.model_id === model.model_id;
+                      const isEmbeddingDefault =
+                        defaults?.embedding?.account_id === account.id &&
+                        defaults.embedding.model_id === model.model_id;
+                      return (
+                        <div
+                          key={model.id}
+                          className="inline-flex items-center gap-1 rounded border border-border bg-sidebar px-1.5 py-0.5 text-[11px] text-text-secondary"
+                        >
+                          <span title={model.protocol}>{model.model_id}</span>
+                          {isChatDefault && (
+                            <span className="rounded bg-surface px-1 font-medium text-text">
+                              {defaults?.chat?.selection === "manual" ? "聊天默认" : "自动选择"}
+                            </span>
+                          )}
+                          {isEmbeddingDefault && (
+                            <span className="rounded bg-surface px-1 font-medium text-text">
+                              Embedding 默认
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}

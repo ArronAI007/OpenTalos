@@ -48,6 +48,7 @@ export interface DefaultModel {
   model_id: string;
   display_name: string;
   protocol: string;
+  selection: "manual" | "automatic";
 }
 
 export interface DefaultModels {
@@ -266,6 +267,15 @@ export async function setDefaultModel(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ account_id: accountId, model_id: modelId }),
     }
+  ).then((data) => data.defaults);
+}
+
+export async function clearDefaultModel(
+  purpose: "chat" | "embedding"
+): Promise<DefaultModels> {
+  return fetchJson<{ defaults: DefaultModels }>(
+    `${API_URL}/api/model-control/default-models/${purpose}`,
+    { method: "DELETE" }
   ).then((data) => data.defaults);
 }
 
