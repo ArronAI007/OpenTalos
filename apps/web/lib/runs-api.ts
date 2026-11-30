@@ -28,3 +28,13 @@ export async function listRuns(limit = 50): Promise<RunSummary[]> {
 export function reportUrl(sessionId: string): string {
   return `${API_URL}/api/runs/${sessionId}/report`;
 }
+
+export async function deleteRun(sessionId: string): Promise<void> {
+  const response = await fetch(`${API_URL}/api/runs/${sessionId}`, {
+    method: "DELETE",
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(detail || `API ${response.status} ${response.statusText}`);
+  }
+}

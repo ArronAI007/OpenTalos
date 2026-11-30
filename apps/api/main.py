@@ -880,6 +880,22 @@ def create_app(
             enriched.append({**run, "task_title": task_title})
         return {"runs": enriched}
 
+    @app.delete("/api/runs/{session_id}", status_code=204)
+    async def delete_run_route(session_id: str) -> None:
+        if not _SESSION_ID_PATTERN.fullmatch(session_id):
+            raise HTTPException(404, "run not found")
+        if runtime.trace_dir is None:
+            raise HTTPException(404, "run not found")
+        paths = (
+            runtime.trace_dir / f"{session_id}.jsonl",
+            runtime.trace_dir / f"{session_id}.html",
+        )
+        existing = [path for path in paths if path.is_file()]
+        if not existing:
+            raise HTTPException(404, "run not found")
+        for path in existing:
+            await asyncio.to_thread(path.unlink)
+
     @app.get("/api/runs/{session_id}/report")
     async def get_run_report_route(session_id: str) -> HTMLResponse:
         if not _SESSION_ID_PATTERN.fullmatch(session_id):

@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { listRuns, reportUrl, type RunSummary } from "@/lib/runs-api";
+import { deleteRun, listRuns, reportUrl, type RunSummary } from "@/lib/runs-api";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
+import { TrashIcon } from "@/components/ui/icons";
 import {
   formatDuration,
   formatStartedAt,
@@ -14,12 +15,32 @@ import {
 export default function RunsPage() {
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<RunSummary | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     listRuns()
       .then(setRuns)
       .catch((err) => setError(err instanceof Error ? err.message : "加载失败"));
   }, []);
+
+  const handleDelete = async () => {
+    if (pendingDelete === null) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteRun(pendingDelete.session_id);
+      setRuns((current) =>
+        current?.filter((run) => run.session_id !== pendingDelete.session_id) ?? []
+      );
+      setPendingDelete(null);
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "删除运行记录失败");
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   if (error) {
     return (
@@ -52,7 +73,8 @@ export default function RunsPage() {
                 <th className="py-2 pr-4 font-medium">开始时间</th>
                 <th className="py-2 pr-4 font-medium">耗时</th>
                 <th className="py-2 pr-4 font-medium">Token</th>
-                <th className="py-2 font-medium">报告</th>
+                <th className="py-2 pr-4 font-medium">报告</th>
+                <th className="py-2 font-medium">删除</th>
               </tr>
             </thead>
             <tbody>
@@ -94,7 +116,7 @@ export default function RunsPage() {
                       </span>
                     )}
                   </td>
-                  <td className="py-2">
+                  <td className="py-2 pr-4">
                     <a
                       href={reportUrl(run.session_id)}
                       target="_blank"
@@ -104,12 +126,101 @@ export default function RunsPage() {
                       查看报告 →
                     </a>
                   </td>
+                  <td className="py-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteError(null);
+                        setPendingDelete(run);
+                      }}
+                      aria-label={`删除运行记录 ${shortRunId(run.session_id)}`}
+                      title="删除运行记录"
+                      className="rounded-md p-1.5 text-text-secondary hover:bg-sidebar hover:text-red-500"
+                    >
+                      <TrashIcon width={15} height={15} />
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </div>
+      <ConfirmDeleteRunDialog
+        run={pendingDelete}
+        busy={deleting}
+        error={deleteError}
+        onCancel={() => {
+          if (!deleting) {
+            setPendingDelete(null);
+            setDeleteError(null);
+          }
+        }}
+        onConfirm={() => void handleDelete()}
+      />
     </section>
+  );
+}
+
+function ConfirmDeleteRunDialog({
+  run,
+  busy,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  run: RunSummary | null;
+  busy: boolean;
+  error: string | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  useEffect(() => {
+    if (run === null) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, onCancel, run]);
+
+  if (run === null) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
+      <div className="absolute inset-0 bg-black/50" onClick={onCancel} aria-hidden="true" />
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        className="relative z-10 w-full max-w-sm rounded-xl bg-surface p-5 shadow-2xl"
+      >
+        <h2 className="text-sm font-semibold">
+          删除运行记录 {shortRunId(run.session_id)}？
+        </h2>
+        <p className="mt-1.5 text-sm text-text-secondary">
+          对应轨迹和 HTML 报告会一起删除，此操作不可撤销。
+        </p>
+        {error && <p className="mt-3 text-xs text-red-500">{error}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            autoFocus
+            disabled={busy}
+            onClick={onCancel}
+            className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-50"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onConfirm}
+            className="rounded-lg bg-red-500 px-3 py-1.5 text-sm text-white hover:bg-red-600 disabled:opacity-50"
+          >
+            {busy ? "删除中…" : "删除"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

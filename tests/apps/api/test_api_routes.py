@@ -882,6 +882,28 @@ async def test_list_runs_task_title_is_none_when_task_was_deleted(tmp_path, api)
     assert resp.json()["runs"][0]["task_title"] is None
 
 
+async def test_delete_run_removes_trace_and_report(tmp_path, api) -> None:
+    traces_dir = tmp_path / "traces"
+    traces_dir.mkdir(parents=True, exist_ok=True)
+    session_id = "run-20260101-120000-aaaa"
+    trace_path = traces_dir / f"{session_id}.jsonl"
+    report_path = traces_dir / f"{session_id}.html"
+    trace_path.write_text("{}\n", encoding="utf-8")
+    report_path.write_text("<html></html>", encoding="utf-8")
+
+    resp = await api.delete(f"/api/runs/{session_id}")
+
+    assert resp.status_code == 204
+    assert not trace_path.exists()
+    assert not report_path.exists()
+    assert (await api.delete(f"/api/runs/{session_id}")).status_code == 404
+
+
+async def test_delete_run_rejects_unknown_or_malformed_session(api) -> None:
+    assert (await api.delete("/api/runs/run-20260101-120000-ffff")).status_code == 404
+    assert (await api.delete("/api/runs/not-a-real-id")).status_code == 404
+
+
 async def test_get_run_report_returns_the_generated_html(tmp_path, api) -> None:
     traces_dir = tmp_path / "traces"
     traces_dir.mkdir(parents=True, exist_ok=True)
