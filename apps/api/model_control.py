@@ -79,6 +79,13 @@ class QuotaSnapshotBody(BaseModel):
     reset_at: str | None = None
 
 
+class SetDefaultModelBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    account_id: str = Field(min_length=1)
+    model_id: str = Field(min_length=1)
+
+
 def create_model_control_router(
     store: ControlPlaneStore,
     discovery: ModelDiscovery | None = None,
@@ -134,6 +141,25 @@ def create_model_control_router(
     @router.get("/models")
     async def list_models(account_id: str | None = None, q: str | None = None) -> dict:
         return {"models": store.list_models(account_id=account_id, query=q)}
+
+    @router.get("/default-models")
+    async def list_default_models() -> dict:
+        return {"defaults": store.list_default_models()}
+
+    @router.put("/default-models/{purpose}")
+    async def set_default_model(
+        purpose: Literal["chat", "embedding"],
+        body: SetDefaultModelBody,
+    ) -> dict:
+        try:
+            store.set_default_model(
+                purpose,
+                account_id=body.account_id,
+                model_id=body.model_id,
+            )
+        except ControlPlaneValidationError as error:
+            raise HTTPException(400, str(error)) from error
+        return {"defaults": store.list_default_models()}
 
     @router.post("/imports/legacy")
     async def import_legacy() -> dict:

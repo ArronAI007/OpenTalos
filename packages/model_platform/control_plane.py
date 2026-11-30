@@ -47,6 +47,10 @@ CREATE TABLE IF NOT EXISTS control_profiles (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS control_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS routing_groups (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
@@ -87,6 +91,10 @@ CREATE TABLE IF NOT EXISTS routing_session_bindings (
 """
 
 _ROUTING_MODES = {"order", "rotate", "usage", "smart", "pace", "weight"}
+_DEFAULT_MODEL_KEYS = {
+    "chat": "default_chat_model",
+    "embedding": "default_embedding_model",
+}
 
 
 class ControlPlaneValidationError(ValueError):
@@ -307,14 +315,70 @@ class ControlPlaneStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def set_default_model(
+        self,
+        purpose: str,
+        *,
+        account_id: str,
+        model_id: str,
+    ) -> dict[str, Any]:
+        key = _DEFAULT_MODEL_KEYS.get(purpose)
+        if key is None:
+            raise ControlPlaneValidationError(f"unsupported model purpose: {purpose}")
+        with self._connect() as connection:
+            model = connection.execute(
+                "SELECT 1 FROM control_provider_accounts a"
+                " JOIN control_models m ON m.account_id = a.id"
+                " WHERE a.id = ? AND m.model_id = ? AND a.enabled = 1",
+                (account_id, model_id),
+            ).fetchone()
+            if model is None:
+                raise ControlPlaneValidationError(
+                    "an enabled account must own the selected model"
+                )
+            connection.execute(
+                "INSERT INTO control_settings (key, value) VALUES (?, ?)"
+                " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, json.dumps({"account_id": account_id, "model_id": model_id})),
+            )
+        selected = self.get_default_model(purpose)
+        if selected is None:
+            raise RuntimeError("saved default model could not be read")
+        return selected
+
+    def get_default_model(self, purpose: str) -> dict[str, Any] | None:
+        key = _DEFAULT_MODEL_KEYS.get(purpose)
+        if key is None:
+            raise ControlPlaneValidationError(f"unsupported model purpose: {purpose}")
+        with self._connect() as connection:
+            setting = connection.execute(
+                "SELECT value FROM control_settings WHERE key = ?", (key,)
+            ).fetchone()
+            if setting is None:
+                return None
+            try:
+                selected = json.loads(setting["value"])
+                account_id = str(selected["account_id"])
+                model_id = str(selected["model_id"])
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                return None
+            row = connection.execute(
+                "SELECT a.id AS account_id, a.provider, a.name AS account_name,"
+                " a.backend, a.base_url, a.api_key, a.proxy_url,"
+                " m.model_id, m.display_name, m.protocol"
+                " FROM control_provider_accounts a"
+                " JOIN control_models m ON m.account_id = a.id"
+                " WHERE a.enabled = 1 AND a.id = ? AND m.model_id = ?",
+                (account_id, model_id),
+            ).fetchone()
+        return dict(row) if row else None
+
     def get_default_chat_model(self) -> dict[str, Any] | None:
-        """Return the deterministic fallback model for OpenTalos native chat.
+        """Return the selected chat model, falling back to the newest account."""
 
-        The control plane does not yet persist an explicit default model. Prefer
-        the newest enabled account and its first discovered model, while keeping
-        the result stable across requests.
-        """
-
+        selected = self.get_default_model("chat")
+        if selected is not None:
+            return selected
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT a.id AS account_id, a.provider, a.name AS account_name,"
@@ -331,16 +395,30 @@ class ControlPlaneStore:
             ).fetchone()
         return dict(row) if row else None
 
+    def get_default_embedding_model(self) -> dict[str, Any] | None:
+        return self.get_default_model("embedding")
+
+    def list_default_models(self) -> dict[str, dict[str, Any] | None]:
+        return {
+            "chat": _public_default_model(self.get_default_chat_model()),
+            "embedding": _public_default_model(self.get_default_embedding_model()),
+        }
+
     def import_legacy_configs(self, configs: list[dict[str, Any]]) -> int:
         imported = 0
         for config in configs:
-            if config.get("purpose") != "chat" or not config.get("backend"):
+            purpose = config.get("purpose")
+            if purpose not in _DEFAULT_MODEL_KEYS:
                 continue
+            backend = config.get("backend") or "openai-compatible"
+            account_name = str(config["name"])
+            if purpose == "embedding":
+                account_name = f"{account_name} (Embedding)"
             try:
                 account = self.create_account(
-                    provider=config["backend"],
-                    name=config["name"],
-                    backend=config["backend"],
+                    provider=backend,
+                    name=account_name,
+                    backend=backend,
                     base_url=config.get("base_url"),
                     api_key=config["api_key"],
                     proxy_url=None,
@@ -355,21 +433,29 @@ class ControlPlaneStore:
                         display_name=config["model_name"],
                         protocol=(
                             "anthropic-messages"
-                            if config["backend"] == "anthropic"
+                            if purpose == "chat" and backend == "anthropic"
+                            else "openai-embedding"
+                            if purpose == "embedding"
                             else "openai-chat"
                         ),
                         context_window=None,
-                        supports_tools=True,
+                        supports_tools=purpose == "chat",
                         supports_thinking=False,
                         source="legacy",
                     )
                 ],
             )
+            if config.get("active"):
+                self.set_default_model(
+                    purpose,
+                    account_id=account["id"],
+                    model_id=config["model_name"],
+                )
             imported += 1
         return imported
 
     def list_legacy_configs(self) -> list[dict[str, Any]]:
-        """Read chat rows from OpenTalos' legacy provider_configs table when present."""
+        """Read legacy chat and embedding rows for one-time migration."""
 
         with self._connect() as connection:
             table = connection.execute(
@@ -379,7 +465,7 @@ class ControlPlaneStore:
             if table is None:
                 return []
             rows = connection.execute(
-                "SELECT * FROM provider_configs WHERE purpose = 'chat'"
+                "SELECT * FROM provider_configs"
                 " ORDER BY created_at DESC, rowid DESC"
             ).fetchall()
         return [dict(row) for row in rows]
@@ -682,6 +768,12 @@ def _account_row(row: sqlite3.Row) -> dict[str, Any]:
         "enabled": bool(row["enabled"]),
         "model_count": int(row["model_count"]),
     }
+
+
+def _public_default_model(model: dict[str, Any] | None) -> dict[str, Any] | None:
+    if model is None:
+        return None
+    return {key: value for key, value in model.items() if key != "api_key"}
 
 
 def _model_row(row: sqlite3.Row) -> dict[str, Any]:

@@ -482,6 +482,50 @@ class TestEmbeddingProviderLiveReload:
         assert client.api_key == "sk-embed-key"
         assert client.base_url == "https://embed.example.com"
 
+    def test_resolve_embedding_client_prefers_the_control_plane_default(
+        self, tmp_path: Path
+    ) -> None:
+        from db import _resolve_embedding_client
+        from model_platform.control_plane import ControlPlaneStore
+        from model_platform.discovery import ModelDescriptor
+
+        db_path = tmp_path / "chat.db"
+        store = ChatStore(db_path)
+        control = ControlPlaneStore(db_path)
+        store.bind_model_control_store(control)
+        account = control.create_account(
+            provider="openai",
+            name="Embedding",
+            backend="openai-compatible",
+            base_url="https://control.example.com/v1",
+            api_key="control-key",
+        )
+        control.replace_models(
+            account["id"],
+            [
+                ModelDescriptor(
+                    model_id="control-embed",
+                    display_name="Control Embedding",
+                    protocol="openai-embedding",
+                    context_window=None,
+                    supports_tools=False,
+                    supports_thinking=False,
+                    source="provider",
+                )
+            ],
+        )
+        control.set_default_model(
+            "embedding",
+            account_id=account["id"],
+            model_id="control-embed",
+        )
+
+        client = _resolve_embedding_client(store)
+
+        assert client.model_name == "control-embed"
+        assert client.api_key == "control-key"
+        assert client.base_url == "https://control.example.com/v1"
+
     def test_resolve_embedding_client_falls_back_to_env_when_nothing_is_active(
         self, tmp_path: Path, monkeypatch
     ) -> None:
@@ -507,4 +551,3 @@ class TestEmbeddingProviderLiveReload:
         store.set_provider_config_active(config["id"])
 
         assert store.semantic._embedder() is injected
-

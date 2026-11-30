@@ -240,12 +240,12 @@ class ChatRuntime:
         model_name 字段，不为了读一个名字而构造一次完整的 ModelClient。"""
         if self._model_client_overridden:
             return self._client().model_name
-        active = self._store.get_active_provider_config("chat")
-        if active is not None:
-            return active["model_name"]
         control_model = self._control_plane_chat_model()
         if control_model is not None:
             return control_model["model_id"]
+        active = self._store.get_active_provider_config("chat")
+        if active is not None:
+            return active["model_name"]
         return self._client().model_name
 
     @property
@@ -258,23 +258,23 @@ class ChatRuntime:
         return self._model_client
 
     def _client_from_active_config(self) -> ModelClient | None:
-        active = self._store.get_active_provider_config("chat")
-        if active is not None:
-            return ModelClient(
-                provider=active["backend"],
-                model_name=active["model_name"],
-                api_key=active["api_key"],
-                base_url=active["base_url"],
-            )
         control_model = self._control_plane_chat_model()
-        if control_model is None:
+        if control_model is not None:
+            provider = self._runtime_provider_for_control_model(control_model)
+            return ModelClient(
+                provider=provider,
+                model_name=control_model["model_id"],
+                api_key=control_model["api_key"],
+                base_url=control_model.get("base_url"),
+            )
+        active = self._store.get_active_provider_config("chat")
+        if active is None:
             return None
-        provider = self._runtime_provider_for_control_model(control_model)
         return ModelClient(
-            provider=provider,
-            model_name=control_model["model_id"],
-            api_key=control_model["api_key"],
-            base_url=control_model.get("base_url"),
+            provider=active["backend"],
+            model_name=active["model_name"],
+            api_key=active["api_key"],
+            base_url=active["base_url"],
         )
 
     def _resolve_chat_model_client(self) -> tuple[ModelClient, bool]:

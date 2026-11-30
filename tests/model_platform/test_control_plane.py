@@ -151,6 +151,11 @@ def test_default_chat_model_ignores_embedding_and_unsupported_backends(
     assert default is not None
     assert default["model_id"] == "deepseek-chat"
 
+    selected = store.set_default_model(
+        "chat", account_id=chat["id"], model_id="text-embedding"
+    )
+    assert selected["model_id"] == "text-embedding"
+
     store.update_account(chat["id"], enabled=False)
     assert store.get_default_chat_model() is None
 
@@ -165,6 +170,7 @@ def test_import_legacy_provider_configs_is_idempotent(tmp_path: Path) -> None:
             "base_url": "https://api.openai.com/v1",
             "api_key": "sk-legacy",
             "model_name": "gpt-4o",
+            "active": 1,
         },
         {
             "name": "Legacy Embedding",
@@ -173,16 +179,25 @@ def test_import_legacy_provider_configs_is_idempotent(tmp_path: Path) -> None:
             "base_url": None,
             "api_key": "embed-key",
             "model_name": "text-embedding-3-small",
+            "active": 1,
         },
     ]
 
     first = store.import_legacy_configs(legacy)
     second = store.import_legacy_configs(legacy)
 
-    assert first == 1
+    assert first == 2
     assert second == 0
-    assert store.list_accounts()[0]["name"] == "Legacy OpenAI"
-    assert store.list_models()[0]["model_id"] == "gpt-4o"
+    assert {account["name"] for account in store.list_accounts()} == {
+        "Legacy OpenAI",
+        "Legacy Embedding (Embedding)",
+    }
+    assert {model["model_id"] for model in store.list_models()} == {
+        "gpt-4o",
+        "text-embedding-3-small",
+    }
+    assert store.get_default_chat_model()["model_id"] == "gpt-4o"
+    assert store.get_default_embedding_model()["model_id"] == "text-embedding-3-small"
 
 
 def test_profiles_store_named_control_plane_snapshots(tmp_path: Path) -> None:

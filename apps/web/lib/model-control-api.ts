@@ -38,6 +38,23 @@ export interface ModelDescriptor {
   fetched_at: string;
 }
 
+export interface DefaultModel {
+  account_id: string;
+  provider: string;
+  account_name: string;
+  backend: string;
+  base_url: string | null;
+  proxy_url: string | null;
+  model_id: string;
+  display_name: string;
+  protocol: string;
+}
+
+export interface DefaultModels {
+  chat: DefaultModel | null;
+  embedding: DefaultModel | null;
+}
+
 export interface ControlPlaneProfile {
   id: string;
   name: string;
@@ -228,6 +245,28 @@ export async function listControlPlaneModels(
     modelControlModelsUrl(API_URL, accountId, query),
     { cache: "no-store" }
   ).then((data) => data.models);
+}
+
+export async function listDefaultModels(): Promise<DefaultModels> {
+  return fetchJson<{ defaults: DefaultModels }>(
+    `${API_URL}/api/model-control/default-models`,
+    { cache: "no-store" }
+  ).then((data) => data.defaults);
+}
+
+export async function setDefaultModel(
+  purpose: "chat" | "embedding",
+  accountId: string,
+  modelId: string
+): Promise<DefaultModels> {
+  return fetchJson<{ defaults: DefaultModels }>(
+    `${API_URL}/api/model-control/default-models/${purpose}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ account_id: accountId, model_id: modelId }),
+    }
+  ).then((data) => data.defaults);
 }
 
 export async function importLegacyProviderConfigs(): Promise<number> {

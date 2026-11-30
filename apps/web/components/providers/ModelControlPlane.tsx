@@ -12,6 +12,7 @@ import {
   importLegacyProviderConfigs,
   listControlPlaneModels,
   listControlPlaneProfiles,
+  listDefaultModels,
   listModelControlPresets,
   listProviderAccounts,
   listQuotaSnapshots,
@@ -20,8 +21,10 @@ import {
   parseRoutingTargets,
   recordQuotaSnapshot,
   saveControlPlaneProfile,
+  setDefaultModel,
   updateProviderAccount,
   type ControlPlaneProfile,
+  type DefaultModels,
   type ModelDescriptor,
   type ProviderAccount,
   type ProviderPreset,
@@ -60,6 +63,7 @@ export function ModelControlPlane() {
   const [groups, setGroups] = useState<RoutingGroup[]>([]);
   const [quotas, setQuotas] = useState<QuotaSnapshot[]>([]);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const [defaults, setDefaults] = useState<DefaultModels | null>(null);
   const [models, setModels] = useState<Record<string, ModelDescriptor[]>>({});
   const [form, setForm] = useState<AccountForm>(EMPTY_FORM);
   const [profileName, setProfileName] = useState("");
@@ -87,6 +91,10 @@ export function ModelControlPlane() {
     setModels(Object.fromEntries(entries));
   };
 
+  const refreshDefaults = async () => {
+    setDefaults(await listDefaultModels());
+  };
+
   useEffect(() => {
     Promise.all([
       listModelControlPresets(),
@@ -95,14 +103,24 @@ export function ModelControlPlane() {
       listRoutingGroups(),
       listQuotaSnapshots(),
       fetchUsageSummary(),
+      listDefaultModels(),
     ])
-      .then(async ([nextPresets, nextAccounts, nextProfiles, nextGroups, nextQuotas, nextUsage]) => {
+      .then(async ([
+        nextPresets,
+        nextAccounts,
+        nextProfiles,
+        nextGroups,
+        nextQuotas,
+        nextUsage,
+        nextDefaults,
+      ]) => {
         setPresets(nextPresets);
         setAccounts(nextAccounts);
         setProfiles(nextProfiles);
         setGroups(nextGroups);
         setQuotas(nextQuotas);
         setUsage(nextUsage);
+        setDefaults(nextDefaults);
         const entries = await Promise.all(
           nextAccounts.map(async (account) => [
             account.id,
@@ -142,6 +160,7 @@ export function ModelControlPlane() {
       });
       setForm(EMPTY_FORM);
       await refreshAccounts();
+      await refreshDefaults();
     } catch (err) {
       setError(err instanceof Error ? err.message : "添加账号失败");
     } finally {
@@ -156,6 +175,7 @@ export function ModelControlPlane() {
       const discovered = await discoverProviderModels(accountId);
       setModels((current) => ({ ...current, [accountId]: discovered }));
       await refreshAccounts();
+      await refreshDefaults();
     } catch (err) {
       setError(err instanceof Error ? err.message : "刷新模型失败");
     } finally {
@@ -170,6 +190,7 @@ export function ModelControlPlane() {
     setAccounts((current) =>
       current.map((item) => (item.id === updated.id ? updated : item))
     );
+    await refreshDefaults();
   };
 
   const handleDelete = async (accountId: string) => {
@@ -180,6 +201,7 @@ export function ModelControlPlane() {
       delete next[accountId];
       return next;
     });
+    await refreshDefaults();
   };
 
   const handleLegacyImport = async () => {
@@ -188,8 +210,25 @@ export function ModelControlPlane() {
     try {
       await importLegacyProviderConfigs();
       await refreshAccounts();
+      await refreshDefaults();
     } catch (err) {
       setError(err instanceof Error ? err.message : "导入旧配置失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSetDefault = async (
+    purpose: "chat" | "embedding",
+    accountId: string,
+    modelId: string
+  ) => {
+    setBusy(true);
+    setError(null);
+    try {
+      setDefaults(await setDefaultModel(purpose, accountId, modelId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "设置默认模型失败");
     } finally {
       setBusy(false);
     }
@@ -289,7 +328,7 @@ export function ModelControlPlane() {
         <div>
           <h2 className="text-base font-semibold">模型控制面</h2>
           <p className="mt-1 text-xs text-text-secondary">
-            管理多个 Provider 账号、模型目录和账号级代理。
+            统一管理 Provider 账号、模型目录、默认模型、路由和账号级代理。
           </p>
         </div>
         <button
@@ -378,6 +417,28 @@ export function ModelControlPlane() {
 
       {error && <p className="mb-3 text-xs text-red-500">{error}</p>}
 
+      <div className="mb-5 rounded-lg border border-border bg-sidebar/60 px-3 py-3">
+        <h3 className="mb-2 text-sm font-medium">默认模型</h3>
+        <div className="grid gap-2 text-xs md:grid-cols-2">
+          <div>
+            <span className="text-text-secondary">聊天</span>
+            <p className="mt-0.5 font-mono text-text">
+              {defaults?.chat
+                ? `${defaults.chat.account_name} · ${defaults.chat.model_id}`
+                : "未选择"}
+            </p>
+          </div>
+          <div>
+            <span className="text-text-secondary">Embedding</span>
+            <p className="mt-0.5 font-mono text-text">
+              {defaults?.embedding
+                ? `${defaults.embedding.account_name} · ${defaults.embedding.model_id}`
+                : "未选择"}
+            </p>
+          </div>
+        </div>
+      </div>
+
       <div className="space-y-2">
         {accounts.length === 0 ? (
           <p className="text-sm text-text-secondary">还没有控制面账号。</p>
@@ -427,15 +488,46 @@ export function ModelControlPlane() {
                 </div>
               )}
               {(models[account.id] ?? []).length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1">
+                <div className="mt-2 space-y-1">
+                  <p className="text-[11px] text-text-secondary">模型目录</p>
+                  <div className="flex flex-wrap gap-1">
                   {(models[account.id] ?? []).slice(0, 12).map((model) => (
-                    <span
+                    <div
                       key={model.id}
-                      className="rounded bg-sidebar px-1.5 py-0.5 text-[11px] text-text-secondary"
+                      className="inline-flex items-center gap-1 rounded border border-border bg-sidebar px-1.5 py-0.5 text-[11px] text-text-secondary"
                     >
-                      {model.model_id}
-                    </span>
+                      <span title={model.protocol}>{model.model_id}</span>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleSetDefault("chat", account.id, model.model_id)}
+                        className={`rounded px-1 py-0.5 hover:bg-surface disabled:opacity-50 ${
+                          defaults?.chat?.account_id === account.id &&
+                          defaults.chat.model_id === model.model_id
+                            ? "bg-surface font-medium text-text"
+                            : ""
+                        }`}
+                        aria-label={`将 ${model.model_id} 设为聊天默认模型`}
+                      >
+                        聊天
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleSetDefault("embedding", account.id, model.model_id)}
+                        className={`rounded px-1 py-0.5 hover:bg-surface disabled:opacity-50 ${
+                          defaults?.embedding?.account_id === account.id &&
+                          defaults.embedding.model_id === model.model_id
+                            ? "bg-surface font-medium text-text"
+                            : ""
+                        }`}
+                        aria-label={`将 ${model.model_id} 设为 Embedding 默认模型`}
+                      >
+                        Embedding
+                      </button>
+                    </div>
                   ))}
+                  </div>
                 </div>
               )}
             </div>

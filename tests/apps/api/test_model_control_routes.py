@@ -78,6 +78,18 @@ async def test_control_plane_account_crud_and_model_discovery(control_api) -> No
         "/api/model-control/models", params={"account_id": created["id"]}
     )
     assert listed.json()["models"][0]["display_name"] == "GPT-4o"
+    defaults = (await control_api.get("/api/model-control/default-models")).json()["defaults"]
+    assert defaults["chat"]["model_id"] == "gpt-4o"
+    assert "api_key" not in defaults["chat"]
+    assert defaults["embedding"] is None
+
+    selected = await control_api.put(
+        "/api/model-control/default-models/chat",
+        json={"account_id": created["id"], "model_id": "gpt-4o"},
+    )
+    assert selected.status_code == 200
+    assert selected.json()["defaults"]["chat"]["model_id"] == "gpt-4o"
+
     config = (await control_api.get("/api/config")).json()
     assert config["model_name"] == "gpt-4o"
 
@@ -124,13 +136,26 @@ async def test_control_plane_imports_legacy_provider_configs(control_api) -> Non
         },
     )
     assert legacy.status_code == 200
+    embedding = await control_api.post(
+        "/api/providers",
+        json={
+            "name": "Legacy Embedding",
+            "purpose": "embedding",
+            "base_url": "https://embed.example.com/v1",
+            "api_key": "embed-key",
+            "model_name": "text-embedding-3-small",
+        },
+    )
+    assert embedding.status_code == 200
 
     imported = await control_api.post("/api/model-control/imports/legacy")
     assert imported.status_code == 200
-    assert imported.json()["imported"] == 1
+    assert imported.json()["imported"] == 2
     accounts = (await control_api.get("/api/model-control/accounts")).json()["accounts"]
-    assert accounts[0]["name"] == "Legacy OpenAI"
-    assert accounts[0]["model_count"] == 1
+    assert {account["name"] for account in accounts} == {
+        "Legacy OpenAI",
+        "Legacy Embedding (Embedding)",
+    }
 
 
 async def test_control_plane_profiles(control_api) -> None:

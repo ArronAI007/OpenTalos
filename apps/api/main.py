@@ -282,6 +282,7 @@ def create_app(
     control_store = model_control_store or ControlPlaneStore(runtime.store.path)
     app.state.model_control_store = control_store
     runtime.bind_model_control_store(control_store)
+    runtime.store.bind_model_control_store(control_store)
     app.include_router(create_model_control_router(control_store, model_discovery))
     if agent_platform_service is None:
         catalog = load_catalog()

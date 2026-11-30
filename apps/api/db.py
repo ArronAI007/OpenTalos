@@ -82,6 +82,7 @@ def _now() -> str:
 class ChatStore:
     def __init__(self, path: Path, embedder: EmbeddingClient | None = None) -> None:
         self._path = Path(path)
+        self._model_control_store = None
         self._path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
@@ -95,6 +96,9 @@ class ChatStore:
     @property
     def path(self) -> Path:
         return self._path
+
+    def bind_model_control_store(self, store: object) -> None:
+        self._model_control_store = store
 
     # 轻量迁移清单：CREATE TABLE IF NOT EXISTS 不会改造既有表，旧库缺列时逐条 ALTER 补上。
     # 仅列级变更需要登记在此；新表（如 projects）由 _SCHEMA 的 CREATE TABLE IF NOT EXISTS
@@ -467,7 +471,16 @@ class ChatStore:
 
 
 def _resolve_embedding_client(store: ChatStore) -> EmbeddingClient:
-    """查一次 provider_configs 表的激活 embedding 配置；没有则回退现状的环境变量构造方式。"""
+    """Resolve the control-plane embedding model before legacy/env fallbacks."""
+    control_store = store._model_control_store
+    if control_store is not None:
+        default = control_store.get_default_embedding_model()
+        if default is not None:
+            return EmbeddingClient(
+                model_name=default["model_id"],
+                api_key=default["api_key"],
+                base_url=default.get("base_url"),
+            )
     active = store.get_active_provider_config("embedding")
     if active is None:
         return EmbeddingClient()
