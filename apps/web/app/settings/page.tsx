@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { ComponentType, SVGProps } from "react";
 import { useEffect, useState } from "react";
 
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -10,6 +11,10 @@ import {
 } from "@/components/ui/ManagementPage";
 import {
   ChevronRightIcon,
+  KeyIcon,
+  LayoutGridIcon,
+  RouteIcon,
+  ServerIcon,
   ShieldIcon,
 } from "@/components/ui/icons";
 import {
@@ -22,7 +27,10 @@ import {
   type ProviderAccount,
 } from "@/lib/model-control-api";
 import { fetchGatewayHealth, GATEWAY_URL } from "@/lib/gateway-api";
-import { SETTINGS_NAV_ITEMS } from "@/lib/navigation";
+import {
+  SETTINGS_MODEL_NAV_ITEMS,
+  SETTINGS_SECURITY_NAV_ITEMS,
+} from "@/lib/navigation";
 import {
   checkForUpdate,
   downloadUpdate,
@@ -164,6 +172,8 @@ export default function SettingsPage() {
         </section>
       </div>
 
+      <SettingsLinkSection title="模型与网关" items={SETTINGS_MODEL_NAV_ITEMS} />
+
       <section className="mt-6 rounded-lg border border-border bg-surface p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -220,28 +230,60 @@ export default function SettingsPage() {
         )}
       </section>
 
-      <section className="mt-6 rounded-lg border border-border bg-surface">
-        <div className="border-b border-border px-4 py-3">
-          <h2 className="text-sm font-medium">隐私与安全</h2>
-        </div>
-        <div className="divide-y divide-border">
-          {SETTINGS_NAV_ITEMS.map((item) => (
+      <SettingsLinkSection title="隐私与安全" items={SETTINGS_SECURITY_NAV_ITEMS} />
+
+      <p className="mt-6 text-xs text-text-secondary">
+        OpenTalos Desktop · Python + Next.js · 本地优先
+      </p>
+    </section>
+  );
+}
+
+const SETTINGS_ICONS = {
+  provider: KeyIcon,
+  route: RouteIcon,
+  routeGroups: LayoutGridIcon,
+  gateway: ServerIcon,
+  privacy: ShieldIcon,
+  security: ShieldIcon,
+} satisfies Record<
+  (typeof SETTINGS_MODEL_NAV_ITEMS)[number]["icon"] |
+    (typeof SETTINGS_SECURITY_NAV_ITEMS)[number]["icon"],
+  ComponentType<SVGProps<SVGSVGElement>>
+>;
+
+function SettingsLinkSection({
+  title,
+  items,
+}: {
+  title: string;
+  items: ReadonlyArray<{
+    href: string;
+    label: string;
+    icon: keyof typeof SETTINGS_ICONS;
+  }>;
+}) {
+  return (
+    <section className="mt-6 rounded-lg border border-border bg-surface">
+      <div className="border-b border-border px-4 py-3">
+        <h2 className="text-sm font-medium">{title}</h2>
+      </div>
+      <div className="divide-y divide-border">
+        {items.map((item) => {
+          const Icon = SETTINGS_ICONS[item.icon];
+          return (
             <Link
               key={item.href}
               href={item.href}
               className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-sidebar"
             >
-              <ShieldIcon className="text-text-secondary" />
+              <Icon className="text-text-secondary" />
               <span className="min-w-0 flex-1">{item.label}</span>
               <ChevronRightIcon className="text-text-secondary" />
             </Link>
-          ))}
-        </div>
-      </section>
-
-      <p className="mt-6 text-xs text-text-secondary">
-        OpenTalos Desktop · Python + Next.js · 本地优先
-      </p>
+          );
+        })}
+      </div>
     </section>
   );
 }

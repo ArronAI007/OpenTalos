@@ -9,7 +9,6 @@ describe("Magpie navigation", () => {
   test("covers all requested sidebar groups", () => {
     expect(NAVIGATION_GROUPS.map((group) => group.label)).toEqual([
       "使用",
-      "模型",
       "工作台",
       "观测",
     ]);
@@ -20,10 +19,6 @@ describe("Magpie navigation", () => {
       "Agent",
       "会话",
       "资源库",
-      "供应商",
-      "路由",
-      "路由组",
-      "网关",
       "DeepResearch",
       "AgentRL",
       "Agent 评估",
@@ -34,8 +29,12 @@ describe("Magpie navigation", () => {
 
   test("resolves breadcrumb metadata for nested paths", () => {
     expect(navigationItemForPath("/routing-groups/demo")).toEqual({
-      section: "模型",
+      section: "设置",
       label: "路由组",
+    });
+    expect(navigationItemForPath("/providers")).toEqual({
+      section: "设置",
+      label: "供应商",
     });
     expect(navigationItemForPath("/skills/date")).toEqual({
       section: "资源库",

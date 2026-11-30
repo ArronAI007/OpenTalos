@@ -28,12 +28,12 @@ import {
 } from "@/components/ui/icons";
 import {
   NAVIGATION_GROUPS,
+  SETTINGS_NAV_ITEMS,
   SETTINGS_NAV_ITEM,
   type NavigationIcon,
 } from "@/lib/navigation";
 
 import { SidebarRail, useCreateTask } from "./SidebarClient";
-import { SidebarGatewayStatus } from "./SidebarGatewayStatus";
 import { SidebarHeader } from "./SidebarHeader";
 
 interface SidebarProps {
@@ -77,6 +77,10 @@ export function Sidebar({
   const pathname = usePathname();
   const [searchOpen, setSearchOpen] = useState(false);
   const { busy, error, create } = useCreateTask();
+  const settingsActive = SETTINGS_NAV_ITEMS.some(
+    (item) =>
+      pathname === item.href || pathname.startsWith(`${item.href}/`)
+  );
 
   const openSearch = () => setSearchOpen(true);
   const closeSearch = () => setSearchOpen(false);
@@ -162,7 +166,7 @@ export function Sidebar({
           href={SETTINGS_NAV_ITEM.href}
           onClick={onCloseMobile}
           className={`${navLinkCls} mb-2 border-t border-border pt-3 ${
-            pathname === SETTINGS_NAV_ITEM.href
+            settingsActive
               ? "bg-surface font-medium text-text"
               : "text-text-secondary hover:bg-surface hover:text-text"
           }`}
@@ -170,7 +174,6 @@ export function Sidebar({
           <SettingsIcon width={16} height={16} />
           {SETTINGS_NAV_ITEM.label}
         </Link>
-        <SidebarGatewayStatus onNavigate={onCloseMobile} />
         {error && <p className="mt-2 text-xs text-red-500">{error}</p>}
       </nav>
       <SearchModal open={searchOpen} onClose={closeSearch} />

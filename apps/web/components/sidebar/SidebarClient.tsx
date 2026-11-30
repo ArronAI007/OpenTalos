@@ -8,7 +8,7 @@ import { copyText } from "@/lib/clipboard";
 import { sortTasks } from "@/lib/task-sort";
 import { partitionTasks, visibleUngrouped } from "@/lib/task-projects";
 import { TASK_TITLE_UPDATED_EVENT, type TaskTitleUpdatedDetail } from "@/lib/task-events";
-import { ActivityIcon, BeakerIcon, ChartBarIcon, KeyIcon, LayoutGridIcon, LibraryIcon, MessageCircleIcon, MessageSquareIcon, PencilSquareIcon, PinIcon, RouteIcon, SearchIcon, ServerIcon, SettingsIcon, StarIcon, TelescopeIcon, TerminalIcon } from "@/components/ui/icons";
+import { ActivityIcon, BeakerIcon, ChartBarIcon, LibraryIcon, MessageCircleIcon, MessageSquareIcon, PencilSquareIcon, PinIcon, SearchIcon, SettingsIcon, StarIcon, TelescopeIcon, TerminalIcon } from "@/components/ui/icons";
 import { LogoMark } from "./Logo";
 import { TaskListMenu } from "./TaskListMenu";
 import { ArchivedSection } from "./ArchivedSection";
@@ -100,19 +100,6 @@ export function SidebarRail({ busy, onCreate, onExpand, onOpenSearch, className 
       </Link>
       <Link href="/resources" aria-label="资源库" title="资源库" className={iconBtn}>
         <LibraryIcon />
-      </Link>
-      <div className="my-1 h-px w-8 shrink-0 bg-border" />
-      <Link href="/providers" aria-label="供应商" title="供应商" className={iconBtn}>
-        <KeyIcon />
-      </Link>
-      <Link href="/routing" aria-label="路由" title="路由" className={iconBtn}>
-        <RouteIcon />
-      </Link>
-      <Link href="/routing-groups" aria-label="路由组" title="路由组" className={iconBtn}>
-        <LayoutGridIcon />
-      </Link>
-      <Link href="/gateway" aria-label="网关" title="网关" className={iconBtn}>
-        <ServerIcon />
       </Link>
       <div className="my-1 h-px w-8 shrink-0 bg-border" />
       <Link href="/deepresearch" aria-label="DeepResearch" title="DeepResearch" className={iconBtn}>

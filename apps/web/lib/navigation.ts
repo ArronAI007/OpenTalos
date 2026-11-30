@@ -43,16 +43,6 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
     ],
   },
   {
-    id: "models",
-    label: "模型",
-    items: [
-      { href: "/providers", label: "供应商", icon: "provider" },
-      { href: "/routing", label: "路由", icon: "route" },
-      { href: "/routing-groups", label: "路由组", icon: "routeGroups" },
-      { href: "/gateway", label: "网关", icon: "gateway" },
-    ],
-  },
-  {
     id: "workbench",
     label: "工作台",
     items: [
@@ -76,9 +66,21 @@ export const SETTINGS_NAV_ITEM = {
   label: "设置",
 } as const;
 
+export const SETTINGS_MODEL_NAV_ITEMS = [
+  { href: "/providers", label: "供应商", icon: "provider" },
+  { href: "/routing", label: "路由", icon: "route" },
+  { href: "/routing-groups", label: "路由组", icon: "routeGroups" },
+  { href: "/gateway", label: "网关", icon: "gateway" },
+] as const;
+
+export const SETTINGS_SECURITY_NAV_ITEMS = [
+  { href: "/privacy", label: "隐私与脱敏", icon: "privacy" },
+  { href: "/security", label: "安全与共享", icon: "security" },
+] as const;
+
 export const SETTINGS_NAV_ITEMS = [
-  { href: "/privacy", label: "隐私与脱敏" },
-  { href: "/security", label: "安全与共享" },
+  ...SETTINGS_MODEL_NAV_ITEMS,
+  ...SETTINGS_SECURITY_NAV_ITEMS,
 ] as const;
 
 const RESOURCE_DETAIL_ITEMS = [
