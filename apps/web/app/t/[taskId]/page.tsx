@@ -3,9 +3,17 @@
 import { useEffect, use, useState } from "react";
 import { MessageList } from "@/components/chat/MessageList";
 import { Composer, type AgentOption } from "@/components/chat/Composer";
-import { takePendingMessage } from "@/lib/pending-message";
+import {
+  stashPendingMessage,
+  takePendingMessage,
+} from "@/lib/pending-message";
 import { getTask, listCustomAgents, updateTask } from "@/lib/api";
 import { useChat } from "@/lib/use-chat";
+import {
+  MODEL_REQUIRED_MESSAGE,
+  useModelConfig,
+} from "@/lib/use-model-config";
+import { ModelConfigNotice } from "@/components/chat/ModelConfigNotice";
 
 export default function TaskPage({ params }: { params: Promise<{ taskId: string }> }) {
   const { taskId } = use(params);
@@ -16,8 +24,10 @@ export default function TaskPage({ params }: { params: Promise<{ taskId: string 
 
 function TaskChat({ taskId }: { taskId: string }) {
   const { messages, busy, send, stop, deleteTurn, respondToApproval, regenerate } = useChat(taskId);
+  const modelConfig = useModelConfig();
   // Composer 受控化：编辑操作把气泡内容回填进输入框；提交后清空由父负责（受控模式自清职责在父）。
   const [draft, setDraft] = useState("");
+  const [modelError, setModelError] = useState<string | null>(null);
   // 回填后聚焦的触发计数：同一内容再次编辑也要重新聚焦，用 nonce 而非直接比对 draft
   const [focusNonce, setFocusNonce] = useState(0);
   // 用户自建 Agent 的绑定（默认 Agent 为 null）；取不到只是不显示标签，不影响对话
@@ -53,11 +63,25 @@ function TaskChat({ taskId }: { taskId: string }) {
   // 首页首发消息交接：先取（取即删）再发，StrictMode 双跑 effect 时第二次 take 返回 null，
   // 不会重复发送。send 引用稳定（useCallback 仅依赖 taskId），列入 deps 满足 exhaustive-deps。
   useEffect(() => {
+    if (modelConfig.status === "loading") return;
     const pending = takePendingMessage(taskId);
-    if (pending) void send(pending);
-  }, [taskId, send]);
+    if (!pending) return;
+    if (modelConfig.status === "missing") {
+      // Keep the first message for this task until a model is configured.
+      stashPendingMessage(taskId, pending);
+      return;
+    }
+    void send(pending);
+  }, [modelConfig.status, taskId, send]);
 
-  const handleSend = (text: string) => {
+  const ensureModelReady = async (): Promise<boolean> => {
+    const ready = await modelConfig.ensureConfigured();
+    setModelError(ready ? null : MODEL_REQUIRED_MESSAGE);
+    return ready;
+  };
+
+  const handleSend = async (text: string) => {
+    if (!(await ensureModelReady())) return;
     setDraft(""); // 受控提交父层清空（与 HomeComposer 同一范式）
     void send(text);
   };
@@ -71,6 +95,19 @@ function TaskChat({ taskId }: { taskId: string }) {
     // 滚动容器（MessageList 的 ol）铺满整个内容区：鼠标在右侧区域任意处都能滚动对话。
     // 列宽约束下放到各消息行与 Composer 外壳，视觉与原先 max-w-3xl 居中完全一致。
     <section className="flex h-full flex-col">
+      {modelConfig.status === "missing" && (
+        <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pt-4">
+          <ModelConfigNotice />
+        </div>
+      )}
+      {modelError && (
+        <p
+          role="alert"
+          className="mx-auto w-full max-w-3xl shrink-0 px-4 pt-2 text-xs text-red-500"
+        >
+          {modelError}
+        </p>
+      )}
       <MessageList
         messages={messages}
         taskId={taskId}
@@ -78,13 +115,21 @@ function TaskChat({ taskId }: { taskId: string }) {
         onEditUser={handleEditUser}
         onDeleteTurn={(messageId) => void deleteTurn(messageId)}
         // 推荐问题点击直接发送（不回填输入框）；手头草稿保持不动
-        onPickSuggestion={(text) => void send(text)}
+        onPickSuggestion={(text) => {
+          void ensureModelReady().then((ready) => {
+            if (ready) void send(text);
+          });
+        }}
         onApproval={(approvalId, approved) => void respondToApproval(approvalId, approved)}
-        onRegenerate={(messageId) => void regenerate(messageId)}
+        onRegenerate={(messageId) => {
+          void ensureModelReady().then((ready) => {
+            if (ready) void regenerate(messageId);
+          });
+        }}
       />
       <div className="mx-auto w-full max-w-3xl">
         <Composer
-          onSend={handleSend}
+          onSend={(text) => void handleSend(text)}
           disabled={busy}
           onStop={stop}
           value={draft}
