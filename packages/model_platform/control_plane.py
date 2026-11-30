@@ -307,6 +307,30 @@ class ControlPlaneStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def get_default_chat_model(self) -> dict[str, Any] | None:
+        """Return the deterministic fallback model for OpenTalos native chat.
+
+        The control plane does not yet persist an explicit default model. Prefer
+        the newest enabled account and its first discovered model, while keeping
+        the result stable across requests.
+        """
+
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT a.id AS account_id, a.provider, a.name AS account_name,"
+                " a.backend, a.base_url, a.api_key, a.proxy_url,"
+                " m.model_id, m.display_name, m.protocol"
+                " FROM control_provider_accounts a"
+                " JOIN control_models m ON m.account_id = a.id"
+                " WHERE a.enabled = 1"
+                " AND a.backend IN ('openai-compatible', 'openai-responses',"
+                " 'anthropic', 'mock')"
+                " AND m.protocol IN ('openai-chat', 'anthropic-messages', 'mock')"
+                " ORDER BY a.created_at DESC, a.rowid DESC, m.rowid ASC"
+                " LIMIT 1"
+            ).fetchone()
+        return dict(row) if row else None
+
     def import_legacy_configs(self, configs: list[dict[str, Any]]) -> int:
         imported = 0
         for config in configs:

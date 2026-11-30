@@ -26,13 +26,9 @@ class FakeDiscovery:
 
 
 @pytest.fixture
-async def control_api(tmp_path: Path, scripted_client):
+async def control_api(tmp_path: Path):
     db_path = tmp_path / "chat.db"
-    runtime = ChatRuntime(
-        ChatStore(db_path),
-        model_client=scripted_client(),
-        trace_dir=tmp_path / "traces",
-    )
+    runtime = ChatRuntime(ChatStore(db_path), trace_dir=tmp_path / "traces")
     app = create_app(
         runtime,
         eval_cases_path=tmp_path / "eval_cases.json",
@@ -82,6 +78,8 @@ async def test_control_plane_account_crud_and_model_discovery(control_api) -> No
         "/api/model-control/models", params={"account_id": created["id"]}
     )
     assert listed.json()["models"][0]["display_name"] == "GPT-4o"
+    config = (await control_api.get("/api/config")).json()
+    assert config["model_name"] == "gpt-4o"
 
     updated = await control_api.patch(
         f"/api/model-control/accounts/{created['id']}",

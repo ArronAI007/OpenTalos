@@ -18,8 +18,10 @@ from agents.builder import build_agent
 from agents.subagent_tool import DispatchSubagentTool
 from ai.model import ModelClient
 from ai.model_catalog import default_compaction_token_limit
+from ai.providers import get_provider_preset
 from core.agent import Agent
 from core.cancellation import CancellationToken
+from core.errors import SettingsError
 from core.protocol import AgentEvent, ChatMessage, EventKind, ToolInvocation
 from memory import build_consolidation_messages, build_extraction_messages, parse_consolidation, parse_extraction
 from observability import metrics
@@ -32,6 +34,7 @@ from tool.registry import CircuitBreaker, ToolRegistry
 from tool.tool import Tool
 from websearch.client import TavilyClient
 from websearch.tools import WebExtractorTool, WebSearchTool
+from model_platform.control_plane import ControlPlaneStore
 from mcp.client import MCPServerConfig, MCPToolInfo
 from mcp.tools import MCPTool
 from a2apeer.tools import A2ATool
@@ -159,6 +162,7 @@ class ChatRuntime:
     ) -> None:
         self._store = store
         self._model_client = model_client  # None → 首次需要时按 env 构造
+        self._model_control_store: ControlPlaneStore | None = None
         # 显式注入（测试/脚本路径）时绕过 provider_configs 解析，永远用调用方给的这个实例。
         self._model_client_overridden = model_client is not None
         # _resolve_chat_model_client() 为某个新任务专门构造出来的 ModelClient（owned=True）：
@@ -213,6 +217,11 @@ class ChatRuntime:
     def store(self) -> ChatStore:
         return self._store
 
+    def bind_model_control_store(self, store: ControlPlaneStore) -> None:
+        """把控制面账号接到原生对话，作为旧 provider_configs 之后的回退。"""
+
+        self._model_control_store = store
+
     @property
     def trace_dir(self) -> Path | None:
         return self._trace_dir
@@ -234,6 +243,9 @@ class ChatRuntime:
         active = self._store.get_active_provider_config("chat")
         if active is not None:
             return active["model_name"]
+        control_model = self._control_plane_chat_model()
+        if control_model is not None:
+            return control_model["model_id"]
         return self._client().model_name
 
     @property
@@ -255,13 +267,44 @@ class ChatRuntime:
         if self._model_client_overridden:
             return self._client(), False
         active = self._store.get_active_provider_config("chat")
-        if active is None:
+        if active is not None:
+            client = ModelClient(
+                provider=active["backend"], model_name=active["model_name"],
+                api_key=active["api_key"], base_url=active["base_url"],
+            )
+            return client, True
+        control_model = self._control_plane_chat_model()
+        if control_model is None:
             return self._client(), False
+        provider = self._runtime_provider_for_control_model(control_model)
         client = ModelClient(
-            provider=active["backend"], model_name=active["model_name"],
-            api_key=active["api_key"], base_url=active["base_url"],
+            provider=provider,
+            model_name=control_model["model_id"],
+            api_key=control_model["api_key"],
+            base_url=control_model.get("base_url"),
         )
         return client, True
+
+    def _control_plane_chat_model(self) -> dict[str, Any] | None:
+        if self._model_control_store is None:
+            return None
+        return self._model_control_store.get_default_chat_model()
+
+    @staticmethod
+    def _runtime_provider_for_control_model(control_model: dict[str, Any]) -> str:
+        backend = str(control_model["backend"])
+        if backend == "mock":
+            return "mock"
+        if backend == "anthropic":
+            return "anthropic"
+        if backend in {"openai-compatible", "openai-responses"}:
+            provider = str(control_model.get("provider") or "")
+            try:
+                preset = get_provider_preset(provider)
+            except SettingsError:
+                return "openai-compatible"
+            return provider if preset.backend == "openai-compatible" else "openai-compatible"
+        raise SettingsError(f"control-plane backend {backend!r} is not supported by chat")
 
     async def aclose(self) -> None:
         """释放运行时持有的模型客户端（httpx 连接池）；未构造过则 no-op。

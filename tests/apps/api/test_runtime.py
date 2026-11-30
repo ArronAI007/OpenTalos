@@ -10,6 +10,8 @@ from core.protocol import Completion, ToolCompletion, ToolInvocation
 from ai.model import ModelClient
 from db import ChatStore
 from memory import EmbeddingClient
+from model_platform.control_plane import ControlPlaneStore
+from model_platform.discovery import ModelDescriptor
 from runtime import ChatRuntime
 from tool.outcome import FailureCode, ToolOutcome
 from tool.registry import ToolRegistry
@@ -1511,6 +1513,40 @@ class TestChatProviderConfigLiveReload:
 
     def _runtime_without_explicit_client(self, store: ChatStore, tmp_path: Path) -> ChatRuntime:
         return ChatRuntime(store, trace_dir=tmp_path / "traces")
+
+    async def test_new_task_uses_an_enabled_control_plane_chat_model(
+        self, store: ChatStore, tmp_path: Path
+    ) -> None:
+        control = ControlPlaneStore(store.path)
+        account = control.create_account(
+            provider="mock",
+            name="Control Mock",
+            backend="mock",
+            api_key="mock",
+        )
+        control.replace_models(
+            account["id"],
+            [
+                ModelDescriptor(
+                    model_id="control-mock-model",
+                    display_name="Control Mock Model",
+                    protocol="mock",
+                    context_window=None,
+                    supports_tools=True,
+                    supports_thinking=False,
+                    source="provider",
+                )
+            ],
+        )
+        runtime = self._runtime_without_explicit_client(store, tmp_path)
+        runtime.bind_model_control_store(control)
+        task = store.create_task("react")
+
+        agent = await runtime._get_agent(task)
+
+        assert runtime.model_name == "control-mock-model"
+        assert agent.model_client.model_name == "control-mock-model"
+        assert agent.model_client.provider == "mock"
 
     async def test_new_task_uses_the_active_chat_config(self, store: ChatStore, tmp_path: Path) -> None:
         store.create_provider_config(

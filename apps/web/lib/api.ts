@@ -40,7 +40,7 @@ async function fetchJson<T>(input: string, init?: RequestInit): Promise<T> {
 }
 
 export async function fetchConfig(): Promise<AppConfig> {
-  return fetchJson<AppConfig>(`${API_URL}/api/config`);
+  return fetchJson<AppConfig>(`${API_URL}/api/config`, { cache: "no-store" });
 }
 // 任务列表 URL 拼接：纯函数以便单测。archived=true 拉归档列表，其余情况走主列表（无 query）。
 export function tasksUrl(options?: { archived?: boolean }): string {

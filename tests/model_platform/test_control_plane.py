@@ -112,6 +112,49 @@ def test_model_registry_replace_filters_and_updates_count(tmp_path: Path) -> Non
     assert refreshed["model_count"] == 2
 
 
+def test_default_chat_model_ignores_embedding_and_unsupported_backends(
+    tmp_path: Path,
+) -> None:
+    store = ControlPlaneStore(tmp_path / "control.db")
+    chat = store.create_account(
+        provider="deepseek",
+        name="DeepSeek",
+        backend="openai-compatible",
+        api_key="secret",
+    )
+    store.replace_models(
+        chat["id"],
+        [
+            ModelDescriptor(
+                model_id="deepseek-chat",
+                display_name="DeepSeek Chat",
+                protocol="openai-chat",
+                context_window=None,
+                supports_tools=True,
+                supports_thinking=False,
+                source="provider",
+            ),
+            ModelDescriptor(
+                model_id="text-embedding",
+                display_name="Embedding",
+                protocol="openai-embedding",
+                context_window=None,
+                supports_tools=False,
+                supports_thinking=False,
+                source="provider",
+            ),
+        ],
+    )
+
+    default = store.get_default_chat_model()
+
+    assert default is not None
+    assert default["model_id"] == "deepseek-chat"
+
+    store.update_account(chat["id"], enabled=False)
+    assert store.get_default_chat_model() is None
+
+
 def test_import_legacy_provider_configs_is_idempotent(tmp_path: Path) -> None:
     store = ControlPlaneStore(tmp_path / "control.db")
     legacy = [
