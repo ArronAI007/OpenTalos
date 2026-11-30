@@ -105,7 +105,22 @@ for (const filename of replacementTargets) {
   let updated = text;
   for (const [oldPath, newPath] of replacements) {
     updated = updated.split(oldPath).join(newPath);
+    const encodedOldPath = encodeURI(oldPath);
+    if (encodedOldPath !== oldPath) {
+      updated = updated.split(encodedOldPath).join(encodeURI(newPath));
+    }
   }
+
+  for (const oldPath of replacements.keys()) {
+    const variants = [oldPath, encodeURI(oldPath)];
+    const stale = variants.find((variant) => updated.includes(variant));
+    if (stale) {
+      throw new Error(
+        `Stale WebView chunk reference remains in ${filename}: ${stale}`,
+      );
+    }
+  }
+
   if (updated !== text) {
     await writeFile(filename, updated);
   }
