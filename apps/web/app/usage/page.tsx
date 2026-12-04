@@ -12,12 +12,6 @@ import {
   type GatewayUsageSummary,
 } from "@/lib/gateway-api";
 import {
-  listRuns,
-  reportUrl,
-  type RunSummary,
-} from "@/lib/runs-api";
-import {
-  EmptyState,
   ManagementPageHeader,
   MetricCard,
 } from "@/components/ui/ManagementPage";
@@ -25,26 +19,18 @@ import {
 export default function UsagePage() {
   const [controlUsage, setControlUsage] = useState<UsageSummary | null>(null);
   const [gatewayUsage, setGatewayUsage] = useState<GatewayUsageSummary | null>(null);
-  const [runs, setRuns] = useState<RunSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.allSettled([
-      fetchUsageSummary(),
-      fetchGatewayUsage(),
-      listRuns(50),
-    ]).then(([control, gateway, runResult]) => {
-      if (control.status === "fulfilled") setControlUsage(control.value);
-      if (gateway.status === "fulfilled") setGatewayUsage(gateway.value);
-      if (runResult.status === "fulfilled") setRuns(runResult.value);
-      if (
-        control.status === "rejected" &&
-        gateway.status === "rejected" &&
-        runResult.status === "rejected"
-      ) {
-        setError("无法加载用量数据");
+    Promise.allSettled([fetchUsageSummary(), fetchGatewayUsage()]).then(
+      ([control, gateway]) => {
+        if (control.status === "fulfilled") setControlUsage(control.value);
+        if (gateway.status === "fulfilled") setGatewayUsage(gateway.value);
+        if (control.status === "rejected" && gateway.status === "rejected") {
+          setError("无法加载用量数据");
+        }
       }
-    });
+    );
   }, []);
 
   const usage = gatewayUsage ?? controlUsage;
@@ -53,7 +39,7 @@ export default function UsagePage() {
     <section className="p-6">
       <ManagementPageHeader
         title="用量"
-        description="查看 Gateway、Provider 账号和 Agent 运行产生的 Token 与成本。"
+        description="查看 Gateway 账本中的 Provider 与客户端 Token/成本；运行 trace 只用于执行诊断，不作为账单。"
         actions={
           <Link
             href="/runs"
@@ -93,10 +79,10 @@ export default function UsagePage() {
         <div>
           <h2 className="mb-2 text-sm font-medium">Provider 账号</h2>
           <div className="overflow-hidden rounded-lg border border-border bg-surface">
-            {(controlUsage?.accounts.length ?? 0) === 0 ? (
+            {(usage?.accounts.length ?? 0) === 0 ? (
               <p className="px-4 py-8 text-sm text-text-secondary">还没有账号用量。</p>
             ) : (
-              controlUsage?.accounts.map((account, index) => (
+              usage?.accounts.map((account, index) => (
                 <div
                   key={`${account.provider}/${account.account_name}`}
                   className={`grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 px-4 py-3 text-sm ${
@@ -149,54 +135,6 @@ export default function UsagePage() {
         </div>
       </div>
 
-      <div className="mt-6">
-        <h2 className="mb-2 text-sm font-medium">最近运行</h2>
-        {runs.length === 0 ? (
-          <EmptyState title="还没有运行记录" />
-        ) : (
-          <div className="overflow-x-auto rounded-lg border border-border bg-surface">
-            <table className="w-full min-w-[680px] text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-xs text-text-secondary">
-                  <th className="px-4 py-2 font-medium">Agent</th>
-                  <th className="px-3 py-2 font-medium">任务</th>
-                  <th className="px-3 py-2 font-medium">状态</th>
-                  <th className="px-3 py-2 font-medium">Token</th>
-                  <th className="px-3 py-2 font-medium">成本</th>
-                  <th className="px-4 py-2 font-medium">报告</th>
-                </tr>
-              </thead>
-              <tbody>
-                {runs.slice(0, 20).map((run) => (
-                  <tr key={run.session_id} className="border-b border-border last:border-0">
-                    <td className="px-4 py-2">{run.agent_name ?? run.agent_type}</td>
-                    <td className="max-w-60 truncate px-3 py-2 text-text-secondary">
-                      {run.task_title ?? "—"}
-                    </td>
-                    <td className="px-3 py-2 text-xs">{run.status}</td>
-                    <td className="px-3 py-2 tabular-nums">
-                      {formatNumber(run.total_tokens)}
-                    </td>
-                    <td className="px-3 py-2 tabular-nums">
-                      ${run.total_cost.toFixed(4)}
-                    </td>
-                    <td className="px-4 py-2">
-                      <a
-                        href={reportUrl(run.session_id)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-accent hover:underline"
-                      >
-                        查看
-                      </a>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
     </section>
   );
 }
