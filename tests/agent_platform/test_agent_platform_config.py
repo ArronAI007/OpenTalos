@@ -69,6 +69,7 @@ def test_codex_toml_updates_top_level_model_and_provider_block(tmp_path: Path) -
     assert "[features]" in rendered
     assert "[model_providers.opentalos]" in rendered
     assert 'base_url = "http://127.0.0.1:3421/v1"' in rendered
+    assert 'X-OpenTalos-Client = "codex"' in rendered
 
 
 def test_failed_atomic_replace_rolls_back_without_partial_write(tmp_path: Path) -> None:

@@ -614,7 +614,7 @@ def _render_codex_toml(before: str, *, model: str, gateway_url: str) -> str:
         'name = "OpenTalos Gateway"',
         f"base_url = {_toml_string(gateway_url)}",
         'wire_api = "responses"',
-        'http_headers = { Authorization = "Bearer opentalos-local" }',
+        'http_headers = { Authorization = "Bearer opentalos-local", X-OpenTalos-Client = "codex" }',
         managed_end,
     ]
     rendered = "\n".join([*next_top, "", *rest, "", *managed]).strip() + "\n"

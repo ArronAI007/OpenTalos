@@ -97,6 +97,7 @@ class GatewayService:
         payload: dict[str, Any],
         *,
         client: str | None,
+        client_name: str | None = None,
         protocol: str = "openai-chat",
         session_key: str | None = None,
         candidate_filter: Callable[[Any], bool] | None = None,
@@ -108,6 +109,7 @@ class GatewayService:
             model_requested=requested_model,
             stream=False,
             client=client,
+            client_name=client_name,
         )
         attempts: list[dict[str, Any]] = []
         decision = None
@@ -209,6 +211,7 @@ class GatewayService:
         payload: dict[str, Any],
         *,
         client: str | None,
+        client_name: str | None = None,
         protocol: str = "openai-chat",
         session_key: str | None = None,
         candidate_filter: Callable[[Any], bool] | None = None,
@@ -220,6 +223,7 @@ class GatewayService:
             model_requested=requested_model,
             stream=True,
             client=client,
+            client_name=client_name,
         )
         attempts: list[dict[str, Any]] = []
         decision = None

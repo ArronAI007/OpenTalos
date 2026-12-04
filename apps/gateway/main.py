@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -68,6 +69,20 @@ class GeminiGenerateBody(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     contents: list[dict[str, Any]] = Field(min_length=1)
+
+
+_CLIENT_HEADER = "x-opentalos-client"
+_DEFAULT_LOCAL_TOKEN = "opentalos-local"
+
+
+def _request_client_name(request: Request, principal: dict[str, Any]) -> str:
+    raw = (
+        request.headers.get(_CLIENT_HEADER, "")
+        if principal.get("local")
+        else str(principal.get("name") or "")
+    )
+    clean = re.sub(r"[^A-Za-z0-9._-]+", "-", raw.strip())[:64].strip("-")
+    return clean or ("opentalos-local" if principal.get("local") else "gateway-key")
 
 
 def create_app(
@@ -136,8 +151,19 @@ def create_app(
             os.environ.get("OPENTALOS_GATEWAY_REQUIRE_KEY", "0") == "1"
             or sharing["enabled"]
         )
+        local_token = os.environ.get("OPENTALOS_GATEWAY_LOCAL_TOKEN", _DEFAULT_LOCAL_TOKEN)
         if authorization:
-            current = access.authenticate(authorization)
+            plaintext = (
+                authorization.removeprefix("Bearer ").strip()
+                if authorization.startswith("Bearer ")
+                else ""
+            )
+            # 本机 Agent（OpenTalos Chat / Codex / Pi）使用固定 local token；只允许 loopback，
+            # 防止开启共享后远程客户端拿它冒充本机管理员。命名 key 仍然走完整校验。
+            if plaintext and plaintext == local_token and _is_loopback_client(request):
+                current = access.local_principal()
+            else:
+                current = access.authenticate(authorization)
         elif require_key and not _is_loopback_client(request):
             raise GatewayAccessDeniedError("Gateway key is required")
         else:
@@ -174,6 +200,7 @@ def create_app(
         settle_status = "error"
         try:
             current = principal(request, "chat.read")
+            client_name = _request_client_name(request, current)
             reservation = access.reserve(
                 current,
                 model=body.model,
@@ -182,6 +209,7 @@ def create_app(
                 stream = await gateway.stream(
                     payload,
                     client=client,
+                    client_name=client_name,
                     protocol="openai-chat",
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
@@ -204,6 +232,7 @@ def create_app(
             response = await gateway.complete(
                 payload,
                 client=client,
+                client_name=client_name,
                 protocol="openai-chat",
                 session_key=session_key,
                 candidate_filter=candidate_filter(current),
@@ -234,11 +263,13 @@ def create_app(
         settle_status = "error"
         try:
             current = principal(request, "chat.read")
+            client_name = _request_client_name(request, current)
             reservation = access.reserve(current, model=body.model)
             if body.stream:
                 stream = await gateway.stream(
                     payload,
                     client=client,
+                client_name=client_name,
                     protocol="openai-responses",
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
@@ -253,6 +284,7 @@ def create_app(
             response = await gateway.complete(
                 payload,
                 client=client,
+                client_name=client_name,
                 protocol="openai-responses",
                 session_key=session_key,
                 candidate_filter=candidate_filter(current),
@@ -282,11 +314,13 @@ def create_app(
         settle_status = "error"
         try:
             current = principal(request, "chat.read")
+            client_name = _request_client_name(request, current)
             reservation = access.reserve(current, model=body.model)
             if body.stream:
                 stream = await gateway.stream(
                     payload,
                     client=client,
+                client_name=client_name,
                     protocol="anthropic-messages",
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
@@ -301,6 +335,7 @@ def create_app(
             response = await gateway.complete(
                 payload,
                 client=client,
+                client_name=client_name,
                 protocol="anthropic-messages",
                 session_key=session_key,
                 candidate_filter=candidate_filter(current),
@@ -344,11 +379,13 @@ def create_app(
         settle_status = "error"
         try:
             current = principal(request, "chat.read")
+            client_name = _request_client_name(request, current)
             reservation = access.reserve(current, model=model)
             if stream_request:
                 stream = await gateway.stream(
                     payload,
                     client=client,
+                client_name=client_name,
                     protocol="gemini",
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
@@ -363,6 +400,7 @@ def create_app(
             response = await gateway.complete(
                 payload,
                 client=client,
+                client_name=client_name,
                 protocol="gemini",
                 session_key=session_key,
                 candidate_filter=candidate_filter(current),

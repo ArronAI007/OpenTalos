@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS gateway_requests (
   account_name TEXT,
   stream INTEGER NOT NULL,
   client TEXT,
+  client_name TEXT,
   status TEXT NOT NULL,
   http_status INTEGER,
   duration_ms INTEGER,
@@ -42,6 +43,8 @@ class GatewayRequestLog:
             }
             if "routing_trace" not in columns:
                 connection.execute("ALTER TABLE gateway_requests ADD COLUMN routing_trace TEXT")
+            if "client_name" not in columns:
+                connection.execute("ALTER TABLE gateway_requests ADD COLUMN client_name TEXT")
 
     def start(
         self,
@@ -49,14 +52,15 @@ class GatewayRequestLog:
         model_requested: str,
         stream: bool,
         client: str | None,
+        client_name: str | None = None,
     ) -> dict[str, Any]:
         request_id = uuid.uuid4().hex
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO gateway_requests"
-                " (id, created_at, model_requested, stream, client, status)"
-                " VALUES (?, ?, ?, ?, ?, 'running')",
-                (request_id, _now(), model_requested, int(stream), client),
+                " (id, created_at, model_requested, stream, client, client_name, status)"
+                " VALUES (?, ?, ?, ?, ?, ?, 'running')",
+                (request_id, _now(), model_requested, int(stream), client, client_name),
             )
         return self.get(request_id)
 
