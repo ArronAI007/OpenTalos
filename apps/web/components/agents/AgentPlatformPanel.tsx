@@ -31,7 +31,6 @@ import {
 import {
   ArchiveRestoreIcon,
   CheckIcon,
-  ExternalLinkIcon,
   SearchIcon,
   TrashIcon,
 } from "@/components/ui/icons";
@@ -694,15 +693,9 @@ export function AgentPlatformPanel() {
         </div>
       </div>
 
-      <a
-        href={agents[0]?.catalog_source ?? "https://github.com/yetone/magpie"}
-        target="_blank"
-        rel="noreferrer"
-        className="mt-6 inline-flex items-center gap-1 text-xs text-text-secondary hover:underline"
-      >
-        固定 Agent 目录来源
-        <ExternalLinkIcon width={12} height={12} />
-      </a>
+      <p className="mt-6 text-xs text-text-secondary">
+        固定 Agent 目录由 OpenTalos 内置维护。
+      </p>
     </section>
   );
 }
