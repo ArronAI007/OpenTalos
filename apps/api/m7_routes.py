@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Literal
 
@@ -257,7 +258,7 @@ def create_m7_router(
 
     @router.post("/subscriptions/discover")
     async def discover_subscriptions() -> dict:
-        return {"accounts": subscriptions.discover()}
+        return {"accounts": await asyncio.to_thread(subscriptions.discover)}
 
     @router.get("/subscriptions")
     async def list_subscriptions() -> dict:
@@ -266,21 +267,27 @@ def create_m7_router(
     @router.post("/subscriptions/{account_id}/refresh")
     async def refresh_subscription(account_id: str) -> dict:
         try:
-            return subscriptions.refresh(account_id)
+            return await asyncio.to_thread(subscriptions.refresh, account_id)
         except ValueError as error:
             raise HTTPException(404, str(error)) from error
 
     @router.post("/subscriptions/export")
     async def export_subscriptions(body: SubscriptionExportBody) -> dict:
         try:
-            return subscriptions.export_bundle(**body.model_dump())
+            return await asyncio.to_thread(
+                subscriptions.export_bundle, **body.model_dump()
+            )
         except SubscriptionValidationError as error:
             raise HTTPException(400, str(error)) from error
 
     @router.post("/subscriptions/import")
     async def import_subscriptions(body: SubscriptionImportBody) -> dict:
         try:
-            return {"imported": subscriptions.import_bundle(body.payload)}
+            return {
+                "imported": await asyncio.to_thread(
+                    subscriptions.import_bundle, body.payload
+                )
+            }
         except SubscriptionValidationError as error:
             raise HTTPException(400, str(error)) from error
 
@@ -351,12 +358,14 @@ def create_m7_router(
 
     @router.post("/plugins/discover")
     async def plugins_discover(body: PluginDiscoverBody) -> dict:
-        return {"plugins": plugins.discover(body.repository)}
+        return {"plugins": await asyncio.to_thread(plugins.discover, body.repository)}
 
     @router.post("/plugins/install", status_code=201)
     async def plugin_install(body: PluginInstallBody) -> dict:
         try:
-            return plugins.install(body.source, allow_update=body.allow_update)
+            return await asyncio.to_thread(
+                plugins.install, body.source, allow_update=body.allow_update
+            )
         except PluginValidationError as error:
             raise HTTPException(400, str(error)) from error
 
@@ -370,7 +379,7 @@ def create_m7_router(
     @router.post("/plugins/{plugin_id}/verify")
     async def plugin_verify(plugin_id: str) -> dict:
         try:
-            return plugins.verify(plugin_id)
+            return await asyncio.to_thread(plugins.verify, plugin_id)
         except ValueError as error:
             raise HTTPException(404, str(error)) from error
         except PluginIntegrityError as error:

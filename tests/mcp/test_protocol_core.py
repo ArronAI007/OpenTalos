@@ -249,3 +249,29 @@ class TestTransportClose:
         await client.close()
         with pytest.raises(MCPConnectionError):
             await call_task
+
+
+class _FailingTransport:
+    def __init__(self) -> None:
+        self.on_message = None
+        self.on_close = None
+        self.closed = False
+
+    async def start(self) -> None:
+        return None
+
+    async def send(self, message: dict) -> None:
+        raise RuntimeError("send failed during handshake")
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+async def test_connect_closes_transport_when_handshake_fails() -> None:
+    transport = _FailingTransport()
+    client = MCPClient(server_config=None)  # type: ignore[arg-type]
+
+    with pytest.raises(MCPConnectionError):
+        await client.connect(transport=transport)
+
+    assert transport.closed is True

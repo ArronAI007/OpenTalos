@@ -1,8 +1,16 @@
+from urllib.parse import urlparse
+
 import pytest
 
 from privacy.engine import PrivacyEngine
 from privacy.store import PrivacyStore
-from websearch.fetch import WebFetchError, WebFetchService
+from websearch.fetch import WebFetchError, WebFetchService, _host_header, _pinned_url
+
+
+def test_pinned_url_uses_resolved_ip_and_original_host_header() -> None:
+    parsed = urlparse("https://example.com:8443/path?q=1")
+    assert _pinned_url(parsed, "93.184.216.34") == "https://93.184.216.34:8443/path?q=1"
+    assert _host_header(parsed) == "example.com:8443"
 
 
 def _public_resolver(_host, _port):

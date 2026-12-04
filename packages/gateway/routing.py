@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import math
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -41,7 +42,7 @@ class RoutingEngine:
         self.store = store
         self.request_log = request_log or GatewayRequestLog(store.path)
         self.resolver = ModelResolver(store)
-        self.now = now or datetime.datetime.now
+        self.now = now or (lambda: datetime.datetime.now(datetime.timezone.utc))
 
     def decide(
         self,
@@ -154,7 +155,16 @@ class RoutingEngine:
             )
         deduped: dict[str, WeightedCandidate] = {}
         for candidate in candidates:
-            deduped.setdefault(candidate.target, candidate)
+            existing = deduped.get(candidate.target)
+            if existing is None:
+                deduped[candidate.target] = candidate
+                continue
+            # 同一个 target 可能通过多个嵌套组成员/重复成员出现；权重应累加而不是静默丢掉。
+            deduped[candidate.target] = WeightedCandidate(
+                existing.model,
+                existing.target,
+                existing.weight + candidate.weight,
+            )
         return list(deduped.values())
 
     def _filter_quota(
@@ -165,7 +175,7 @@ class RoutingEngine:
         by_account: dict[str, list[dict[str, Any]]] = {}
         for snapshot in snapshots:
             by_account.setdefault(snapshot["account_id"], []).append(snapshot)
-        now = self.now()
+        now = _utc_naive(self.now())
         eligible: list[WeightedCandidate] = []
         for candidate in candidates:
             account_snapshots = by_account.get(candidate.model.account_id, [])
@@ -208,10 +218,19 @@ class RoutingEngine:
                 )
         elif mode == "weight":
             counter = self.store.next_routing_counter(f"group:{group_name or 'model'}")
-            weighted_sequence = [
-                item for item in ordered for _ in range(max(1, int(item.weight)))
-            ]
-            selected = weighted_sequence[(counter - 1) % len(weighted_sequence)]
+            # 权重是 REAL 且前端允许小数（例如 0.5 / 2.5）；直接把 weight 转 int 会把 0.5
+            # 变成 1、2.9 变成 2。这里用毫权重做确定性加权轮询，避免展开超大列表。
+            units = [max(1, int(round(float(item.weight) * 1000))) for item in ordered]
+            divisor = math.gcd(*units)
+            if divisor > 1:
+                units = [unit // divisor for unit in units]
+            cursor = (counter - 1) % sum(units)
+            selected = ordered[-1]
+            for item, unit in zip(ordered, units):
+                if cursor < unit:
+                    selected = item
+                    break
+                cursor -= unit
             ordered = [selected] + [item for item in ordered if item is not selected]
         return ordered
 
@@ -235,15 +254,25 @@ def _quota_exhausted(snapshot: dict[str, Any], now: datetime.datetime) -> bool:
     return float(snapshot["remaining"]) <= 0 and (reset is None or reset > now)
 
 
+def _utc_naive(value: datetime.datetime) -> datetime.datetime:
+    """把 aware/naive datetime 统一成 UTC naive；naive 视为已经是 UTC（兼容测试注入）。"""
+    if value.tzinfo is not None:
+        return value.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+    return value
+
+
 def _reset_at(snapshot: dict[str, Any] | None) -> datetime.datetime | None:
     if not snapshot or not snapshot.get("reset_at"):
         return None
     try:
-        return datetime.datetime.fromisoformat(str(snapshot["reset_at"]).replace("Z", "+00:00")).replace(
-            tzinfo=None
+        parsed = datetime.datetime.fromisoformat(
+            str(snapshot["reset_at"]).replace("Z", "+00:00")
         )
     except ValueError:
         return None
+    # 过去这里只 replace(tzinfo=None)，会把 UTC 的 reset_at 当成本地时间比较，误差等于
+    # 本地时区偏移（例如 UTC+8 会差 8 小时）。统一换算到 UTC naive。
+    return _utc_naive(parsed)
 
 
 def _smart_key(snapshot: dict[str, Any] | None) -> tuple[int, datetime.datetime]:
@@ -260,5 +289,6 @@ def _pace_key(
     limit = max(float(snapshot["limit_value"]), 1)
     remaining = max(float(snapshot["remaining"]), 0) / limit
     reset = _reset_at(snapshot)
+    now = _utc_naive(now)
     hours = max(((reset - now).total_seconds() / 3600) if reset else 168, 1)
     return remaining / hours

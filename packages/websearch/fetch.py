@@ -7,9 +7,10 @@ import ipaddress
 import re
 import socket
 from collections.abc import Callable
+from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 import httpx
 
@@ -20,6 +21,13 @@ from tool.tool import Tool, ToolParameter
 
 class WebFetchError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True)
+class _FetchedResponse:
+    status_code: int
+    headers: dict[str, str]
+    content: bytes
 
 
 class WebFetchService:
@@ -39,9 +47,9 @@ class WebFetchService:
         self._resolver = resolver or socket.getaddrinfo
 
     async def fetch(self, url: str, *, scope: str) -> dict[str, Any]:
-        parsed = await self._validate_url(url)
+        parsed, addresses = await self._validate_url(url)
         try:
-            response = await self._get(url)
+            response = await self._get(url, parsed, addresses)
         except httpx.HTTPError as error:
             raise WebFetchError(f"web fetch failed: {error}") from error
         if response.status_code >= 400:
@@ -73,17 +81,48 @@ class WebFetchService:
             "privacy_matches": masked.matches,
         }
 
-    async def _get(self, url: str):
+    async def _get(self, url: str, parsed, addresses: list[tuple]):
         if self._http_get is not None:
             result = self._http_get(httpx.Request("GET", url))
             if asyncio.iscoroutine(result):
                 return await result
             return result
+
+        # 不在真实请求阶段重新解析域名：把连接固定到上面已经校验过的 IP，避免 DNS rebinding
+        # 在校验与连接之间把地址换成 127.0.0.1 / 169.254.169.254。证书校验和 HTTP Host 仍使用
+        # 原始域名（SNI 通过 extension 传给 httpcore）。
+        address = addresses[0][4][0]
+        pinned_url = _pinned_url(parsed, address)
+        headers = {"Host": _host_header(parsed)}
         async with httpx.AsyncClient(
             timeout=self.timeout_seconds,
             follow_redirects=False,
+            trust_env=False,
         ) as client:
-            return await client.get(url)
+            request = client.build_request(
+                "GET",
+                pinned_url,
+                headers=headers,
+                extensions={"sni_hostname": parsed.hostname},
+            )
+            response = await client.send(request, stream=True)
+            try:
+                chunks: list[bytes] = []
+                total = 0
+                async for chunk in response.aiter_bytes():
+                    total += len(chunk)
+                    if total > self.max_bytes:
+                        raise WebFetchError(
+                            f"web fetch response exceeds {self.max_bytes} byte limit"
+                        )
+                    chunks.append(chunk)
+                return _FetchedResponse(
+                    status_code=response.status_code,
+                    headers=dict(response.headers),
+                    content=b"".join(chunks),
+                )
+            finally:
+                await response.aclose()
 
     async def _validate_url(self, url: str):
         parsed = urlparse(url)
@@ -100,6 +139,8 @@ class WebFetchService:
             )
         except OSError as error:
             raise WebFetchError(f"cannot resolve host: {error}") from error
+        if not addresses:
+            raise WebFetchError("cannot resolve host: no addresses returned")
         for address in addresses:
             ip = ipaddress.ip_address(address[4][0])
             if (
@@ -111,7 +152,22 @@ class WebFetchService:
                 or ip.is_unspecified
             ):
                 raise WebFetchError("web fetch cannot access local or private network addresses")
-        return parsed
+        return parsed, addresses
+
+
+def _pinned_url(parsed, address: str) -> str:
+    host = f"[{address}]" if ":" in address else address
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    return urlunparse(parsed._replace(netloc=f"{host}:{port}"))
+
+
+def _host_header(parsed) -> str:
+    host = parsed.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    default_port = 443 if parsed.scheme == "https" else 80
+    port = parsed.port or default_port
+    return host if port == default_port else f"{host}:{port}"
 
 
 class WebFetchTool(Tool):

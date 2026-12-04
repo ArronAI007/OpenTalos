@@ -171,6 +171,7 @@ def create_app(
         client = request.client.host if request.client else None
         session_key = _session_key(request)
         reservation = None
+        settle_status = "error"
         try:
             current = principal(request, "chat.read")
             reservation = access.reserve(
@@ -185,10 +186,12 @@ def create_app(
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
                 )
+                stream_reservation = reservation
+                reservation = None  # 所有权移交 _settled_stream，由它按流结果结算
                 body_iterator = _settled_stream(
                     stream.body,
                     access,
-                    reservation,
+                    stream_reservation,
                 )
                 return StreamingResponse(
                     body_iterator,
@@ -206,23 +209,21 @@ def create_app(
                 candidate_filter=candidate_filter(current),
             )
             _settle_complete(access, reservation, response)
+            reservation = None
             return response
         except GatewayAccessDeniedError as error:
-            if reservation is not None:
-                access.settle(reservation, status="denied")
+            settle_status = "denied"
             raise HTTPException(error.status_code, str(error)) from error
         except ModelResolutionError as error:
-            if reservation is not None:
-                access.settle(reservation, status="error")
             raise HTTPException(404, str(error)) from error
         except RoutingError as error:
-            if reservation is not None:
-                access.settle(reservation, status="error")
             raise HTTPException(404, str(error)) from error
         except GatewayUpstreamError as error:
-            if reservation is not None:
-                access.settle(reservation, status="error")
             raise HTTPException(error.status_code, error.detail) from error
+        finally:
+            # 未预期的异常（例如全部上游连接失败后抛出的原始 httpx 错误）也必须归还并发额度。
+            if reservation is not None:
+                access.settle(reservation, status=settle_status)
 
     @app.post("/v1/responses")
     async def responses(body: ResponsesBody, request: Request):
@@ -230,6 +231,7 @@ def create_app(
         client = request.client.host if request.client else None
         session_key = _session_key(request)
         reservation = None
+        settle_status = "error"
         try:
             current = principal(request, "chat.read")
             reservation = access.reserve(current, model=body.model)
@@ -241,8 +243,10 @@ def create_app(
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
                 )
+                stream_reservation = reservation
+                reservation = None
                 return StreamingResponse(
-                    _settled_stream(stream.body, access, reservation),
+                    _settled_stream(stream.body, access, stream_reservation),
                     media_type="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                 )
@@ -254,23 +258,20 @@ def create_app(
                 candidate_filter=candidate_filter(current),
             )
             _settle_complete(access, reservation, response)
+            reservation = None
             return response
         except GatewayAccessDeniedError as error:
-            if reservation is not None:
-                access.settle(reservation, status="denied")
+            settle_status = "denied"
             raise HTTPException(error.status_code, str(error)) from error
         except ModelResolutionError as error:
-            if reservation is not None:
-                access.settle(reservation, status="error")
             raise HTTPException(404, str(error)) from error
         except RoutingError as error:
-            if reservation is not None:
-                access.settle(reservation, status="error")
             raise HTTPException(404, str(error)) from error
         except GatewayUpstreamError as error:
-            if reservation is not None:
-                access.settle(reservation, status="error")
             raise HTTPException(error.status_code, error.detail) from error
+        finally:
+            if reservation is not None:
+                access.settle(reservation, status=settle_status)
 
     @app.post("/v1/messages")
     async def anthropic_messages(body: AnthropicMessagesBody, request: Request):
@@ -278,6 +279,7 @@ def create_app(
         client = request.client.host if request.client else None
         session_key = _session_key(request)
         reservation = None
+        settle_status = "error"
         try:
             current = principal(request, "chat.read")
             reservation = access.reserve(current, model=body.model)
@@ -289,8 +291,10 @@ def create_app(
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
                 )
+                stream_reservation = reservation
+                reservation = None
                 return StreamingResponse(
-                    _settled_stream(stream.body, access, reservation),
+                    _settled_stream(stream.body, access, stream_reservation),
                     media_type="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                 )
@@ -302,23 +306,20 @@ def create_app(
                 candidate_filter=candidate_filter(current),
             )
             _settle_complete(access, reservation, response)
+            reservation = None
             return response
         except GatewayAccessDeniedError as error:
-            if reservation is not None:
-                access.settle(reservation, status="denied")
+            settle_status = "denied"
             raise HTTPException(error.status_code, str(error)) from error
         except ModelResolutionError as error:
-            if reservation is not None:
-                access.settle(reservation, status="error")
             raise HTTPException(404, str(error)) from error
         except RoutingError as error:
-            if reservation is not None:
-                access.settle(reservation, status="error")
             raise HTTPException(404, str(error)) from error
         except GatewayUpstreamError as error:
-            if reservation is not None:
-                access.settle(reservation, status="error")
             raise HTTPException(error.status_code, error.detail) from error
+        finally:
+            if reservation is not None:
+                access.settle(reservation, status=settle_status)
 
     @app.post("/v1beta/models/{model_path:path}")
     async def gemini_generate(
@@ -340,6 +341,7 @@ def create_app(
         client = request.client.host if request.client else None
         session_key = _session_key(request)
         reservation = None
+        settle_status = "error"
         try:
             current = principal(request, "chat.read")
             reservation = access.reserve(current, model=model)
@@ -351,8 +353,10 @@ def create_app(
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
                 )
+                stream_reservation = reservation
+                reservation = None
                 return StreamingResponse(
-                    _settled_stream(stream.body, access, reservation),
+                    _settled_stream(stream.body, access, stream_reservation),
                     media_type="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                 )
@@ -364,23 +368,20 @@ def create_app(
                 candidate_filter=candidate_filter(current),
             )
             _settle_complete(access, reservation, response)
+            reservation = None
             return response
         except GatewayAccessDeniedError as error:
-            if reservation is not None:
-                access.settle(reservation, status="denied")
+            settle_status = "denied"
             raise HTTPException(error.status_code, str(error)) from error
         except ModelResolutionError as error:
-            if reservation is not None:
-                access.settle(reservation, status="error")
             raise HTTPException(404, str(error)) from error
         except RoutingError as error:
-            if reservation is not None:
-                access.settle(reservation, status="error")
             raise HTTPException(404, str(error)) from error
         except GatewayUpstreamError as error:
-            if reservation is not None:
-                access.settle(reservation, status="error")
             raise HTTPException(error.status_code, error.detail) from error
+        finally:
+            if reservation is not None:
+                access.settle(reservation, status=settle_status)
 
     @app.get("/v1/magpie/requests")
     async def requests(limit: int = 50) -> dict:

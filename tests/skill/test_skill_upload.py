@@ -76,6 +76,19 @@ def test_extract_uploaded_skill_rejects_zip_slip(tmp_path: Path):
         extract_uploaded_skill(zip_bytes, skills_root)
 
 
+def test_extract_uploaded_skill_rejects_decompressed_bomb(tmp_path: Path, monkeypatch):
+    from skill import skill_upload
+
+    skills_root = tmp_path / "skills"
+    skills_root.mkdir()
+    monkeypatch.setattr(skill_upload, "MAX_UNCOMPRESSED_BYTES", 10)
+    zip_bytes = _build_zip({"SKILL.md": _skill_md("my-skill"), "payload.txt": "x" * 20})
+
+    with pytest.raises(SkillUploadError, match="解压后总大小"):
+        skill_upload.extract_uploaded_skill(zip_bytes, skills_root)
+    assert not (skills_root / "my-skill").exists()
+
+
 def test_extract_uploaded_skill_rejects_oversized_upload(tmp_path: Path):
     skills_root = tmp_path / "skills"
     skills_root.mkdir()

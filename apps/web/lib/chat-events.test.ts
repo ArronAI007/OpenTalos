@@ -571,3 +571,18 @@ describe("approval（副作用工具人工确认）", () => {
     expect(denyPendingApprovals(denied)).toBe(denied);
   });
 });
+
+describe("turnUserMessage with steering", () => {
+  it("returns the turn start, not a mid-turn steering user message", () => {
+    const msgs: UiMessage[] = [
+      { id: "u1", kind: "user", content: "原问题" },
+      { id: "a0", kind: "assistant", content: "上一轮回答" },
+      { id: "u2", kind: "user", content: "原问题二" },
+      { id: "t1", kind: "tool", name: "read", arguments: {} },
+      { id: "u3", kind: "user", content: "运行中追加的指令" },
+      { id: "a3", kind: "assistant", content: "最终回答" },
+    ];
+
+    expect(turnUserMessage(msgs, "a3")?.id).toBe("u2");
+  });
+});

@@ -19,20 +19,31 @@ import {
 import { getSse, postSse, type SseHandler } from "./sse";
 import { emitTaskTitleUpdated } from "./task-events";
 
-function fromStored(row: StoredMessage): UiMessage {
+function fromStored(row: StoredMessage): UiMessage | null {
+  // summary 是服务端历史压缩检查点，不属于聊天消息；旧服务端/旧数据也可能返回它。
+  if (row.kind === "summary") return null;
   // 服务端断连兜底落的 stopped 标记行 → 渲染为"已停止 — 发送消息以继续"提示
   if (row.kind === "stopped") {
     return { id: `row-${row.id}`, kind: "stopped" };
   }
   if (row.kind === "tool") {
-    const parsed = JSON.parse(row.content) as { name: string; arguments: Record<string, unknown>; result: string; ok: boolean };
-    return { id: `row-${row.id}`, kind: "tool", ...parsed };
+    try {
+      const parsed = JSON.parse(row.content) as { name: string; arguments: Record<string, unknown>; result: string; ok: boolean };
+      return { id: `row-${row.id}`, kind: "tool", ...parsed };
+    } catch {
+      // 损坏的单条 tool 记录不应该让整段历史加载失败。
+      return null;
+    }
   }
   if (row.kind === "user" || row.kind === "assistant") {
     // 服务端 created_at 为无时区后缀的本地 ISO：Date.parse 按本地时区解析，与后端同机一致
     return { id: `row-${row.id}`, kind: row.kind, content: row.content, completedAt: Date.parse(row.created_at) };
   }
   return { id: `row-${row.id}`, kind: "error", content: `未知消息类型: ${row.kind}` };
+}
+
+function fromStoredRows(rows: StoredMessage[]): UiMessage[] {
+  return rows.map(fromStored).filter((message): message is UiMessage => message !== null);
 }
 
 // 断线续传：从 after+1 起补发错过的 SSE 事件并跟随到本轮结束，失败按指数退避重试若干次。
@@ -110,7 +121,7 @@ export function useChat(taskId: string) {
         // 对称的另一面：打开旧任务后、历史返回前秒发消息时，本守卫会让本次挂载暂看不到
         // 历史（仅视图层缺失，服务端数据仍在，刷新即恢复）；改用 id 合并会在 StrictMode
         // effect 双跑下重复历史行、需额外去重，当前写法幂等，故按 YAGNI 保持现状。
-        setMessages((prev) => (prev.length > 0 ? prev : rows.map(fromStored)));
+        setMessages((prev) => (prev.length > 0 ? prev : fromStoredRows(rows)));
         const last = rows.at(-1);
         // 末行是 user/tool（缺 assistant/stopped）→ 本轮可能还在服务端跑，附着其流。
         if (last && (last.kind === "user" || last.kind === "tool")) {
@@ -178,7 +189,7 @@ export function useChat(taskId: string) {
           const recovered = await resumeStream(taskId, lastId, applyEvent, ctrl.signal);
           if (recovered) {
             const rows = await listMessages(taskId).catch(() => null);
-            if (rows) setMessages(rows.map(fromStored));
+            if (rows) setMessages(fromStoredRows(rows));
           } else {
             setMessages((prev) => [...prev, { id: nextUiId(prev), kind: "error", content: "连接中断，重连失败，请重试" }]);
           }

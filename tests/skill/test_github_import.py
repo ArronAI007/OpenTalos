@@ -1,4 +1,5 @@
 import asyncio
+import os
 from pathlib import Path
 
 import pytest
@@ -112,6 +113,23 @@ def test_import_selected_rejects_path_traversal(tmp_path: Path):
     assert imported == []
     assert len(skipped) == 1
     assert skipped[0].reason == "非法路径"
+
+
+def test_import_selected_rejects_a_skill_tree_with_symlink(tmp_path: Path):
+    repo_dir = tmp_path / "repo"
+    _write_skill(repo_dir, "skills/evil")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOP SECRET", encoding="utf-8")
+    os.symlink(secret, repo_dir / "skills/evil/leak.txt")
+    skills_root = tmp_path / "skills_root"
+    skills_root.mkdir()
+
+    imported, skipped = import_selected(repo_dir, ["skills/evil"], skills_root)
+
+    assert imported == []
+    assert len(skipped) == 1
+    assert "符号链接" in skipped[0].reason
+    assert not (skills_root / "evil").exists()
 
 
 def test_import_selected_handles_a_mix_of_success_and_conflict(tmp_path: Path):

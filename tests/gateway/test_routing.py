@@ -181,3 +181,56 @@ def test_routing_rejects_cycles_and_missing_groups(tmp_path: Path) -> None:
         router.decide("group/a")
     with pytest.raises(RoutingError, match="group not found"):
         router.decide("group/missing")
+
+
+def test_reset_at_converts_timezone_to_utc_naive() -> None:
+    from gateway.routing import _reset_at
+
+    snapshot = {"reset_at": "2026-11-16T13:00:00+08:00"}
+    assert _reset_at(snapshot) == datetime.datetime(2026, 11, 16, 5, 0, 0)
+
+
+def test_weight_mode_honors_decimal_weights(tmp_path: Path) -> None:
+    store, primary, backup, _claude = _store(tmp_path)
+    store.create_routing_group(
+        name="weighted",
+        mode="weight",
+        members=[
+            {"target": "openai/Primary/gpt-4o", "weight": 0.5},
+            {"target": "openai/Backup/gpt-4o", "weight": 1.5},
+        ],
+    )
+    router = RoutingEngine(store, now=_fixed_now)
+
+    selected = [
+        router.decide("group/weighted").candidates[0].account_name
+        for _ in range(4)
+    ]
+
+    # 0.5:1.5 = 1:3；weighted round-robin 的 4 次选择里 Primary 应出现一次。
+    assert selected.count("Primary") == 1
+    assert selected.count("Backup") == 3
+
+
+def test_nested_group_duplicate_target_weights_are_summed(tmp_path: Path) -> None:
+    store, primary, backup, _claude = _store(tmp_path)
+    store.create_routing_group(
+        name="inner",
+        mode="order",
+        members=[{"target": "openai/Primary/gpt-4o", "weight": 1}],
+    )
+    store.create_routing_group(
+        name="outer",
+        mode="weight",
+        members=[
+            {"target": "group/inner", "weight": 1},
+            {"target": "openai/Primary/gpt-4o", "weight": 3},
+            {"target": "openai/Backup/gpt-4o", "weight": 1},
+        ],
+    )
+    engine = RoutingEngine(store, now=_fixed_now)
+    expanded = engine._expand_group(store.get_routing_group("outer"), visited=())
+    by_account = {candidate.model.account_name: candidate.weight for candidate in expanded}
+
+    assert by_account["Primary"] == 4
+    assert by_account["Backup"] == 1

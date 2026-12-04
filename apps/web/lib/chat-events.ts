@@ -186,21 +186,34 @@ export function dropTrailingTurn(prev: UiMessage[]): UiMessage[] {
   return prev;
 }
 
-// 定位"目标消息所属那一轮"的起始 user 消息（从目标向前数到最近的 user）——重新生成据此找到
-// 要重放的提问。目标不存在、或其前没有任何 user 时返回 null。
+// 定位"目标消息所属那一轮"的起始 user 消息——重新生成据此找到要重放的提问。目标不存在、
+// 或其前没有任何 user 时返回 null。
+//
+// 一轮中间可能有 steering user 消息（用户在原任务运行中追加的指令）。它们和目标回复之间
+// 只隔着 tool/reasoning，没有 assistant/stopped 边界；一直向前找到边界前的第一条 user，
+// 才是本轮真正的起点。否则重新生成会从 steering 消息开始删，留下半轮旧内容。
 export function turnUserMessage(
   messages: UiMessage[],
   messageId: string,
 ): { id: string; kind: "user"; content: string } | null {
+  const target = messages.find((m) => m.id === messageId);
+  if (target === undefined) return null;
+  if (target.kind === "user") {
+    return { id: target.id, kind: "user", content: target.content };
+  }
   const idx = messages.findIndex((m) => m.id === messageId);
-  if (idx === -1) return null;
-  for (let i = idx; i >= 0; i--) {
+  let candidate: { id: string; kind: "user"; content: string } | null = null;
+  for (let i = idx - 1; i >= 0; i--) {
     const message = messages[i];
     if (message.kind === "user") {
-      return { id: message.id, kind: "user", content: message.content };
+      candidate = { id: message.id, kind: "user", content: message.content };
+      continue;
+    }
+    if (message.kind === "assistant" || message.kind === "stopped" || message.kind === "error") {
+      break;
     }
   }
-  return null;
+  return candidate;
 }
 
 // 虚拟列表用：哪些消息真正渲染成一行。被并入相邻块（非思考单元起始行、已并入回复块的思考单元）

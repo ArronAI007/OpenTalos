@@ -32,7 +32,12 @@ from agent_platform import (  # noqa: E402
 from agent_platform_routes import create_agent_platform_router  # noqa: E402
 from db import ChatStore  # noqa: E402
 from gateway_access.store import GatewayAccessStore  # noqa: E402
-from mcp.client import MCPClient, MCPConnectionError, MCPServerConfig  # noqa: E402
+from mcp.client import (
+    MCPClient,
+    MCPConfigValidationError,
+    MCPConnectionError,
+    validate_server_config,
+)  # noqa: E402
 from media_platform.backends import OpenAIImageBackend  # noqa: E402
 from media_platform.service import MediaGenerationService, MediaStore  # noqa: E402
 from media_platform.tools import ImageGenerationTool  # noqa: E402
@@ -66,7 +71,7 @@ from skill.github_import import (  # noqa: E402
 )
 from skill.my_skills import add_my_skill, load_my_skills, remove_my_skill  # noqa: E402
 from skill.skill_tags import load_tags  # noqa: E402
-from skill.skill_upload import SkillUploadError, extract_uploaded_skill  # noqa: E402
+from skill.skill_upload import MAX_UPLOAD_BYTES, SkillUploadError, extract_uploaded_skill  # noqa: E402
 from skill.skill_usage import load_usage  # noqa: E402
 from subscriptions.service import SubscriptionInventory  # noqa: E402
 from subscriptions.store import SubscriptionStore  # noqa: E402
@@ -529,7 +534,16 @@ def create_app(
     async def list_messages(task_id: str) -> dict:
         if store.get_task(task_id) is None:
             raise HTTPException(404, "task not found")
-        return {"messages": store.list_messages(task_id)}
+        # summary 是给 runtime 恢复上下文用的内部检查点，不是聊天消息；返回给前端会渲染成
+        # "未知消息类型"，也可能把整份快照暴露给 UI。只返回用户可见行。
+        visible_kinds = {"user", "assistant", "tool", "stopped"}
+        return {
+            "messages": [
+                message
+                for message in store.list_messages(task_id)
+                if message["kind"] in visible_kinds
+            ]
+        }
 
     @app.delete("/api/tasks/{task_id}/messages/{message_id}", status_code=204)
     async def delete_turn(task_id: str, message_id: int) -> None:
@@ -636,7 +650,8 @@ def create_app(
 
     @app.post("/api/skill-upload")
     async def upload_skill_route(file: UploadFile) -> dict:
-        content = await file.read()
+        # 只读取上限 +1 字节；超出即交给 extractor 报错，避免把任意大的上传整个读进内存。
+        content = await file.read(MAX_UPLOAD_BYTES + 1)
         try:
             name = extract_uploaded_skill(content, _SKILLS_ROOT)
         except SkillUploadError as error:
@@ -725,13 +740,18 @@ def create_app(
         name = request.name.strip()
         if not name:
             raise HTTPException(400, "name must not be blank")
-        server_config = MCPServerConfig(
-            transport=request.transport,
-            command=request.command,
-            args=request.args,
-            url=request.url,
-            env=request.env,
-        )
+        try:
+            server_config = validate_server_config(
+                {
+                    "transport": request.transport,
+                    "command": request.command,
+                    "args": request.args,
+                    "url": request.url,
+                    "env": request.env,
+                }
+            )
+        except MCPConfigValidationError as error:
+            raise HTTPException(422, str(error)) from error
         try:
             async with MCPClient(server_config) as client:
                 tools = await client.list_tools()
@@ -765,7 +785,12 @@ def create_app(
         existing = store.get_mcp_server(server_id)
         if existing is None:
             raise HTTPException(404, "server not found")
-        server_config = MCPServerConfig(transport=existing["transport"], **existing["config"])
+        try:
+            server_config = validate_server_config(
+                {"transport": existing["transport"], **existing["config"]}
+            )
+        except MCPConfigValidationError as error:
+            return store.update_mcp_server_probe_result(server_id, last_error=str(error))
         try:
             async with MCPClient(server_config) as client:
                 tools = await client.list_tools()

@@ -48,7 +48,7 @@ def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
 
     @router.post("/discover")
     async def discover() -> dict:
-        return {"agents": service.refresh_installations()}
+        return {"agents": await asyncio.to_thread(service.refresh_installations)}
 
     @router.get("/resources")
     async def resources() -> dict:
@@ -89,7 +89,7 @@ def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
     @router.post("/agents/{agent_id}/configuration/preview")
     async def preview_configuration(agent_id: str) -> dict:
         try:
-            return service.preview_configuration(agent_id)
+            return await asyncio.to_thread(service.preview_configuration, agent_id)
         except AgentNotFoundError as error:
             raise HTTPException(404, "Agent not found") from error
         except AgentConfigError as error:
@@ -98,7 +98,7 @@ def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
     @router.post("/agents/{agent_id}/configuration/apply")
     async def apply_configuration(agent_id: str) -> dict:
         try:
-            return service.apply_configuration(agent_id)
+            return await asyncio.to_thread(service.apply_configuration, agent_id)
         except AgentNotFoundError as error:
             raise HTTPException(404, "Agent not found") from error
         except AgentConfigError as error:
@@ -107,7 +107,7 @@ def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
     @router.post("/agents/{agent_id}/restore")
     async def restore_configuration(agent_id: str) -> dict:
         try:
-            return service.restore_configuration(agent_id)
+            return await asyncio.to_thread(service.restore_configuration, agent_id)
         except AgentNotFoundError as error:
             raise HTTPException(404, "Agent not found") from error
         except AgentConfigError as error:
@@ -125,7 +125,8 @@ def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
         if not confirm:
             raise HTTPException(400, "explicit update confirmation is required")
         try:
-            return service.execute_update(agent_id)
+            # execute_update 内部是 subprocess.run(timeout=300)，不能直接在事件循环里跑。
+            return await asyncio.to_thread(service.execute_update, agent_id)
         except AgentNotFoundError as error:
             raise HTTPException(404, "Agent not found") from error
         except AgentPlatformValidationError as error:
@@ -177,7 +178,7 @@ def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
     @router.post("/agents/{agent_id}/library/{item_id}/apply")
     async def apply_library_item(agent_id: str, item_id: str) -> dict:
         try:
-            return service.apply_library_item(agent_id, item_id)
+            return await asyncio.to_thread(service.apply_library_item, agent_id, item_id)
         except AgentNotFoundError as error:
             raise HTTPException(404, "Agent not found") from error
         except AgentConfigError as error:
@@ -188,7 +189,7 @@ def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
     @router.delete("/agents/{agent_id}/library/{item_id}", status_code=200)
     async def remove_library_item(agent_id: str, item_id: str) -> dict:
         try:
-            return service.remove_library_item(agent_id, item_id)
+            return await asyncio.to_thread(service.remove_library_item, agent_id, item_id)
         except AgentNotFoundError as error:
             raise HTTPException(404, "Agent not found") from error
         except AgentConfigError as error:

@@ -3,6 +3,7 @@
 `MCPClient` 是一个持久会话对象——构造一次、`connect()` 一次，之后反复调用 `list_tools()`/
 `call_tool()`/`ping()`，直到显式 `close()` 或底层传输掉线。"""
 import asyncio
+import contextlib
 import itertools
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -168,24 +169,39 @@ class MCPClient:
                 "clientInfo": {"name": self._client_info.name, "version": self._client_info.version},
             }
             result = await self._request("initialize", params, timeout_seconds=self._default_timeout_seconds)
+            negotiated_version = result.get("protocolVersion")
+            if negotiated_version not in SUPPORTED_PROTOCOL_VERSIONS:
+                raise MCPProtocolError(
+                    f"server negotiated unsupported protocol version: {negotiated_version!r}"
+                )
+            self._protocol_version = negotiated_version
+            self._server_capabilities = result.get("capabilities")
+            if hasattr(self._transport, "set_protocol_version"):
+                self._transport.set_protocol_version(negotiated_version)
+            await self._notify("notifications/initialized", None)
+            self._connected = True
         except (MCPConnectionError, OAuthError):
             # MCPOAuthAuthorizationRequiredError（OAuthError 的子类）必须原样冒泡给调用方
             # （FR-011 Acceptance Scenario 1），不能被下面的兜底分支吞成普通连接失败。
+            await self._close_transport_quietly()
             raise
-        except Exception as exc:  # noqa: BLE001 — 握手窗口期的任何失败都统一包成 MCPConnectionError
+        except asyncio.CancelledError:
+            # 取消也要先关闭 transport；CancelledError 是 BaseException，不能被包成连接错误。
+            await self._close_transport_quietly()
+            raise
+        except Exception as exc:
+            # 握手窗口期的任何失败都统一包成 MCPConnectionError。先关闭 transport：否则
+            # `async with MCPClient(...)` 在 __aenter__ 抛错时不会调用 __aexit__，stdio 子进程/
+            # HTTP 连接会一直泄漏。
+            await self._close_transport_quietly()
             raise MCPConnectionError(f"{type(exc).__name__}: {exc}") from exc
-        negotiated_version = result.get("protocolVersion")
-        if negotiated_version not in SUPPORTED_PROTOCOL_VERSIONS:
-            await self._transport.close()
-            raise MCPProtocolError(
-                f"server negotiated unsupported protocol version: {negotiated_version!r}"
-            )
-        self._protocol_version = negotiated_version
-        self._server_capabilities = result.get("capabilities")
-        if hasattr(self._transport, "set_protocol_version"):
-            self._transport.set_protocol_version(negotiated_version)
-        await self._notify("notifications/initialized", None)
-        self._connected = True
+
+    async def _close_transport_quietly(self) -> None:
+        transport = self._transport
+        if transport is None:
+            return
+        with contextlib.suppress(Exception):
+            await transport.close()
 
     async def _request(
         self,

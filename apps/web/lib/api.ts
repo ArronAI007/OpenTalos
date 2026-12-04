@@ -13,7 +13,13 @@ function toTask(raw: RawTask): Task {
 // project_id 显式传 null 表示移出项目（后端按 model_fields_set 区分"未传入"与"显式 null"）。
 export interface TaskPatch { title?: string; pinned?: boolean; starred?: boolean; archived?: boolean; project_id?: string | null; agent_id?: string | null }
 export interface Project { id: string; name: string; created_at: string }
-export interface StoredMessage { id: number; kind: "user" | "assistant" | "tool" | "stopped"; content: string; created_at: string }
+export interface StoredMessage {
+  id: number;
+  // summary 是服务端压缩检查点；正常 /messages 会过滤，类型保留用于旧数据/防御性处理。
+  kind: "user" | "assistant" | "tool" | "stopped" | "summary";
+  content: string;
+  created_at: string;
+}
 export interface AppConfig { model_name: string | null; agent_types: string[]; skills_reachable: boolean | null }
 export interface SkillSummary {
   name: string;

@@ -35,7 +35,7 @@ from tool.tool import Tool
 from websearch.client import TavilyClient
 from websearch.tools import WebExtractorTool, WebSearchTool
 from model_platform.control_plane import ControlPlaneStore
-from mcp.client import MCPServerConfig, MCPToolInfo
+from mcp.client import MCPConfigValidationError, MCPToolInfo, validate_server_config
 from mcp.tools import MCPTool
 from a2apeer.tools import A2ATool
 
@@ -136,6 +136,9 @@ class _LiveRun:
     done: bool = False
     finished_at: float | None = None
     runner: asyncio.Task[None] | None = None
+    # producer 已完成 arespond 后不再接受 steering：此时没有下一次 drain_steer，入队只会
+    # 静默丢给未来轮次。steer() 看到 False 会返回 409，让前端改走普通发送。
+    accepting_steer: bool = True
 
 
 class ChatRuntime:
@@ -347,15 +350,22 @@ class ChatRuntime:
         # 查一遍库——这样 /mcp 页面上启用/禁用某个 server 才能在下一个新建的 task 里立刻
         # 生效，不用重启进程。
         servers = await asyncio.to_thread(self._store.list_mcp_servers)
-        self._mcp_tools = [
-            MCPTool(
-                MCPServerConfig(transport=server["transport"], **server["config"]),
-                _mcp_tool_info_from_dict(tool),
-            )
-            for server in servers
-            if server["enabled"]
-            for tool in server["cached_tools"]
-        ]
+        self._mcp_tools = []
+        for server in servers:
+            if not server["enabled"]:
+                continue
+            try:
+                config = validate_server_config(
+                    {"transport": server["transport"], **server["config"]}
+                )
+            except MCPConfigValidationError:
+                # 库里的旧配置可能缺 command/url；跳过这个 server，不要让整个任务的
+                # Agent 装配失败，也不要把畸形参数传进子进程。
+                continue
+            for tool in server["cached_tools"]:
+                self._mcp_tools.append(
+                    MCPTool(config, _mcp_tool_info_from_dict(tool))
+                )
 
     def _collect_base_tools(self, registry: ToolRegistry) -> None:
         for tool in self._skill_tools:
@@ -554,7 +564,7 @@ class ChatRuntime:
         无进行中的运行返回 False（前端据此改走普通发送）。
         """
         run = self._runs.get(task_id)
-        if run is None or run.done:
+        if run is None or run.done or not run.accepting_steer:
             return False
         user_row = await asyncio.to_thread(self._store.append_message, task_id, "user", content)
         await self._append(run, {"type": "user_stored", "id": user_row["id"], "created_at": user_row["created_at"]})
@@ -719,6 +729,7 @@ class ChatRuntime:
             except Exception as exc:  # noqa: BLE001 - 转成 error 事件交给前端
                 error = str(exc)
             finally:
+                run.accepting_steer = False
                 unsubscribe()
                 await queue.put(None)
 
@@ -768,6 +779,12 @@ class ChatRuntime:
                         }, ensure_ascii=False),
                     )
                 await self._append(run, event)
+
+            # producer 返回后可能还有一条 steering 在最后一次 drain 之后才入队。它已经写进
+            # DB，但没有机会进入本轮模型上下文；同步进 agent transcript，至少下一轮会带上，
+            # 不会出现"UI 显示了用户消息、后续上下文却完全不知道"的分叉。
+            for pending in _drain_queue(run.steering):
+                agent.record_message(ChatMessage(content=pending, role="user"))
 
             if run.stop_event.is_set():
                 status = "stopped"
@@ -883,6 +900,12 @@ class ChatRuntime:
                 run = self._runs.get(task_id)
                 if run is None or run.done:
                     run = await self._start_run(task, content, skip_suggestions, cancellation)
+                elif content is not None:
+                    # 进入锁之前的预检查与 _start_run 注册运行之间有一个 await 窗口：两个并发
+                    # POST 都可能先看到 run is None。后到者必须在这里被拒绝，不能静默 tail
+                    # 已有运行而丢掉自己的 content。
+                    yield {"type": "error", "message": "a turn is already running for this task"}
+                    return
         # 其余情况：尾随已有运行（进行中或已结束但在 TTL 窗口内）。
         assert run is not None
         async for event_id, event in self._tail(run, after):

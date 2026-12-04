@@ -1,4 +1,5 @@
 import asyncio
+import os
 import re
 import shutil
 import tempfile
@@ -22,14 +23,36 @@ def validate_repo_url(repo_url: str) -> None:
         )
 
 
+def _contains_symlink(root: Path) -> bool:
+    """检测目录树中是否存在符号链接（不跟随链接遍历）。
+
+    克隆来的第三方仓库可能包含指向本机任意文件的 symlink；copytree 默认会跟随链接并把
+    目标内容复制进技能目录，随后 read 工具就能把它交给模型。扫描/导入阶段必须拒绝这类树。
+    """
+    if root.is_symlink():
+        return True
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        for name in (*dirnames, *filenames):
+            if os.path.islink(os.path.join(dirpath, name)):
+                return True
+    return False
+
+
 def scan_repo(repo_dir: Path) -> list[GithubSkillCandidate]:
     candidates = []
-    for skill_md in sorted(repo_dir.rglob("SKILL.md")):
-        skill_dir = skill_md.parent
+    # 用 os.walk(followlinks=False) 而不是 rglob：后者在部分 Python 版本会进入 symlink 目录，
+    # 可能把仓库外的 SKILL.md 也扫描进来。
+    for dirpath, dirnames, filenames in os.walk(repo_dir, followlinks=False):
+        dirnames[:] = sorted(name for name in dirnames if not os.path.islink(os.path.join(dirpath, name)))
+        if "SKILL.md" not in filenames:
+            continue
+        skill_md = Path(dirpath) / "SKILL.md"
+        if skill_md.is_symlink():
+            continue
         content = skill_md.read_text(encoding="utf-8")
         candidates.append(GithubSkillCandidate(
-            relative_path=str(skill_dir.relative_to(repo_dir)),
-            name=skill_dir.name,
+            relative_path=str(skill_md.parent.relative_to(repo_dir)),
+            name=skill_md.parent.name,
             description=_extract_description(content),
         ))
     return candidates
@@ -53,7 +76,11 @@ def import_selected(
         if destination.exists():
             skipped.append(GithubImportSkipped(name=name, reason="本地已存在同名技能"))
             continue
-        shutil.copytree(source, destination)
+        if _contains_symlink(source):
+            skipped.append(GithubImportSkipped(name=name, reason="技能目录包含符号链接，已拒绝"))
+            continue
+        # 防御性 symlinks=True：即使未来 _contains_symlink 的检查被绕过，也不会跟随链接复制目标内容。
+        shutil.copytree(source, destination, symlinks=True)
         imported.append(name)
     return imported, skipped
 

@@ -925,3 +925,14 @@ async def test_get_run_report_404s_for_a_missing_session(api) -> None:
 async def test_get_run_report_404s_for_a_malformed_session_id(api) -> None:
     resp = await api.get("/api/runs/not-a-real-id/report")
     assert resp.status_code == 404
+
+
+async def test_messages_endpoint_hides_internal_summary_checkpoint(api, tmp_path) -> None:
+    store = ChatStore(tmp_path / "chat.db")
+    task = store.create_task("react")
+    store.append_message(task["id"], "user", "hi")
+    store.append_message(task["id"], "summary", '{"messages": []}')
+
+    rows = (await api.get(f"/api/tasks/{task['id']}/messages")).json()["messages"]
+
+    assert [row["kind"] for row in rows] == ["user"]

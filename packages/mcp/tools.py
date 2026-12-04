@@ -1,4 +1,5 @@
 """把一个 MCP 工具包装成这个项目的 Tool 接口——agent 侧完全无感知这是 MCP 来源。"""
+import asyncio
 from typing import Any
 
 from tool.outcome import ToolOutcome
@@ -53,17 +54,22 @@ class MCPTool(Tool):
         self._server_config = server_config
         self._tool_info = tool_info
         self._client: MCPClient | None = None
+        # 同一批工具可能并行调用同一个 MCPTool；没有锁时两个协程会各自创建连接，后一个
+        # 覆盖 self._client，前一个连接泄漏。
+        self._client_lock = asyncio.Lock()
 
     def parameters(self) -> list[ToolParameter]:
         return _json_schema_to_parameters(self._tool_info.input_schema)
 
     async def acall(self, arguments: dict[str, Any]) -> ToolOutcome:
         try:
-            if self._client is None:
-                client = MCPClient(self._server_config)
-                await client.connect()
-                self._client = client
-            result = await self._client.call_tool(self._tool_info.name, arguments)
+            async with self._client_lock:
+                if self._client is None:
+                    client = MCPClient(self._server_config)
+                    await client.connect()
+                    self._client = client
+                client = self._client
+            result = await client.call_tool(self._tool_info.name, arguments)
         except MCPConnectionError as error:
             return ToolOutcome.error(str(error))
         text = _flatten_llm_content(to_llm_content(result))
@@ -72,6 +78,8 @@ class MCPTool(Tool):
         return ToolOutcome.ok(text)
 
     async def aclose(self) -> None:
-        if self._client is not None:
-            await self._client.close()
+        async with self._client_lock:
+            client = self._client
             self._client = None
+        if client is not None:
+            await client.close()

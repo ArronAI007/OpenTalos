@@ -1621,3 +1621,42 @@ class TestChatProviderConfigLiveReload:
         agent = await runtime._get_agent(task)
 
         assert agent.model_client.model_name == "env-fallback-model"
+
+
+async def test_concurrent_post_in_start_window_is_rejected_not_silently_dropped(
+    store, scripted_client, tmp_path
+) -> None:
+    client = scripted_client(tool_completions=[
+        ToolCompletion(text="ok", requested_tools=[], model_id="mock-model"),
+    ])
+    runtime = _runtime(store, client, tmp_path)
+    task = store.create_task("react")
+
+    original_start = runtime._start_run
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_start(*args, **kwargs):
+        entered.set()
+        await release.wait()
+        return await original_start(*args, **kwargs)
+
+    runtime._start_run = slow_start  # type: ignore[method-assign]
+
+    first = runtime.stream_reply(task["id"], "first", skip_suggestions=True)
+    first_event = asyncio.create_task(first.__anext__())
+    await entered.wait()
+
+    second = runtime.stream_reply(task["id"], "second", skip_suggestions=True)
+    second_event = asyncio.create_task(second.__anext__())
+    await asyncio.sleep(0.05)  # 让第二条流进入锁等待
+    release.set()
+
+    assert (await first_event)["type"] == "user_stored"
+    assert (await second_event)["type"] == "error"
+    async for _ in first:
+        pass
+    await second.aclose()
+
+    user_rows = [row for row in store.list_messages(task["id"]) if row["kind"] == "user"]
+    assert [row["content"] for row in user_rows] == ["first"]
