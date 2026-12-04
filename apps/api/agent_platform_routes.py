@@ -176,6 +176,14 @@ def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
     async def library(kind: str | None = None) -> dict:
         return {"items": service.store.list_library_items(kind)}
 
+    @router.post("/library/sync-all")
+    async def sync_library() -> dict:
+        return await asyncio.to_thread(service.sync_library)
+
+    @router.get("/backups")
+    async def backups() -> dict:
+        return {"backups": await asyncio.to_thread(service.list_backups)}
+
     @router.post("/library", status_code=201)
     async def create_library_item(body: LibraryItemBody) -> dict:
         try:

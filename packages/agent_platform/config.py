@@ -471,7 +471,28 @@ def _render_library_item(
         )
     if kind == "instructions":
         return _upsert_markdown_block(before, item)
-    if kind in {"skills", "hooks", "env", "subagents", "commands", "plugins"}:
+    if kind == "hooks":
+        if definition.config_format in {
+            "codex-toml",
+            "json-env",
+            "claude-settings",
+            "gemini-settings",
+            "opencode-json",
+        }:
+            return _render_hooks_json(before, item)
+        raise AgentConfigError(f"{definition.name} has no safe hooks resource format")
+    if kind == "env":
+        if definition.config_format == "codex-toml":
+            return _render_codex_env(before, item)
+        if definition.config_format in {
+            "json-env",
+            "claude-settings",
+            "gemini-settings",
+            "opencode-json",
+        }:
+            return _render_env_json(before, item)
+        raise AgentConfigError(f"{definition.name} has no safe env resource format")
+    if kind in {"skills", "subagents", "commands", "plugins"}:
         return str(item["content"])
     raise AgentConfigError(f"unsupported library kind: {kind}")
 
@@ -494,9 +515,202 @@ def _remove_library_item(
             if not servers:
                 payload.pop("mcpServers", None)
         return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
-    if kind in {"skills", "hooks", "env", "subagents", "commands", "plugins"}:
+    if kind == "hooks":
+        if definition.config_format in {
+            "codex-toml",
+            "json-env",
+            "claude-settings",
+            "gemini-settings",
+            "opencode-json",
+        }:
+            return _remove_hooks_json(before, item)
+        raise AgentConfigError(f"{definition.name} has no safe hooks resource format")
+    if kind == "env":
+        if definition.config_format == "codex-toml":
+            return _remove_codex_env(before, item)
+        if definition.config_format in {
+            "json-env",
+            "claude-settings",
+            "gemini-settings",
+            "opencode-json",
+        }:
+            return _remove_env_json(before, item)
+        raise AgentConfigError(f"{definition.name} has no safe env resource format")
+    if kind in {"skills", "subagents", "commands", "plugins"}:
         return None
     raise AgentConfigError(f"unsupported library kind: {kind}")
+
+
+_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _env_entries(content: str) -> dict[str, str]:
+    entries: dict[str, str] = {}
+    for raw in content.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "=" not in line:
+            raise AgentConfigError(f"invalid environment variable line: {raw!r}")
+        name, value = line.split("=", 1)
+        name = name.strip()
+        if not _ENV_NAME.fullmatch(name):
+            raise AgentConfigError(f"invalid environment variable name: {name!r}")
+        entries[name] = value.strip()
+    if not entries:
+        raise AgentConfigError("environment resource has no KEY=VALUE entries")
+    return entries
+
+
+def _hook_entries(content: str) -> list[dict[str, Any]]:
+    try:
+        payload = json.loads(content)
+    except json.JSONDecodeError as error:
+        raise AgentConfigError(f"hooks resource must be a JSON object or array: {error}") from error
+    entries = payload if isinstance(payload, list) else [payload]
+    hooks: list[dict[str, Any]] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise AgentConfigError("each hook must be a JSON object")
+        event = entry.get("event")
+        command = entry.get("command")
+        if not isinstance(event, str) or not event.strip():
+            raise AgentConfigError("hook.event is required")
+        if not isinstance(command, str) or not command.strip():
+            raise AgentConfigError("hook.command is required")
+        matcher = entry.get("matcher")
+        if matcher is not None and not isinstance(matcher, str):
+            raise AgentConfigError("hook.matcher must be a string")
+        timeout = entry.get("timeout")
+        if timeout is not None and (not isinstance(timeout, int) or timeout < 1):
+            raise AgentConfigError("hook.timeout must be a positive integer")
+        hooks.append(
+            {
+                "event": event.strip(),
+                "command": command,
+                "matcher": matcher or None,
+                "timeout": timeout,
+            }
+        )
+    if not hooks:
+        raise AgentConfigError("hooks resource has no hook entries")
+    return hooks
+
+
+def _render_env_json(before: str, item: dict[str, Any]) -> str:
+    payload = _parse_json_object(before)
+    env = payload.setdefault("env", {})
+    if not isinstance(env, dict):
+        raise AgentConfigError("env must be a JSON object")
+    env.update(_env_entries(str(item["content"])))
+    return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+
+
+def _remove_env_json(before: str, item: dict[str, Any]) -> str:
+    payload = _parse_json_object(before)
+    env = payload.get("env")
+    if isinstance(env, dict):
+        for name in _env_entries(str(item["content"])):
+            env.pop(name, None)
+        if not env:
+            payload.pop("env", None)
+    return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+
+
+def _render_codex_env(before: str, item: dict[str, Any]) -> str:
+    entries = _env_entries(str(item["content"]))
+    cleaned = _remove_managed_lines(before, item["id"]).rstrip()
+    lines = cleaned.splitlines()
+    header = "[shell_environment_policy.set]"
+    block = [
+        f"# BEGIN OPENTALOS {item['id']}",
+        *[f"{name} = {_toml_string(value)}" for name, value in entries.items()],
+        f"# END OPENTALOS {item['id']}",
+    ]
+    try:
+        header_at = next(
+            index for index, line in enumerate(lines) if line.strip() == header
+        )
+    except StopIteration:
+        lines.extend(["", header, *block])
+    else:
+        lines[header_at + 1 : header_at + 1] = block
+    rendered = "\n".join(lines).strip() + "\n"
+    try:
+        tomllib.loads(rendered)
+    except tomllib.TOMLDecodeError as error:
+        raise AgentConfigError(f"invalid Codex TOML after env update: {error}") from error
+    return rendered
+
+
+def _remove_codex_env(before: str, item: dict[str, Any]) -> str:
+    cleaned = _remove_managed_lines(before, item["id"]).rstrip()
+    rendered = cleaned + "\n" if cleaned else ""
+    try:
+        tomllib.loads(rendered)
+    except tomllib.TOMLDecodeError as error:
+        raise AgentConfigError(f"invalid Codex TOML after env removal: {error}") from error
+    return rendered
+
+
+def _render_hooks_json(before: str, item: dict[str, Any]) -> str:
+    payload = _parse_json_object(before)
+    hooks = payload.setdefault("hooks", {})
+    if not isinstance(hooks, dict):
+        raise AgentConfigError("hooks must be a JSON object")
+    for entry in _hook_entries(str(item["content"])):
+        event_hooks = hooks.setdefault(entry["event"], [])
+        if not isinstance(event_hooks, list):
+            raise AgentConfigError(f"hooks.{entry['event']} must be an array")
+        _drop_hook(event_hooks, entry)
+        group: dict[str, Any] = {
+            "hooks": [
+                {
+                    "type": "command",
+                    "command": entry["command"],
+                    **({"timeout": entry["timeout"]} if entry["timeout"] else {}),
+                }
+            ]
+        }
+        if entry["matcher"]:
+            group["matcher"] = entry["matcher"]
+        event_hooks.append(group)
+    return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+
+
+def _remove_hooks_json(before: str, item: dict[str, Any]) -> str:
+    payload = _parse_json_object(before)
+    hooks = payload.get("hooks")
+    if isinstance(hooks, dict):
+        for entry in _hook_entries(str(item["content"])):
+            event_hooks = hooks.get(entry["event"])
+            if isinstance(event_hooks, list):
+                _drop_hook(event_hooks, entry)
+                if not event_hooks:
+                    hooks.pop(entry["event"], None)
+        if not hooks:
+            payload.pop("hooks", None)
+    return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+
+
+def _drop_hook(event_hooks: list[Any], entry: dict[str, Any]) -> None:
+    for group in list(event_hooks):
+        if not isinstance(group, dict):
+            continue
+        if entry["matcher"] and group.get("matcher") != entry["matcher"]:
+            continue
+        inner = group.get("hooks")
+        if not isinstance(inner, list):
+            continue
+        filtered = [
+            hook
+            for hook in inner
+            if not (isinstance(hook, dict) and hook.get("command") == entry["command"])
+        ]
+        if len(filtered) != len(inner):
+            group["hooks"] = filtered
+        if not filtered:
+            event_hooks.remove(group)
 
 
 def _upsert_markdown_block(before: str, item: dict[str, Any]) -> str:

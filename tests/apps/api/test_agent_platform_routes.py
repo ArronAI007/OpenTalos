@@ -24,7 +24,7 @@ def _definition(tmp_path: Path) -> AgentDefinition:
         compatibility_path="Native Codex TOML adapter",
         install_hint="npm install -g @openai/codex",
         update_plan={"npm": ("npm", "install", "-g", "@openai/codex@latest")},
-        resource_paths={},
+        resource_paths={"instructions": str(tmp_path / "AGENTS.md")},
         catalog_source="test",
     )
 
@@ -210,3 +210,33 @@ async def test_agent_platform_update_plan_and_library_lifecycle(
         f"/api/agent-platform/library/{item['id']}"
     )
     assert deleted.status_code == 204
+
+
+async def test_agent_platform_sync_all_and_backups(agent_platform_api, tmp_path: Path) -> None:
+    created = await agent_platform_api.post(
+        "/api/agent-platform/library",
+        json={"kind": "instructions", "name": "Rules", "content": "Always test."},
+    )
+    assert created.status_code == 201
+    item = created.json()
+
+    applied = await agent_platform_api.post(
+        f"/api/agent-platform/agents/codex/library/{item['id']}/apply"
+    )
+    assert applied.status_code == 200
+
+    backups = await agent_platform_api.get("/api/agent-platform/backups")
+    assert backups.status_code == 200
+    assert any(
+        entry["agent_id"] == "codex" for entry in backups.json()["backups"]
+    )
+
+    synced = await agent_platform_api.post("/api/agent-platform/library/sync-all")
+    assert synced.status_code == 200
+    assert synced.json()["synced"] == 1
+    assert synced.json()["errors"] == []
+
+    restored = await agent_platform_api.post(
+        "/api/agent-platform/agents/codex/restore"
+    )
+    assert restored.status_code == 200

@@ -15,11 +15,15 @@ import {
   applyAgentLibraryItem,
   createAgentLibraryItem,
   deleteAgentLibraryItem,
+  listAgentBackups,
   listAgentCatalog,
   listAgentLibrary,
   listAgentResources,
   removeAgentLibraryItem,
+  restoreAgentConfiguration,
+  syncAgentLibrary,
   updateAgentLibraryItem,
+  type AgentBackup,
   type AgentLibraryItem,
   type AgentLibraryKind,
   type AgentLocalResource,
@@ -125,6 +129,11 @@ export default function ResourcesPage() {
   const [library, setLibrary] = useState<AgentLibraryItem[]>([]);
   const [memories, setMemories] = useState<Memory[]>([]);
   const [plugins, setPlugins] = useState<PluginRecord[]>([]);
+  const [backups, setBackups] = useState<AgentBackup[] | null>(null);
+  const [backupsOpen, setBackupsOpen] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -216,6 +225,69 @@ export default function ResourcesPage() {
     skills?.skills.length,
   ]);
 
+  const syncAllLibrary = async () => {
+    setSyncBusy(true);
+    setNotice(null);
+    try {
+      const result = await syncAgentLibrary();
+      const refreshed = await listAgentLibrary();
+      setLibrary(refreshed);
+      const message = `已同步 ${result.synced} 个资源绑定`;
+      if (result.errors.length > 0) {
+        setError(
+          `${message}，${result.errors.length} 个失败：${result.errors[0].error}`
+        );
+      } else {
+        setNotice(message);
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "同步资源失败");
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const toggleBackups = async () => {
+    if (backupsOpen) {
+      setBackupsOpen(false);
+      return;
+    }
+    setBackupBusy(true);
+    setNotice(null);
+    try {
+      setBackups(await listAgentBackups());
+      setBackupsOpen(true);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "读取备份失败");
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const restoreBackups = async (agentId: string, agentName: string) => {
+    if (!window.confirm(`恢复 ${agentName} 托管前的配置？当前托管文件的改动会被覆盖。`)) {
+      return;
+    }
+    setBackupBusy(true);
+    setNotice(null);
+    try {
+      await restoreAgentConfiguration(agentId);
+      const [nextLibrary, nextResources, nextBackups] = await Promise.all([
+        listAgentLibrary(),
+        listAgentResources(),
+        listAgentBackups(),
+      ]);
+      setLibrary(nextLibrary);
+      setResourceIndex(nextResources);
+      setBackups(nextBackups);
+      setNotice(`已恢复 ${agentName} 的托管前配置`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "恢复配置失败");
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
   const toggleSkill = async (name: string, added: boolean) => {
     if (!skills) return;
     try {
@@ -292,7 +364,37 @@ export default function ResourcesPage() {
       <ManagementPageHeader
         title="资源库"
         description="统一管理 Agent、指令、记忆、MCP、技能、插件和专属资源。"
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => void syncAllLibrary()}
+              disabled={syncBusy || backupBusy}
+              className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-40"
+            >
+              {syncBusy ? "同步中…" : "同步全部 Agent"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void toggleBackups()}
+              disabled={backupBusy}
+              className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-40"
+            >
+              {backupBusy ? "读取中…" : backupsOpen ? "关闭备份" : "备份与恢复"}
+            </button>
+          </>
+        }
       />
+
+      {notice && <p className="mb-3 text-sm text-emerald-600">{notice}</p>}
+
+      {backupsOpen && (
+        <BackupsPanel
+          backups={backups}
+          busy={backupBusy}
+          onRestore={(agentId, agentName) => void restoreBackups(agentId, agentName)}
+        />
+      )}
 
       <div className="grid min-h-[620px] gap-5 lg:grid-cols-[210px_minmax(0,1fr)]">
         <nav className="border-b border-border pb-4 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-4">
@@ -426,6 +528,76 @@ export default function ResourcesPage() {
         </div>
       </div>
     </section>
+  );
+}
+
+function BackupsPanel({
+  backups,
+  busy,
+  onRestore,
+}: {
+  backups: AgentBackup[] | null;
+  busy: boolean;
+  onRestore: (agentId: string, agentName: string) => void;
+}) {
+  if (backups === null) {
+    return (
+      <div className="mb-4 rounded-lg border border-border bg-surface px-4 py-3 text-sm text-text-secondary">
+        正在读取备份…
+      </div>
+    );
+  }
+  const groups = new Map<string, { name: string; items: AgentBackup[] }>();
+  for (const backup of backups) {
+    const group = groups.get(backup.agent_id) ?? {
+      name: backup.agent_name,
+      items: [],
+    };
+    group.items.push(backup);
+    groups.set(backup.agent_id, group);
+  }
+  return (
+    <div className="mb-4 rounded-lg border border-border bg-surface p-4">
+      <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-medium">备份与恢复</h2>
+          <p className="mt-1 text-xs text-text-secondary">
+            恢复会把该 Agent 首次托管前的配置写回；当前配置会被覆盖。
+          </p>
+        </div>
+      </div>
+      {groups.size === 0 ? (
+        <p className="py-3 text-sm text-text-secondary">还没有托管前备份。</p>
+      ) : (
+        <div className="divide-y divide-border border-y border-border">
+          {[...groups.entries()].map(([agentId, group]) => (
+            <div key={agentId} className="flex flex-wrap items-start gap-3 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">{group.name}</p>
+                {group.items.map((item) => (
+                  <p
+                    key={item.id}
+                    className="mt-0.5 truncate font-mono text-[11px] text-text-secondary"
+                    title={item.path}
+                  >
+                    {item.path}
+                    {!item.existed && "（托管前文件不存在）"}
+                  </p>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onRestore(agentId, group.name)}
+                className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar disabled:opacity-40"
+              >
+                恢复该 Agent
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -861,9 +1033,9 @@ function LibraryResourcePanel({
   onRemove: (agentId: string, itemId: string) => Promise<void>;
   onError: (message: string) => void;
 }) {
-  // hooks/env 目前是共享配置文件，直接在线编辑有覆盖用户内容的风险；
-  // 先只对按文件/标记块管理的类型开放导入和在线编辑。
-  const canEditContent = ["instructions", "subagents", "commands", "skills"].includes(kind);
+  // 本机 hooks/env 文件格式各不相同，导入后再编辑容易产生不合法的托管资源；
+  // 托管条目本身可以编辑，本机文件只对按独立文件管理的类型开放导入。
+  const canImportLocal = ["instructions", "subagents", "commands", "skills"].includes(kind);
   const compatibleAgents = agents.filter((agent) =>
     Boolean(agent.resource_paths[kind])
   );
@@ -924,11 +1096,6 @@ function LibraryResourcePanel({
         >
           + 添加
         </button>
-        {!canEditContent && (
-          <span className="text-xs text-text-secondary">
-            该类型暂不支持在线编辑，避免覆盖共享配置文件。
-          </span>
-        )}
       </div>
 
       {adding && (
@@ -944,9 +1111,9 @@ function LibraryResourcePanel({
             onChange={(event) => setContent(event.target.value)}
             placeholder={
               kind === "env"
-                ? "每行一个 KEY=VALUE"
+                ? "每行一个 KEY=VALUE，例如 OPENAI_API_KEY=sk-..."
                 : kind === "hooks"
-                  ? "Hooks 配置内容"
+                  ? '一个或多个 Hook JSON，例如 {"event":"PostToolUse","command":"echo done"}'
                   : "资源内容"
             }
             rows={6}
@@ -991,7 +1158,7 @@ function LibraryResourcePanel({
                         <span className="min-w-0 flex-1 truncate text-right text-[11px] text-text-secondary">
                           {item.path}
                         </span>
-                        {canEditContent && (
+                        {canImportLocal && (
                           <button
                             type="button"
                             disabled={busy}
@@ -1037,16 +1204,14 @@ function LibraryResourcePanel({
                             {item.content}
                           </p>
                         </div>
-                        {canEditContent && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => beginEdit(item)}
-                            className="rounded-lg border border-border px-2 py-1 text-xs hover:bg-sidebar disabled:opacity-40"
-                          >
-                            编辑
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => beginEdit(item)}
+                          className="rounded-lg border border-border px-2 py-1 text-xs hover:bg-sidebar disabled:opacity-40"
+                        >
+                          编辑
+                        </button>
                         <button
                           type="button"
                           disabled={busy}
@@ -1086,7 +1251,7 @@ function LibraryResourcePanel({
                         </div>
                       )}
 
-                      {editing && canEditContent && (
+                      {editing && (
                         <div className="mt-3 grid gap-2 rounded-lg border border-border bg-sidebar/50 p-3">
                           <input
                             value={editName}

@@ -245,3 +245,151 @@ def test_pi_models_json_preserves_other_providers_and_adds_opentalos(tmp_path: P
     assert provider["apiKey"] == "opentalos-local"
     assert provider["headers"]["X-OpenTalos-Client"] == "pi"
     assert provider["models"][0]["id"] == "group/coding"
+
+
+def _resource_definition(tmp_path: Path, *, config_format: str, config: Path, kind: str) -> AgentDefinition:
+    return AgentDefinition(
+        id=f"demo-{kind}",
+        name=f"Demo {kind}",
+        commands=("demo",),
+        config_paths={"darwin": (str(config),)},
+        config_format=config_format,
+        compatibility="native",
+        compatibility_path="Native adapter",
+        install_hint="demo",
+        update_plan={},
+        resource_paths={kind: str(config)},
+        catalog_source="test",
+    )
+
+
+def test_claude_env_resource_merges_and_removes_only_its_keys(tmp_path: Path) -> None:
+    config = tmp_path / "settings.json"
+    config.write_text(
+        json.dumps({"theme": "dark", "env": {"KEEP": "yes"}}),
+        encoding="utf-8",
+    )
+    store = AgentPlatformStore(tmp_path / "platform.db")
+    manager = AgentConfigManager(store, gateway_url="http://127.0.0.1:3421/v1")
+    definition = _resource_definition(
+        tmp_path, config_format="claude-settings", config=config, kind="env"
+    )
+    item = store.create_library_item(kind="env", name="vars", content="A=1\nB=two")
+
+    manager.apply_library_item(definition, item)
+    payload = json.loads(config.read_text(encoding="utf-8"))
+    assert payload["theme"] == "dark"
+    assert payload["env"] == {"KEEP": "yes", "A": "1", "B": "two"}
+
+    manager.remove_library_item(definition, item["id"])
+    payload = json.loads(config.read_text(encoding="utf-8"))
+    assert payload["env"] == {"KEEP": "yes"}
+
+
+def test_claude_hooks_resource_merges_and_removes_its_entry(tmp_path: Path) -> None:
+    config = tmp_path / "settings.json"
+    config.write_text(
+        json.dumps(
+            {
+                "hooks": {
+                    "PostToolUse": [
+                        {
+                            "matcher": "Bash",
+                            "hooks": [{"type": "command", "command": "user-hook"}],
+                        }
+                    ]
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    store = AgentPlatformStore(tmp_path / "platform.db")
+    manager = AgentConfigManager(store, gateway_url="http://127.0.0.1:3421/v1")
+    definition = _resource_definition(
+        tmp_path, config_format="claude-settings", config=config, kind="hooks"
+    )
+    item = store.create_library_item(
+        kind="hooks",
+        name="notify",
+        content=json.dumps(
+            {"event": "PostToolUse", "command": "echo done", "matcher": "Edit"}
+        ),
+    )
+
+    manager.apply_library_item(definition, item)
+    payload = json.loads(config.read_text(encoding="utf-8"))
+    entries = payload["hooks"]["PostToolUse"]
+    assert len(entries) == 2
+    assert entries[-1]["hooks"][0]["command"] == "echo done"
+
+    manager.remove_library_item(definition, item["id"])
+    payload = json.loads(config.read_text(encoding="utf-8"))
+    entries = payload["hooks"]["PostToolUse"]
+    assert len(entries) == 1
+    assert entries[0]["hooks"][0]["command"] == "user-hook"
+
+
+def test_codex_env_resources_share_the_environment_table_and_remove_cleanly(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text('model = "gpt-5"\n\n[features]\nweb_search = true\n', encoding="utf-8")
+    store = AgentPlatformStore(tmp_path / "platform.db")
+    manager = AgentConfigManager(store, gateway_url="http://127.0.0.1:3421/v1")
+    definition = _resource_definition(
+        tmp_path, config_format="codex-toml", config=config, kind="env"
+    )
+    first = store.create_library_item(kind="env", name="first", content="A=1\nB=two")
+    second = store.create_library_item(kind="env", name="second", content="C=three")
+
+    manager.apply_library_item(definition, first)
+    manager.apply_library_item(definition, second)
+    import tomllib
+
+    payload = tomllib.loads(config.read_text(encoding="utf-8"))
+    assert payload["model"] == "gpt-5"
+    assert payload["features"]["web_search"] is True
+    assert payload["shell_environment_policy"]["set"] == {
+        "A": "1",
+        "B": "two",
+        "C": "three",
+    }
+
+    manager.remove_library_item(definition, first["id"])
+    payload = tomllib.loads(config.read_text(encoding="utf-8"))
+    assert payload["shell_environment_policy"]["set"] == {"C": "three"}
+
+
+def test_codex_hooks_json_resource_merges_and_removes(tmp_path: Path) -> None:
+    config = tmp_path / "hooks.json"
+    config.write_text(
+        json.dumps(
+            {
+                "hooks": {
+                    "PostToolUse": [
+                        {"hooks": [{"type": "command", "command": "user-hook"}]}
+                    ]
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    store = AgentPlatformStore(tmp_path / "platform.db")
+    manager = AgentConfigManager(store, gateway_url="http://127.0.0.1:3421/v1")
+    definition = _resource_definition(
+        tmp_path, config_format="codex-toml", config=config, kind="hooks"
+    )
+    item = store.create_library_item(
+        kind="hooks",
+        name="notify",
+        content=json.dumps({"event": "PostToolUse", "command": "echo done"}),
+    )
+
+    manager.apply_library_item(definition, item)
+    payload = json.loads(config.read_text(encoding="utf-8"))
+    assert len(payload["hooks"]["PostToolUse"]) == 2
+
+    manager.remove_library_item(definition, item["id"])
+    payload = json.loads(config.read_text(encoding="utf-8"))
+    assert len(payload["hooks"]["PostToolUse"]) == 1
+    assert payload["hooks"]["PostToolUse"][0]["hooks"][0]["command"] == "user-hook"

@@ -82,9 +82,11 @@ _CLAUDE = AgentDefinition(
         "subagents": "~/.claude/agents/{name}.md",
         "commands": "~/.claude/commands/{name}.md",
         "plugins": "~/.claude/plugins/{name}.json",
+        "hooks": "~/.claude/settings.json",
+        "env": "~/.claude/settings.json",
     },
     catalog_source="",
-    capabilities=("models", "instructions", "mcp", "skills", "subagents"),
+    capabilities=("models", "instructions", "mcp", "skills", "subagents", "hooks", "env"),
 )
 
 _CODEX = AgentDefinition(
@@ -109,9 +111,11 @@ _CODEX = AgentDefinition(
         "skills": "~/.codex/skills/{name}/SKILL.md",
         "subagents": "~/.codex/agents/{name}.md",
         "commands": "~/.codex/prompts/{name}.md",
+        "hooks": "~/.codex/hooks.json",
+        "env": "~/.codex/config.toml",
     },
     catalog_source="",
-    capabilities=("models", "instructions", "mcp", "skills", "subagents"),
+    capabilities=("models", "instructions", "mcp", "skills", "subagents", "hooks", "env"),
 )
 
 _GEMINI = AgentDefinition(

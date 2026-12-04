@@ -295,6 +295,53 @@ class AgentPlatformService:
         definition = self.definition(agent_id)
         return self.config.remove_library_item(definition, item_id)
 
+    def sync_library(self, agent_ids: list[str] | None = None) -> dict[str, Any]:
+        """重新把托管资源写入已绑定的 Agent；单个失败不阻断其它条目。"""
+        selected = set(agent_ids) if agent_ids else None
+        synced = 0
+        errors: list[dict[str, str]] = []
+        for item in self.store.list_library_items():
+            for binding in item.get("bindings", []):
+                agent_id = str(binding.get("agent_id") or "")
+                if selected is not None and agent_id not in selected:
+                    continue
+                definition = self._definitions.get(agent_id)
+                if definition is None:
+                    errors.append(
+                        {"item_id": item["id"], "agent_id": agent_id, "error": "agent not found"}
+                    )
+                    continue
+                try:
+                    self.config.apply_library_item(definition, item)
+                    synced += 1
+                except Exception as error:  # noqa: BLE001 - 汇总后交给 UI
+                    errors.append(
+                        {
+                            "item_id": item["id"],
+                            "agent_id": agent_id,
+                            "error": str(error),
+                        }
+                    )
+        return {"synced": synced, "errors": errors}
+
+    def list_backups(self) -> list[dict[str, Any]]:
+        backups: list[dict[str, Any]] = []
+        for snapshot in self.store.list_all_snapshots():
+            agent_id = str(snapshot.get("agent_id") or "")
+            definition = self._definitions.get(agent_id)
+            backups.append(
+                {
+                    "id": snapshot["id"],
+                    "agent_id": agent_id,
+                    "agent_name": definition.name if definition is not None else agent_id,
+                    "path": snapshot["path"],
+                    "existed": bool(snapshot.get("existed")),
+                    "mode": snapshot.get("mode"),
+                    "created_at": snapshot["created_at"],
+                }
+            )
+        return backups
+
     def delete_library_item(self, item_id: str) -> bool:
         item = self.store.get_library_item(item_id)
         if item is None:

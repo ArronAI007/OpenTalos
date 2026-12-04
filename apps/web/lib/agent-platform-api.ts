@@ -100,6 +100,21 @@ export interface AgentUpdatePlan {
   automatic: boolean;
 }
 
+export interface AgentLibrarySyncResult {
+  synced: number;
+  errors: Array<{ item_id: string; agent_id: string; error: string }>;
+}
+
+export interface AgentBackup {
+  id: string;
+  agent_id: string;
+  agent_name: string;
+  path: string;
+  existed: boolean;
+  mode: number | null;
+  created_at: string;
+}
+
 export interface AgentLocalResource {
   id: string;
   kind: AgentLibraryKind;
@@ -292,6 +307,20 @@ export async function updateAgentLibraryItem(
       body: JSON.stringify(input),
     }
   );
+}
+
+export async function syncAgentLibrary(): Promise<AgentLibrarySyncResult> {
+  return fetchJson<AgentLibrarySyncResult>(
+    `${AGENT_PLATFORM_API_URL}/api/agent-platform/library/sync-all`,
+    { method: "POST" }
+  );
+}
+
+export async function listAgentBackups(): Promise<AgentBackup[]> {
+  return fetchJson<{ backups: AgentBackup[] }>(
+    `${AGENT_PLATFORM_API_URL}/api/agent-platform/backups`,
+    { cache: "no-store" }
+  ).then((data) => data.backups);
 }
 
 export async function deleteAgentLibraryItem(itemId: string): Promise<void> {

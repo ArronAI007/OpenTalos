@@ -356,6 +356,14 @@ class AgentPlatformStore:
             ).fetchall()
         return [_snapshot_row(row) for row in rows]
 
+    def list_all_snapshots(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM agent_platform_snapshots"
+                " ORDER BY agent_id, path, created_at DESC"
+            ).fetchall()
+        return [_snapshot_row(row) for row in rows]
+
     def add_transaction(
         self,
         agent_id: str,
