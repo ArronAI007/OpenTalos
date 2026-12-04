@@ -56,10 +56,6 @@ def test_discovers_agent_instructions_subagents_commands_and_plugins(
         '{"name":"review","description":"Review tools","version":"1.0.0"}',
         encoding="utf-8",
     )
-    magpie = tmp_path / ".config" / "magpie"
-    magpie.mkdir(parents=True)
-    (magpie / "library.json").write_text('{"instructions":{"agents":[]}}', encoding="utf-8")
-
     result = discover_resources(
         [_definition(tmp_path)],
         [
@@ -79,10 +75,7 @@ def test_discovers_agent_instructions_subagents_commands_and_plugins(
     assert {item["name"] for item in by_kind["instructions"]} == {"CLAUDE.md"}
     assert {item["name"] for item in by_kind["subagents"]} == {"reviewer"}
     assert {item["name"] for item in by_kind["commands"]} == {"ship"}
-    assert {item["name"] for item in by_kind["plugins"]} == {
-        "review",
-        "library.json",
-    }
+    assert {item["name"] for item in by_kind["plugins"]} == {"review"}
     assert result["agents"][0]["id"] == "claude-code"
 
 

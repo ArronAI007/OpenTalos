@@ -40,7 +40,6 @@ def discover_resources(
 
     resources.extend(_claude_plugins(home_path))
     resources.extend(_pi_packages(home_path))
-    resources.extend(_special_agent_resources(home_path))
     resources.sort(key=lambda item: (item["kind"], item["name"].casefold()))
     return {
         "home": str(home_path),
@@ -170,49 +169,6 @@ def _pi_packages(home: Path) -> list[dict[str, Any]]:
             },
         }
     ]
-
-
-def _special_agent_resources(home: Path) -> list[dict[str, Any]]:
-    candidates = (
-        (
-            "magpie",
-            "Magpie",
-            (
-                home / ".config" / "magpie" / "library.json",
-                home / ".config" / "magpie" / "plugins.yml",
-            ),
-        ),
-    )
-    resources: list[dict[str, Any]] = []
-    for agent_id, agent_name, paths in candidates:
-        for path in paths:
-            content = _read_content(path)
-            if content is None or not content.strip():
-                continue
-            resources.append(
-                {
-                    "id": _resource_id("special", "plugins", agent_id, str(path)),
-                    "kind": "plugins",
-                    "name": path.name,
-                    "description": _description(content) or f"{agent_name} resource",
-                    "content": content,
-                    "agent_id": agent_id,
-                    "agent_name": agent_name,
-                    "path": _tilde(path, home),
-                    "source": "local",
-                    "metadata": {"group": agent_id},
-                }
-            )
-    return resources
-
-
-def _directory_files(root: Path) -> list[Path]:
-    if not root.is_dir():
-        return []
-    return sorted(
-        (path for path in root.rglob("*") if path.is_file()),
-        key=lambda path: str(path).casefold(),
-    )[:200]
 
 
 def _read_content(path: Path) -> str | None:

@@ -71,10 +71,8 @@ type SectionId =
   | "subagents"
   | "commands"
   | "plugins"
-  | "specific"
   | "claude-plugins"
-  | "pi-packages"
-  | "magpie";
+  | "pi-packages";
 
 interface NavItem {
   id: SectionId;
@@ -95,11 +93,9 @@ const GENERAL_NAV: NavItem[] = [
   { id: "plugins", label: "OpenTalos 插件", icon: PlugIcon },
 ];
 
-const SPECIFIC_NAV: NavItem[] = [
-  { id: "specific", label: "特定智能体", icon: LibraryIcon },
+const EXTERNAL_NAV: NavItem[] = [
   { id: "claude-plugins", label: "Claude 插件", icon: PlugIcon },
   { id: "pi-packages", label: "Pi 包", icon: LibraryIcon },
-  { id: "magpie", label: "magpie", icon: TerminalIcon },
 ];
 
 const LIBRARY_SECTIONS: Partial<Record<SectionId, AgentLibraryKind>> = {
@@ -121,10 +117,8 @@ const SECTION_DESCRIPTIONS: Record<SectionId, string> = {
   subagents: "管理 Claude Code、Codex 等 Agent 的子代理定义。",
   commands: "管理可复用的斜杠命令和提示词。",
   plugins: "安装、校验和启用 OpenTalos Provider、Middleware 与 UI 插件。",
-  specific: "按已安装 Agent 查看专属资源与兼容能力。",
   "claude-plugins": "查看本机 Claude Code 插件市场中发现的插件。",
   "pi-packages": "查看 Pi 的托管运行时和包信息。",
-  magpie: "查看本机 Magpie 资源库和插件配置。",
 };
 
 export default function ResourcesPage() {
@@ -219,15 +213,12 @@ export default function ResourcesPage() {
       subagents: countKind("subagents"),
       commands: countKind("commands"),
       plugins: plugins.length,
-      specific: resourceIndex?.agents.length ?? 0,
       "claude-plugins": localResources.filter(
         (item) => item.metadata.group === "claude-plugins"
       ).length,
       "pi-packages": localResources.filter(
         (item) => item.metadata.group === "pi-packages"
       ).length,
-      magpie: localResources.filter((item) => item.metadata.group === "magpie")
-        .length,
     } satisfies Record<SectionId, number>;
   }, [
     customAgents.length,
@@ -237,7 +228,6 @@ export default function ResourcesPage() {
     mcpServers.length,
     memories.length,
     plugins.length,
-    resourceIndex?.agents.length,
     skills?.skills.length,
   ]);
 
@@ -309,7 +299,7 @@ export default function ResourcesPage() {
   if (loading || !skills || !resourceIndex) return <PageSkeleton />;
 
   const libraryKind = LIBRARY_SECTIONS[section];
-  const currentNav = [...GENERAL_NAV, ...SPECIFIC_NAV].find(
+  const currentNav = [...GENERAL_NAV, ...EXTERNAL_NAV].find(
     (item) => item.id === section
   );
   const CurrentIcon = currentNav?.icon;
@@ -325,7 +315,7 @@ export default function ResourcesPage() {
         <nav className="border-b border-border pb-4 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-4">
           <NavGroup title="所有智能体" items={GENERAL_NAV} active={section} counts={sectionCounts} onSelect={setSection} />
           <div className="mt-6">
-            <NavGroup title="特定智能体" items={SPECIFIC_NAV} active={section} counts={sectionCounts} onSelect={setSection} />
+            <NavGroup title="Agent 生态" items={EXTERNAL_NAV} active={section} counts={sectionCounts} onSelect={setSection} />
           </div>
         </nav>
 
@@ -366,6 +356,7 @@ export default function ResourcesPage() {
             <AgentsPanel
               agents={installedExternal}
               customAgents={customAgents}
+              localResources={localResources}
               query={needle}
             />
           )}
@@ -441,14 +432,6 @@ export default function ResourcesPage() {
             />
           )}
 
-          {section === "specific" && (
-            <SpecificAgentsPanel
-              agents={resourceIndex.agents}
-              localResources={localResources}
-              query={needle}
-            />
-          )}
-
           {isLocalOnlySection(section) && (
             <LocalOnlyResourcePanel
               resources={localResources.filter(
@@ -508,10 +491,12 @@ function NavGroup({
 function AgentsPanel({
   agents,
   customAgents,
+  localResources,
   query,
 }: {
   agents: AgentPlatformAgent[];
   customAgents: CustomAgent[];
+  localResources: AgentLocalResource[];
   query: string;
 }) {
   const items = [
@@ -521,6 +506,9 @@ function AgentsPanel({
       version: agent.version,
       description: agent.compatibility_path,
       capabilities: agent.capabilities,
+      resourceCount: localResources.filter(
+        (item) => item.agent_id === agent.id
+      ).length,
       external: true,
     })),
     ...customAgents.map((agent) => ({
@@ -529,6 +517,7 @@ function AgentsPanel({
       version: null,
       description: agent.description,
       capabilities: agent.skills,
+      resourceCount: 0,
       external: false,
     })),
   ].filter(
@@ -563,11 +552,10 @@ function AgentsPanel({
           <p className="mt-2 line-clamp-2 text-xs text-text-secondary">
             {agent.description}
           </p>
-          {agent.capabilities.length > 0 && (
-            <p className="mt-2 truncate text-[11px] text-text-secondary">
-              {agent.capabilities.join(" · ")}
-            </p>
-          )}
+          <p className="mt-2 truncate text-[11px] text-text-secondary">
+            {agent.external ? `${agent.resourceCount} 个本地资源` : "OpenTalos 自建 Agent"}
+            {agent.capabilities.length > 0 ? ` · ${agent.capabilities.join(" · ")}` : ""}
+          </p>
         </Link>
       ))}
     </div>
@@ -1079,52 +1067,6 @@ function LibraryResourcePanel({
   );
 }
 
-function SpecificAgentsPanel({
-  agents,
-  localResources,
-  query,
-}: {
-  agents: AgentResourceIndex["agents"];
-  localResources: AgentLocalResource[];
-  query: string;
-}) {
-  const filtered = agents.filter(
-    (agent) =>
-      !query ||
-      `${agent.name} ${agent.capabilities.join(" ")}`
-        .toLowerCase()
-        .includes(query)
-  );
-  if (filtered.length === 0) {
-    return <EmptyState title="没有匹配的特定智能体资源" />;
-  }
-  return (
-    <div className="divide-y divide-border border-y border-border">
-      {filtered.map((agent) => {
-        const resources = localResources.filter(
-          (item) => item.agent_id === agent.id
-        );
-        return (
-          <Link
-            key={agent.id}
-            href="/agents"
-            className="flex items-center gap-3 py-3 hover:bg-sidebar"
-          >
-            <TerminalIcon width={16} height={16} className="text-text-secondary" />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium">{agent.name}</p>
-              <p className="mt-0.5 truncate text-xs text-text-secondary">
-                {resources.length} 个资源 · {agent.capabilities.join(" · ")}
-              </p>
-            </div>
-            <ExternalLinkIcon width={13} height={13} className="text-text-secondary" />
-          </Link>
-        );
-      })}
-    </div>
-  );
-}
-
 function LocalOnlyResourcePanel({
   resources,
   query,
@@ -1167,6 +1109,5 @@ function isLocalOnlySection(section: SectionId): boolean {
   return [
     "claude-plugins",
     "pi-packages",
-    "magpie",
   ].includes(section);
 }
