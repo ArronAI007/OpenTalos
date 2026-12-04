@@ -192,6 +192,14 @@ async def test_agent_platform_update_plan_and_library_lifecycle(
     assert created.status_code == 201
     item = created.json()
 
+    updated = await agent_platform_api.patch(
+        f"/api/agent-platform/library/{item['id']}",
+        json={"name": "review-2", "content": "# Review v2\n"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "review-2"
+    assert updated.json()["content"] == "# Review v2\n"
+
     applied = await agent_platform_api.post(
         f"/api/agent-platform/agents/codex/library/{item['id']}/apply"
     )

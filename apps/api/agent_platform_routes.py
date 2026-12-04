@@ -36,6 +36,23 @@ class LibraryItemBody(BaseModel):
     metadata: dict = Field(default_factory=dict)
 
 
+class UpdateLibraryItemBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1)
+    content: str | None = None
+    metadata: dict | None = None
+
+
+class LibraryItemBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str
+    name: str = Field(min_length=1)
+    content: str
+    metadata: dict = Field(default_factory=dict)
+
+
 def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
     router = APIRouter(prefix="/api/agent-platform", tags=["agent-platform"])
 
@@ -165,6 +182,21 @@ def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
             return service.store.create_library_item(**body.model_dump())
         except AgentPlatformValidationError as error:
             raise HTTPException(400, str(error)) from error
+
+    @router.patch("/library/{item_id}")
+    async def update_library_item(item_id: str, body: UpdateLibraryItemBody) -> dict:
+        try:
+            updated = service.store.update_library_item(
+                item_id,
+                name=body.name,
+                content=body.content,
+                metadata=body.metadata,
+            )
+        except AgentPlatformValidationError as error:
+            raise HTTPException(400, str(error)) from error
+        if updated is None:
+            raise HTTPException(404, "library item not found")
+        return updated
 
     @router.delete("/library/{item_id}", status_code=204)
     async def delete_library_item(item_id: str) -> None:

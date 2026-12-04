@@ -474,6 +474,48 @@ class AgentPlatformStore:
             if (item := self.get_library_item(row["id"])) is not None
         ]
 
+    def update_library_item(
+        self,
+        item_id: str,
+        *,
+        name: str | None = None,
+        content: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        fields: list[str] = []
+        values: list[Any] = []
+        if name is not None:
+            clean_name = name.strip()
+            if not clean_name:
+                raise AgentPlatformValidationError("library item name is required")
+            fields.append("name = ?")
+            values.append(clean_name)
+        if content is not None:
+            fields.append("content = ?")
+            values.append(content)
+        if metadata is not None:
+            fields.append("metadata = ?")
+            values.append(json.dumps(metadata, ensure_ascii=False))
+        if not fields:
+            return self.get_library_item(item_id)
+        fields.append("updated_at = ?")
+        values.append(_now())
+        values.append(item_id)
+        try:
+            with self._connect() as connection:
+                cursor = connection.execute(
+                    f"UPDATE agent_platform_library_items SET {', '.join(fields)}"
+                    " WHERE id = ?",
+                    values,
+                )
+                if cursor.rowcount == 0:
+                    return None
+        except sqlite3.IntegrityError as error:
+            raise AgentPlatformValidationError(
+                "another library item already has that kind and name"
+            ) from error
+        return self.get_library_item(item_id)
+
     def delete_library_item(self, item_id: str) -> bool:
         with self._connect() as connection:
             cursor = connection.execute(

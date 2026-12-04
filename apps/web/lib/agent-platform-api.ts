@@ -280,6 +280,20 @@ export async function createAgentLibraryItem(input: {
   );
 }
 
+export async function updateAgentLibraryItem(
+  itemId: string,
+  input: { name?: string; content?: string; metadata?: Record<string, unknown> }
+): Promise<AgentLibraryItem> {
+  return fetchJson<AgentLibraryItem>(
+    `${AGENT_PLATFORM_API_URL}/api/agent-platform/library/${encodeURIComponent(itemId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }
+  );
+}
+
 export async function deleteAgentLibraryItem(itemId: string): Promise<void> {
   const response = await fetch(
     `${AGENT_PLATFORM_API_URL}/api/agent-platform/library/${encodeURIComponent(itemId)}`,

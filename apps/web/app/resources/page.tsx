@@ -19,6 +19,7 @@ import {
   listAgentLibrary,
   listAgentResources,
   removeAgentLibraryItem,
+  updateAgentLibraryItem,
   type AgentLibraryItem,
   type AgentLibraryKind,
   type AgentLocalResource,
@@ -390,6 +391,17 @@ export default function ResourcesPage() {
                   content,
                 });
                 setLibrary((current) => [item, ...current]);
+                return item;
+              }}
+              onUpdate={async (itemId, name, content) => {
+                const item = await updateAgentLibraryItem(itemId, {
+                  name,
+                  content,
+                });
+                setLibrary((current) =>
+                  current.map((entry) => (entry.id === item.id ? item : entry))
+                );
+                return item;
               }}
               onDelete={async (itemId) => {
                 await deleteAgentLibraryItem(itemId);
@@ -827,6 +839,7 @@ function LibraryResourcePanel({
   libraryItems,
   agents,
   onCreate,
+  onUpdate,
   onDelete,
   onApply,
   onRemove,
@@ -837,21 +850,29 @@ function LibraryResourcePanel({
   localResources: AgentLocalResource[];
   libraryItems: AgentLibraryItem[];
   agents: AgentPlatformAgent[];
-  onCreate: (name: string, content: string) => Promise<void>;
+  onCreate: (name: string, content: string) => Promise<AgentLibraryItem>;
+  onUpdate: (
+    itemId: string,
+    name: string,
+    content: string
+  ) => Promise<AgentLibraryItem>;
   onDelete: (itemId: string) => Promise<void>;
   onApply: (agentId: string, itemId: string) => Promise<void>;
   onRemove: (agentId: string, itemId: string) => Promise<void>;
   onError: (message: string) => void;
 }) {
+  // hooks/env 目前是共享配置文件，直接在线编辑有覆盖用户内容的风险；
+  // 先只对按文件/标记块管理的类型开放导入和在线编辑。
+  const canEditContent = ["instructions", "subagents", "commands", "skills"].includes(kind);
   const compatibleAgents = agents.filter((agent) =>
     Boolean(agent.resource_paths[kind])
-  );
-  const [targetAgent, setTargetAgent] = useState(
-    compatibleAgents[0]?.id ?? ""
   );
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [content, setContent] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editContent, setEditContent] = useState("");
   const [busy, setBusy] = useState(false);
 
   const local = localResources.filter(
@@ -878,6 +899,21 @@ function LibraryResourcePanel({
     }
   };
 
+  const beginEdit = (item: AgentLibraryItem) => {
+    setEditingId(item.id);
+    setEditName(item.name);
+    setEditContent(item.content);
+  };
+
+  const saveEdit = (item: AgentLibraryItem) =>
+    run(async () => {
+      await onUpdate(item.id, editName.trim(), editContent);
+      for (const binding of item.bindings) {
+        await onApply(binding.agent_id, item.id);
+      }
+      setEditingId(null);
+    });
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
@@ -888,21 +924,10 @@ function LibraryResourcePanel({
         >
           + 添加
         </button>
-        {managed.length > 0 && compatibleAgents.length > 0 && (
-          <label className="flex items-center gap-2 text-xs text-text-secondary">
-            应用到
-            <select
-              value={targetAgent}
-              onChange={(event) => setTargetAgent(event.target.value)}
-              className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs text-text"
-            >
-              {compatibleAgents.map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  {agent.name}
-                </option>
-              ))}
-            </select>
-          </label>
+        {!canEditContent && (
+          <span className="text-xs text-text-secondary">
+            该类型暂不支持在线编辑，避免覆盖共享配置文件。
+          </span>
         )}
       </div>
 
@@ -966,6 +991,21 @@ function LibraryResourcePanel({
                         <span className="min-w-0 flex-1 truncate text-right text-[11px] text-text-secondary">
                           {item.path}
                         </span>
+                        {canEditContent && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={(event) => {
+                              event.preventDefault();
+                              void run(async () => {
+                                await onCreate(item.name, item.content);
+                              });
+                            }}
+                            className="rounded-lg border border-border px-2 py-1 text-xs hover:bg-sidebar disabled:opacity-40"
+                          >
+                            导入到资源库
+                          </button>
+                        )}
                       </div>
                       <p className="mt-1 truncate text-xs text-text-secondary">
                         {item.description}
@@ -987,45 +1027,99 @@ function LibraryResourcePanel({
               </h3>
               <div className="divide-y divide-border border-y border-border">
                 {managed.map((item) => {
-                  const binding = item.bindings.find(
-                    (entry) => entry.agent_id === targetAgent
-                  );
+                  const editing = editingId === item.id;
                   return (
-                    <div key={item.id} className="flex flex-wrap items-center gap-2 py-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium">{item.name}</p>
-                        <p className="mt-0.5 truncate text-xs text-text-secondary">
-                          {item.content}
-                        </p>
-                      </div>
-                      <span className="text-[11px] text-text-secondary">
-                        {item.bindings.length} 个 Agent 已应用
-                      </span>
-                      {targetAgent && (
+                    <div key={item.id} className="py-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium">{item.name}</p>
+                          <p className="mt-0.5 truncate text-xs text-text-secondary">
+                            {item.content}
+                          </p>
+                        </div>
+                        {canEditContent && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => beginEdit(item)}
+                            className="rounded-lg border border-border px-2 py-1 text-xs hover:bg-sidebar disabled:opacity-40"
+                          >
+                            编辑
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() =>
-                            void run(() =>
-                              binding
-                                ? onRemove(targetAgent, item.id)
-                                : onApply(targetAgent, item.id)
-                            )
-                          }
-                          className="rounded-lg border border-border px-2 py-1 text-xs hover:bg-sidebar disabled:opacity-40"
+                          aria-label={`删除资源 ${item.name}`}
+                          onClick={() => void run(() => onDelete(item.id))}
+                          className="rounded-lg p-1.5 text-text-secondary hover:bg-sidebar hover:text-red-500"
                         >
-                          {binding ? "移除" : "应用"}
+                          <TrashIcon width={14} height={14} />
                         </button>
+                      </div>
+
+                      {compatibleAgents.length > 0 && (
+                        <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-text-secondary">
+                          <span>应用给：</span>
+                          {compatibleAgents.map((agent) => {
+                            const applied = item.bindings.some(
+                              (binding) => binding.agent_id === agent.id
+                            );
+                            return (
+                              <label key={agent.id} className="flex items-center gap-1.5">
+                                <input
+                                  type="checkbox"
+                                  checked={applied}
+                                  disabled={busy}
+                                  onChange={() =>
+                                    void run(() =>
+                                      applied
+                                        ? onRemove(agent.id, item.id)
+                                        : onApply(agent.id, item.id)
+                                    )
+                                  }
+                                />
+                                {agent.name}
+                              </label>
+                            );
+                          })}
+                        </div>
                       )}
-                      <button
-                        type="button"
-                        disabled={busy}
-                        aria-label={`删除资源 ${item.name}`}
-                        onClick={() => void run(() => onDelete(item.id))}
-                        className="rounded-lg p-1.5 text-text-secondary hover:bg-sidebar hover:text-red-500"
-                      >
-                        <TrashIcon width={14} height={14} />
-                      </button>
+
+                      {editing && canEditContent && (
+                        <div className="mt-3 grid gap-2 rounded-lg border border-border bg-sidebar/50 p-3">
+                          <input
+                            value={editName}
+                            onChange={(event) => setEditName(event.target.value)}
+                            className="rounded-lg border border-border px-3 py-1.5 text-sm"
+                            placeholder="资源名称"
+                          />
+                          <textarea
+                            value={editContent}
+                            onChange={(event) => setEditContent(event.target.value)}
+                            rows={8}
+                            className="rounded-lg border border-border px-3 py-2 font-mono text-xs"
+                          />
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              disabled={busy || !editName.trim() || !editContent.trim()}
+                              onClick={() => void saveEdit(item)}
+                              className="rounded-lg bg-text px-3 py-1.5 text-sm text-white disabled:opacity-40"
+                            >
+                              保存并同步已应用的 Agent
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setEditingId(null)}
+                              className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-40"
+                            >
+                              取消
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1037,4 +1131,3 @@ function LibraryResourcePanel({
     </div>
   );
 }
-
