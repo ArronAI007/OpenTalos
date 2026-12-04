@@ -107,6 +107,7 @@ export interface AgentLibrarySyncResult {
 
 export interface AgentBackup {
   id: string;
+  kind: "backup" | "snapshot";
   agent_id: string;
   agent_name: string;
   path: string;
@@ -312,6 +313,17 @@ export async function updateAgentLibraryItem(
 export async function syncAgentLibrary(): Promise<AgentLibrarySyncResult> {
   return fetchJson<AgentLibrarySyncResult>(
     `${AGENT_PLATFORM_API_URL}/api/agent-platform/library/sync-all`,
+    { method: "POST" }
+  );
+}
+
+export async function restoreAgentBackup(backupId: string): Promise<{
+  status: string;
+  agent_id: string;
+  path?: string;
+}> {
+  return fetchJson(
+    `${AGENT_PLATFORM_API_URL}/api/agent-platform/backups/${encodeURIComponent(backupId)}/restore`,
     { method: "POST" }
   );
 }

@@ -20,7 +20,7 @@ import {
   listAgentLibrary,
   listAgentResources,
   removeAgentLibraryItem,
-  restoreAgentConfiguration,
+  restoreAgentBackup,
   syncAgentLibrary,
   updateAgentLibraryItem,
   type AgentBackup,
@@ -264,14 +264,14 @@ export default function ResourcesPage() {
     }
   };
 
-  const restoreBackups = async (agentId: string, agentName: string) => {
-    if (!window.confirm(`恢复 ${agentName} 托管前的配置？当前托管文件的改动会被覆盖。`)) {
+  const restoreBackups = async (backupId: string, agentName: string) => {
+    if (!window.confirm(`恢复 ${agentName} 的这个备份？当前配置会被覆盖。`)) {
       return;
     }
     setBackupBusy(true);
     setNotice(null);
     try {
-      await restoreAgentConfiguration(agentId);
+      await restoreAgentBackup(backupId);
       const [nextLibrary, nextResources, nextBackups] = await Promise.all([
         listAgentLibrary(),
         listAgentResources(),
@@ -392,7 +392,7 @@ export default function ResourcesPage() {
         <BackupsPanel
           backups={backups}
           busy={backupBusy}
-          onRestore={(agentId, agentName) => void restoreBackups(agentId, agentName)}
+          onRestore={(backupId, agentName) => void restoreBackups(backupId, agentName)}
         />
       )}
 
@@ -538,7 +538,7 @@ function BackupsPanel({
 }: {
   backups: AgentBackup[] | null;
   busy: boolean;
-  onRestore: (agentId: string, agentName: string) => void;
+  onRestore: (backupId: string, agentName: string) => void;
 }) {
   if (backups === null) {
     return (
@@ -558,41 +558,44 @@ function BackupsPanel({
   }
   return (
     <div className="mb-4 rounded-lg border border-border bg-surface p-4">
-      <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h2 className="text-sm font-medium">备份与恢复</h2>
-          <p className="mt-1 text-xs text-text-secondary">
-            恢复会把该 Agent 首次托管前的配置写回；当前配置会被覆盖。
-          </p>
-        </div>
-      </div>
+      <h2 className="text-sm font-medium">备份与恢复</h2>
+      <p className="mt-1 text-xs text-text-secondary">
+        每次写入 Agent 配置前都会保留一个版本，最多 30 份/路径。恢复会覆盖当前文件。
+      </p>
       {groups.size === 0 ? (
-        <p className="py-3 text-sm text-text-secondary">还没有托管前备份。</p>
+        <p className="py-3 text-sm text-text-secondary">还没有备份。</p>
       ) : (
-        <div className="divide-y divide-border border-y border-border">
+        <div className="mt-3 divide-y divide-border border-y border-border">
           {[...groups.entries()].map(([agentId, group]) => (
-            <div key={agentId} className="flex flex-wrap items-start gap-3 py-3">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{group.name}</p>
+            <div key={agentId} className="py-3">
+              <p className="mb-2 text-sm font-medium">{group.name}</p>
+              <div className="space-y-2">
                 {group.items.map((item) => (
-                  <p
+                  <div
                     key={item.id}
-                    className="mt-0.5 truncate font-mono text-[11px] text-text-secondary"
-                    title={item.path}
+                    className="flex flex-wrap items-center gap-2 text-xs text-text-secondary"
                   >
-                    {item.path}
-                    {!item.existed && "（托管前文件不存在）"}
-                  </p>
+                    <span className="rounded-full bg-sidebar px-2 py-0.5">
+                      {item.kind === "snapshot" ? "托管前快照" : "历史备份"}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate font-mono" title={item.path}>
+                      {item.path}
+                      {!item.existed && "（文件原本不存在）"}
+                    </span>
+                    <span className="tabular-nums">
+                      {new Date(item.created_at).toLocaleString("zh-CN")}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onRestore(item.id, group.name)}
+                      className="rounded-lg border border-border px-2 py-1 hover:bg-sidebar disabled:opacity-40"
+                    >
+                      恢复
+                    </button>
+                  </div>
                 ))}
               </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => onRestore(agentId, group.name)}
-                className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar disabled:opacity-40"
-              >
-                恢复该 Agent
-              </button>
             </div>
           ))}
         </div>

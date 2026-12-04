@@ -326,12 +326,28 @@ class AgentPlatformService:
 
     def list_backups(self) -> list[dict[str, Any]]:
         backups: list[dict[str, Any]] = []
+        for backup in self.store.list_backups():
+            agent_id = str(backup.get("agent_id") or "")
+            definition = self._definitions.get(agent_id)
+            backups.append(
+                {
+                    "id": backup["id"],
+                    "kind": "backup",
+                    "agent_id": agent_id,
+                    "agent_name": definition.name if definition is not None else agent_id,
+                    "path": backup["path"],
+                    "existed": bool(backup.get("existed")),
+                    "mode": backup.get("mode"),
+                    "created_at": backup["created_at"],
+                }
+            )
         for snapshot in self.store.list_all_snapshots():
             agent_id = str(snapshot.get("agent_id") or "")
             definition = self._definitions.get(agent_id)
             backups.append(
                 {
                     "id": snapshot["id"],
+                    "kind": "snapshot",
                     "agent_id": agent_id,
                     "agent_name": definition.name if definition is not None else agent_id,
                     "path": snapshot["path"],
@@ -340,7 +356,21 @@ class AgentPlatformService:
                     "created_at": snapshot["created_at"],
                 }
             )
+        backups.sort(key=lambda item: item["created_at"], reverse=True)
         return backups
+
+    def restore_backup(self, backup_id: str) -> dict[str, Any]:
+        backup = self.store.get_backup(backup_id)
+        if backup is not None:
+            definition = self._definitions.get(str(backup["agent_id"]))
+            if definition is None:
+                raise AgentPlatformValidationError("agent not found")
+            return self.config.restore_backup(definition, backup)
+        # Legacy pre-management snapshot ids restore the agent's snapshots.
+        for snapshot in self.store.list_all_snapshots():
+            if snapshot["id"] == backup_id:
+                return self.restore_configuration(str(snapshot["agent_id"]))
+        raise AgentPlatformValidationError("backup not found")
 
     def delete_library_item(self, item_id: str) -> bool:
         item = self.store.get_library_item(item_id)

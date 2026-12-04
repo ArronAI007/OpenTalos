@@ -41,6 +41,15 @@ CREATE TABLE IF NOT EXISTS agent_platform_profiles (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS agent_platform_backups (
+  id TEXT PRIMARY KEY,
+  agent_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  existed INTEGER NOT NULL,
+  content BLOB,
+  mode INTEGER,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS agent_platform_snapshots (
   id TEXT PRIMARY KEY,
   agent_id TEXT NOT NULL,
@@ -356,6 +365,54 @@ class AgentPlatformStore:
             ).fetchall()
         return [_snapshot_row(row) for row in rows]
 
+    def record_backup(
+        self,
+        agent_id: str,
+        path: Path,
+        *,
+        before: bytes | None,
+        mode: int | None = None,
+        keep: int = 30,
+    ) -> dict[str, Any]:
+        backup_id = uuid.uuid4().hex
+        clean_path = str(Path(path))
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO agent_platform_backups"
+                " (id, agent_id, path, existed, content, mode, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (backup_id, agent_id, clean_path, int(before is not None), before, mode, _now()),
+            )
+            rows = connection.execute(
+                "SELECT id FROM agent_platform_backups"
+                " WHERE agent_id = ? AND path = ? ORDER BY created_at DESC, rowid DESC",
+                (agent_id, clean_path),
+            ).fetchall()
+            stale = [row["id"] for row in rows[keep:]]
+            if stale:
+                connection.executemany(
+                    "DELETE FROM agent_platform_backups WHERE id = ?",
+                    [(item,) for item in stale],
+                )
+            row = connection.execute(
+                "SELECT * FROM agent_platform_backups WHERE id = ?", (backup_id,)
+            ).fetchone()
+        return _backup_row(row)
+
+    def list_backups(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM agent_platform_backups ORDER BY created_at DESC, rowid DESC"
+            ).fetchall()
+        return [_backup_row(row) for row in rows]
+
+    def get_backup(self, backup_id: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM agent_platform_backups WHERE id = ?", (backup_id,)
+            ).fetchone()
+        return _backup_row(row) if row else None
+
     def list_all_snapshots(self) -> list[dict[str, Any]]:
         with self._connect() as connection:
             rows = connection.execute(
@@ -587,6 +644,18 @@ def _binding_row(row: sqlite3.Row) -> dict[str, Any]:
 def _profile_row(row: sqlite3.Row) -> dict[str, Any]:
     value = dict(row)
     value["payload"] = json.loads(value["payload"])
+    return value
+
+
+def _snapshot_row(row: sqlite3.Row) -> dict[str, Any]:
+    value = dict(row)
+    value["existed"] = bool(value["existed"])
+    return value
+
+
+def _backup_row(row: sqlite3.Row) -> dict[str, Any]:
+    value = dict(row)
+    value["existed"] = bool(value["existed"])
     return value
 
 

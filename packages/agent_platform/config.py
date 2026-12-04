@@ -98,6 +98,7 @@ class AgentConfigManager:
             )
             after = after_text.encode("utf-8")
             self.store.capture_snapshot(definition.id, target)
+            self.store.record_backup(definition.id, target, before=before, mode=mode)
             try:
                 _atomic_write(target, after, mode=mode, replace=self._replace)
                 _verify(definition.config_format, target, after)
@@ -174,6 +175,44 @@ class AgentConfigManager:
                 )
         return {"agent_id": agent_id, "restored": restored}
 
+    def restore_backup(
+        self,
+        definition: AgentDefinition,
+        backup: dict[str, Any],
+    ) -> dict[str, Any]:
+        target = Path(str(backup["path"]))
+        with self._lock(target):
+            before = target.read_bytes() if target.exists() else None
+            mode = target.stat().st_mode if target.exists() else backup.get("mode")
+            content = backup.get("content") if backup.get("existed") else None
+            try:
+                _restore_bytes(
+                    target,
+                    content,
+                    mode=mode,
+                    replace=self._replace,
+                )
+            except Exception as error:
+                self.store.add_transaction(
+                    definition.id,
+                    action="backup-restore",
+                    path=target,
+                    before=before,
+                    after=content,
+                    status="failed",
+                    message=str(error),
+                )
+                raise AgentConfigError(str(error)) from error
+            self.store.add_transaction(
+                definition.id,
+                action="backup-restore",
+                path=target,
+                before=before,
+                after=content,
+                status="ok",
+            )
+        return {"agent_id": definition.id, "path": str(target), "status": "ok"}
+
     def apply_library_item(
         self,
         definition: AgentDefinition,
@@ -195,6 +234,7 @@ class AgentConfigManager:
             )
             after = after_text.encode("utf-8")
             self.store.capture_snapshot(definition.id, target)
+            self.store.record_backup(definition.id, target, before=before, mode=mode)
             try:
                 _atomic_write(target, after, mode=mode, replace=self._replace)
                 _verify(
@@ -261,6 +301,7 @@ class AgentConfigManager:
             before_text = before.decode("utf-8")
             after_text = _remove_library_item(definition, item, before_text)
             after = after_text.encode("utf-8") if after_text is not None else None
+            self.store.record_backup(definition.id, target, before=before, mode=mode)
             try:
                 if after is None:
                     target.unlink()

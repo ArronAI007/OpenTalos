@@ -240,3 +240,37 @@ async def test_agent_platform_sync_all_and_backups(agent_platform_api, tmp_path:
         "/api/agent-platform/agents/codex/restore"
     )
     assert restored.status_code == 200
+
+
+async def test_agent_platform_restores_a_specific_backup_version(
+    agent_platform_api, tmp_path: Path
+) -> None:
+    target = tmp_path / "AGENTS.md"
+    target.write_text("old instructions\n", encoding="utf-8")
+    created = await agent_platform_api.post(
+        "/api/agent-platform/library",
+        json={"kind": "instructions", "name": "Rules", "content": "new instructions"},
+    )
+    item = created.json()
+    applied = await agent_platform_api.post(
+        f"/api/agent-platform/agents/codex/library/{item['id']}/apply"
+    )
+    assert applied.status_code == 200
+    assert "new instructions" in target.read_text(encoding="utf-8")
+
+    backups = (await agent_platform_api.get("/api/agent-platform/backups")).json()[
+        "backups"
+    ]
+    version = next(
+        backup
+        for backup in backups
+        if backup["kind"] == "backup"
+        and backup["agent_id"] == "codex"
+        and backup["path"] == str(target)
+    )
+
+    restored = await agent_platform_api.post(
+        f"/api/agent-platform/backups/{version['id']}/restore"
+    )
+    assert restored.status_code == 200
+    assert target.read_text(encoding="utf-8") == "old instructions\n"
