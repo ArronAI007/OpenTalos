@@ -141,6 +141,32 @@ _GEMINI = AgentDefinition(
     capabilities=("models", "instructions", "mcp", "skills", "subagents"),
 )
 
+_PI = AgentDefinition(
+    id="pi",
+    name="Pi",
+    commands=("pi",),
+    config_paths={
+        "darwin": ("~/.pi/agent/models.json",),
+        "linux": ("~/.pi/agent/models.json",),
+        "win32": ("~/.pi/agent/models.json",),
+    },
+    config_format="pi-models-json",
+    compatibility="native",
+    compatibility_path=(
+        "Native adapter writes an OpenAI-compatible OpenTalos provider and selected "
+        "model to Pi models.json while preserving unrelated providers."
+    ),
+    install_hint="Install Pi using its official installer.",
+    update_plan={},
+    resource_paths={
+        "instructions": "~/.pi/agent/AGENTS.md",
+        "skills": "~/.pi/agent/skills/{name}/SKILL.md",
+        "subagents": "~/.pi/agent/agents/{name}.md",
+    },
+    catalog_source="",
+    capabilities=("models", "instructions", "skills", "subagents"),
+)
+
 _OPENCODE = AgentDefinition(
     id="opencode",
     name="OpenCode",
@@ -177,7 +203,7 @@ _OPENCODE = AgentDefinition(
     capabilities=("models", "instructions", "mcp", "skills", "subagents"),
 )
 
-_KNOWN = {agent.name: agent for agent in (_CLAUDE, _CODEX, _GEMINI, _OPENCODE)}
+_KNOWN = {agent.name: agent for agent in (_CLAUDE, _CODEX, _GEMINI, _OPENCODE, _PI)}
 
 
 class AgentCatalogError(RuntimeError):

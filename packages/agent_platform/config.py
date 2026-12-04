@@ -374,6 +374,25 @@ def _render_config(
         raise AgentConfigError("a model binding is required")
     if config_format == "codex-toml":
         return _render_codex_toml(before, model=model, gateway_url=gateway_url)
+    if config_format == "pi-models-json":
+        payload = _parse_json_object(before)
+        providers = payload.setdefault("providers", {})
+        if not isinstance(providers, dict):
+            raise AgentConfigError("providers must be a JSON object")
+        providers["opentalos"] = {
+            "name": "OpenTalos Gateway",
+            "baseUrl": gateway_url,
+            "api": "openai-completions",
+            "apiKey": "opentalos-local",
+            "headers": {"X-OpenTalos-Client": "pi"},
+            "models": [
+                {
+                    "id": model,
+                    "name": f"OpenTalos · {model}",
+                }
+            ],
+        }
+        return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
     if config_format in {
         "json-env",
         "claude-settings",

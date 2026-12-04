@@ -211,3 +211,37 @@ def test_library_command_is_written_to_a_namespaced_native_file(
     assert target.read_text(encoding="utf-8") == "Review the current pull request."
     manager.remove_library_item(definition, item["id"])
     assert not target.exists()
+
+
+def test_pi_models_json_preserves_other_providers_and_adds_opentalos(tmp_path: Path) -> None:
+    config = tmp_path / "models.json"
+    config.write_text(
+        json.dumps({"providers": {"existing": {"baseUrl": "https://example.test/v1"}}}),
+        encoding="utf-8",
+    )
+    store = AgentPlatformStore(tmp_path / "platform.db")
+    manager = AgentConfigManager(store, gateway_url="http://127.0.0.1:3421/v1")
+    definition = AgentDefinition(
+        id="pi",
+        name="Pi",
+        commands=("pi",),
+        config_paths={"darwin": (str(config),)},
+        config_format="pi-models-json",
+        compatibility="native",
+        compatibility_path="Native adapter",
+        install_hint="pi",
+        update_plan={},
+        resource_paths={},
+        catalog_source="test",
+    )
+
+    manager.apply(definition, model="group/coding")
+
+    payload = json.loads(config.read_text(encoding="utf-8"))
+    assert payload["providers"]["existing"]["baseUrl"] == "https://example.test/v1"
+    provider = payload["providers"]["opentalos"]
+    assert provider["baseUrl"] == "http://127.0.0.1:3421/v1"
+    assert provider["api"] == "openai-completions"
+    assert provider["apiKey"] == "opentalos-local"
+    assert provider["headers"]["X-OpenTalos-Client"] == "pi"
+    assert provider["models"][0]["id"] == "group/coding"
