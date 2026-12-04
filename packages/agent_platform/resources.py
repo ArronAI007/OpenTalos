@@ -182,18 +182,6 @@ def _special_agent_resources(home: Path) -> list[dict[str, Any]]:
                 home / ".config" / "magpie" / "plugins.yml",
             ),
         ),
-        (
-            "rtk",
-            "RTK",
-            tuple(_directory_files(home / ".config" / "rtk"))
-            + tuple(_directory_files(home / ".rtk")),
-        ),
-        (
-            "billion-context",
-            "billion-context",
-            tuple(_directory_files(home / ".config" / "billion-context"))
-            + tuple(_directory_files(home / ".billion-context")),
-        ),
     )
     resources: list[dict[str, Any]] = []
     for agent_id, agent_name, paths in candidates:

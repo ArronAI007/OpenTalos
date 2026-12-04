@@ -74,9 +74,7 @@ type SectionId =
   | "specific"
   | "claude-plugins"
   | "pi-packages"
-  | "magpie"
-  | "rtk"
-  | "billion-context";
+  | "magpie";
 
 interface NavItem {
   id: SectionId;
@@ -102,8 +100,6 @@ const SPECIFIC_NAV: NavItem[] = [
   { id: "claude-plugins", label: "Claude 插件", icon: PlugIcon },
   { id: "pi-packages", label: "Pi 包", icon: LibraryIcon },
   { id: "magpie", label: "magpie", icon: TerminalIcon },
-  { id: "rtk", label: "RTK", icon: TerminalIcon },
-  { id: "billion-context", label: "billion-context", icon: BrainIcon },
 ];
 
 const LIBRARY_SECTIONS: Partial<Record<SectionId, AgentLibraryKind>> = {
@@ -129,8 +125,6 @@ const SECTION_DESCRIPTIONS: Record<SectionId, string> = {
   "claude-plugins": "查看本机 Claude Code 插件市场中发现的插件。",
   "pi-packages": "查看 Pi 的托管运行时和包信息。",
   magpie: "查看本机 Magpie 资源库和插件配置。",
-  rtk: "查看本机 RTK 相关资源。",
-  "billion-context": "查看本机 billion-context 相关资源。",
 };
 
 export default function ResourcesPage() {
@@ -234,10 +228,6 @@ export default function ResourcesPage() {
       ).length,
       magpie: localResources.filter((item) => item.metadata.group === "magpie")
         .length,
-      rtk: localResources.filter((item) => item.metadata.group === "rtk").length,
-      "billion-context": localResources.filter(
-        (item) => item.metadata.group === "billion-context"
-      ).length,
     } satisfies Record<SectionId, number>;
   }, [
     customAgents.length,
@@ -1178,7 +1168,5 @@ function isLocalOnlySection(section: SectionId): boolean {
     "claude-plugins",
     "pi-packages",
     "magpie",
-    "rtk",
-    "billion-context",
   ].includes(section);
 }
