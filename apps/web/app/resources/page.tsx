@@ -48,7 +48,6 @@ import {
   ExternalLinkIcon,
   FileTextIcon,
   KeyIcon,
-  LibraryIcon,
   PlugIcon,
   SearchIcon,
   ServerIcon,
@@ -70,9 +69,7 @@ type SectionId =
   | "environment"
   | "subagents"
   | "commands"
-  | "plugins"
-  | "claude-plugins"
-  | "pi-packages";
+  | "plugins";
 
 interface NavItem {
   id: SectionId;
@@ -91,11 +88,6 @@ const GENERAL_NAV: NavItem[] = [
   { id: "subagents", label: "子代理", icon: UsersIcon },
   { id: "commands", label: "斜杠命令", icon: TerminalIcon },
   { id: "plugins", label: "OpenTalos 插件", icon: PlugIcon },
-];
-
-const EXTERNAL_NAV: NavItem[] = [
-  { id: "claude-plugins", label: "Claude 插件", icon: PlugIcon },
-  { id: "pi-packages", label: "Pi 包", icon: LibraryIcon },
 ];
 
 const LIBRARY_SECTIONS: Partial<Record<SectionId, AgentLibraryKind>> = {
@@ -117,8 +109,6 @@ const SECTION_DESCRIPTIONS: Record<SectionId, string> = {
   subagents: "管理 Claude Code、Codex 等 Agent 的子代理定义。",
   commands: "管理可复用的斜杠命令和提示词。",
   plugins: "安装、校验和启用 OpenTalos Provider、Middleware 与 UI 插件。",
-  "claude-plugins": "查看本机 Claude Code 插件市场中发现的插件。",
-  "pi-packages": "查看 Pi 的托管运行时和包信息。",
 };
 
 export default function ResourcesPage() {
@@ -213,12 +203,6 @@ export default function ResourcesPage() {
       subagents: countKind("subagents"),
       commands: countKind("commands"),
       plugins: plugins.length,
-      "claude-plugins": localResources.filter(
-        (item) => item.metadata.group === "claude-plugins"
-      ).length,
-      "pi-packages": localResources.filter(
-        (item) => item.metadata.group === "pi-packages"
-      ).length,
     } satisfies Record<SectionId, number>;
   }, [
     customAgents.length,
@@ -299,9 +283,7 @@ export default function ResourcesPage() {
   if (loading || !skills || !resourceIndex) return <PageSkeleton />;
 
   const libraryKind = LIBRARY_SECTIONS[section];
-  const currentNav = [...GENERAL_NAV, ...EXTERNAL_NAV].find(
-    (item) => item.id === section
-  );
+  const currentNav = GENERAL_NAV.find((item) => item.id === section);
   const CurrentIcon = currentNav?.icon;
 
   return (
@@ -314,9 +296,6 @@ export default function ResourcesPage() {
       <div className="grid min-h-[620px] gap-5 lg:grid-cols-[210px_minmax(0,1fr)]">
         <nav className="border-b border-border pb-4 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-4">
           <NavGroup title="所有智能体" items={GENERAL_NAV} active={section} counts={sectionCounts} onSelect={setSection} />
-          <div className="mt-6">
-            <NavGroup title="Agent 生态" items={EXTERNAL_NAV} active={section} counts={sectionCounts} onSelect={setSection} />
-          </div>
         </nav>
 
         <div className="min-w-0">
@@ -432,14 +411,6 @@ export default function ResourcesPage() {
             />
           )}
 
-          {isLocalOnlySection(section) && (
-            <LocalOnlyResourcePanel
-              resources={localResources.filter(
-                (item) => item.metadata.group === section
-              )}
-              query={needle}
-            />
-          )}
         </div>
       </div>
     </section>
@@ -1067,47 +1038,3 @@ function LibraryResourcePanel({
   );
 }
 
-function LocalOnlyResourcePanel({
-  resources,
-  query,
-}: {
-  resources: AgentLocalResource[];
-  query: string;
-}) {
-  const filtered = resources.filter(
-    (item) =>
-      !query ||
-      `${item.name} ${item.description} ${item.path}`.toLowerCase().includes(query)
-  );
-  if (filtered.length === 0) {
-    return <EmptyState title="没有发现资源" description="当前电脑上没有该智能体可读取的公开资源文件。" />;
-  }
-  return (
-    <div className="divide-y divide-border border-y border-border">
-      {filtered.map((item) => (
-        <details key={item.id} className="py-3">
-          <summary className="cursor-pointer list-none">
-            <div className="flex items-center gap-2">
-              <FileTextIcon width={15} height={15} className="text-text-secondary" />
-              <span className="text-sm font-medium">{item.name}</span>
-              <span className="min-w-0 flex-1 truncate text-right text-[11px] text-text-secondary">
-                {item.path}
-              </span>
-            </div>
-            <p className="mt-1 text-xs text-text-secondary">{item.description}</p>
-          </summary>
-          <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg bg-sidebar p-3 text-xs">
-            {item.content}
-          </pre>
-        </details>
-      ))}
-    </div>
-  );
-}
-
-function isLocalOnlySection(section: SectionId): boolean {
-  return [
-    "claude-plugins",
-    "pi-packages",
-  ].includes(section);
-}

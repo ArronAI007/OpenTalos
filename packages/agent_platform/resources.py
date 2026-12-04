@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from pathlib import Path
 from typing import Any
 
@@ -38,8 +37,6 @@ def discover_resources(
                 if item is not None:
                     resources.append(item)
 
-    resources.extend(_claude_plugins(home_path))
-    resources.extend(_pi_packages(home_path))
     resources.sort(key=lambda item: (item["kind"], item["name"].casefold()))
     return {
         "home": str(home_path),
@@ -99,76 +96,6 @@ def _file_resource(
             "size": path.stat().st_size,
         },
     }
-
-
-def _claude_plugins(home: Path) -> list[dict[str, Any]]:
-    root = home / ".claude" / "plugins" / "marketplaces"
-    if not root.is_dir():
-        return []
-    resources: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for manifest in root.glob("**/.claude-plugin/plugin.json"):
-        try:
-            payload = json.loads(manifest.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        name = str(payload.get("name") or manifest.parent.parent.name).strip()
-        if not name or name in seen:
-            continue
-        seen.add(name)
-        description = str(payload.get("description") or "").strip()
-        version = str(payload.get("version") or "").strip()
-        resources.append(
-            {
-                "id": _resource_id("claude-plugin", "plugins", name, str(manifest)),
-                "kind": "plugins",
-                "name": name,
-                "description": description or "Claude Code plugin",
-                "content": manifest.read_text(encoding="utf-8", errors="replace")[
-                    :_MAX_CONTENT_BYTES
-                ],
-                "agent_id": "claude-code",
-                "agent_name": "Claude Code",
-                "path": _tilde(manifest.parent.parent, home),
-                "source": "local",
-                "metadata": {
-                    "group": "claude-plugins",
-                    "version": version or None,
-                },
-            }
-        )
-    return resources
-
-
-def _pi_packages(home: Path) -> list[dict[str, Any]]:
-    manifest = home / ".pi" / "agent" / "install" / "managed-install.json"
-    if not manifest.is_file():
-        return []
-    current = home / ".pi" / "agent" / "install" / "current-version"
-    version = None
-    try:
-        version = current.read_text(encoding="utf-8").strip() or None
-    except OSError:
-        pass
-    return [
-        {
-            "id": _resource_id("pi-package", "plugins", "pi-runtime", str(manifest)),
-            "kind": "plugins",
-            "name": "Pi Runtime",
-            "description": f"Managed Pi package{f' {version}' if version else ''}",
-            "content": manifest.read_text(encoding="utf-8", errors="replace")[
-                :_MAX_CONTENT_BYTES
-            ],
-            "agent_id": "pi",
-            "agent_name": "Pi",
-            "path": _tilde(manifest.parent, home),
-            "source": "local",
-            "metadata": {
-                "group": "pi-packages",
-                "version": version,
-            },
-        }
-    ]
 
 
 def _read_content(path: Path) -> str | None:

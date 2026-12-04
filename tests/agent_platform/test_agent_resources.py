@@ -24,9 +24,7 @@ def _definition(tmp_path: Path) -> AgentDefinition:
     )
 
 
-def test_discovers_agent_instructions_subagents_commands_and_plugins(
-    tmp_path: Path,
-) -> None:
+def test_discovers_agent_instructions_subagents_and_commands(tmp_path: Path) -> None:
     (tmp_path / ".claude" / "agents").mkdir(parents=True)
     (tmp_path / ".claude" / "commands").mkdir(parents=True)
     (tmp_path / ".claude" / "CLAUDE.md").write_text(
@@ -39,21 +37,6 @@ def test_discovers_agent_instructions_subagents_commands_and_plugins(
     )
     (tmp_path / ".claude" / "commands" / "ship.md").write_text(
         "Run tests and commit.",
-        encoding="utf-8",
-    )
-    plugin = (
-        tmp_path
-        / ".claude"
-        / "plugins"
-        / "marketplaces"
-        / "official"
-        / "plugins"
-        / "review"
-        / ".claude-plugin"
-    )
-    plugin.mkdir(parents=True)
-    (plugin / "plugin.json").write_text(
-        '{"name":"review","description":"Review tools","version":"1.0.0"}',
         encoding="utf-8",
     )
     result = discover_resources(
@@ -75,7 +58,7 @@ def test_discovers_agent_instructions_subagents_commands_and_plugins(
     assert {item["name"] for item in by_kind["instructions"]} == {"CLAUDE.md"}
     assert {item["name"] for item in by_kind["subagents"]} == {"reviewer"}
     assert {item["name"] for item in by_kind["commands"]} == {"ship"}
-    assert {item["name"] for item in by_kind["plugins"]} == {"review"}
+    assert "plugins" not in by_kind
     assert result["agents"][0]["id"] == "claude-code"
 
 
