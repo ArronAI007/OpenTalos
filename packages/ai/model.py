@@ -56,11 +56,20 @@ load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 
 class ModelBackend(ABC):
-    def __init__(self, *, api_key: str, base_url: str | None, timeout: int, model_name: str) -> None:
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        base_url: str | None,
+        timeout: int,
+        model_name: str,
+        default_headers: dict[str, str] | None = None,
+    ) -> None:
         self.api_key = api_key
         self.base_url = base_url
         self.timeout = timeout
         self.model_name = model_name
+        self.default_headers = dict(default_headers or {})
         self.last_stream_summary: StreamSummary | None = None
 
     @abstractmethod
@@ -98,8 +107,15 @@ class FakeModelBackend(ModelBackend):
         model_name: str = "mock-model",
         response: Completion | None = None,
         responder: Callable[[list[dict]], Completion] | None = None,
+        default_headers: dict[str, str] | None = None,
     ) -> None:
-        super().__init__(api_key=api_key, base_url=base_url, timeout=timeout, model_name=model_name)
+        super().__init__(
+            api_key=api_key,
+            base_url=base_url,
+            timeout=timeout,
+            model_name=model_name,
+            default_headers=default_headers,
+        )
         self._response = response
         self._responder = responder
 
@@ -168,11 +184,20 @@ class OpenAICompatibleBackend(ModelBackend):
         timeout: int,
         model_name: str,
         supports_stream_usage: bool | None = None,
+        default_headers: dict[str, str] | None = None,
     ) -> None:
-        super().__init__(api_key=api_key, base_url=base_url, timeout=timeout, model_name=model_name)
+        super().__init__(
+            api_key=api_key,
+            base_url=base_url,
+            timeout=timeout,
+            model_name=model_name,
+            default_headers=default_headers,
+        )
         client_kwargs: dict[str, Any] = {"api_key": api_key, "timeout": timeout}
         if base_url is not None:
             client_kwargs["base_url"] = base_url
+        if default_headers:
+            client_kwargs["default_headers"] = dict(default_headers)
         self._client = AsyncOpenAI(**client_kwargs)
         # 是否随流式请求发送 stream_options={include_usage}。None（默认）= 不知道，用现状的反应
         # 式学习（先试、首次被拒后置 False 不再重试）；声明了 True/False 时直接采用，首次请求就
@@ -342,11 +367,27 @@ class OpenAICompatibleBackend(ModelBackend):
 
 
 class ClaudeBackend(ModelBackend):
-    def __init__(self, *, api_key: str, base_url: str | None, timeout: int, model_name: str) -> None:
-        super().__init__(api_key=api_key, base_url=base_url, timeout=timeout, model_name=model_name)
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        base_url: str | None,
+        timeout: int,
+        model_name: str,
+        default_headers: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(
+            api_key=api_key,
+            base_url=base_url,
+            timeout=timeout,
+            model_name=model_name,
+            default_headers=default_headers,
+        )
         client_kwargs: dict[str, Any] = {"api_key": api_key, "timeout": timeout}
         if base_url is not None:
             client_kwargs["base_url"] = base_url
+        if default_headers:
+            client_kwargs["default_headers"] = dict(default_headers)
         self._client = AsyncAnthropic(**client_kwargs)
 
     @staticmethod
@@ -496,19 +537,41 @@ class ClaudeBackend(ModelBackend):
 
 
 def create_model_backend(
-    provider: str, *, api_key: str, base_url: str | None, timeout: int, model_name: str
+    provider: str,
+    *,
+    api_key: str,
+    base_url: str | None,
+    timeout: int,
+    model_name: str,
+    default_headers: dict[str, str] | None = None,
 ) -> ModelBackend:
     # 未注册的 provider 名字在这里统一报错（get_provider_preset 内部实现），
     # ModelClient.__init__ 也会更早地调用同一个函数——两处都调用同一个单一来源，不是重复校验。
     preset = get_provider_preset(provider)
     if preset.backend == "anthropic":
-        return ClaudeBackend(api_key=api_key, base_url=base_url, timeout=timeout, model_name=model_name)
+        return ClaudeBackend(
+            api_key=api_key,
+            base_url=base_url,
+            timeout=timeout,
+            model_name=model_name,
+            default_headers=default_headers,
+        )
     if preset.backend == "openai-compatible":
         return OpenAICompatibleBackend(
-            api_key=api_key, base_url=base_url, timeout=timeout, model_name=model_name,
+            api_key=api_key,
+            base_url=base_url,
+            timeout=timeout,
+            model_name=model_name,
             supports_stream_usage=preset.supports_stream_usage,
+            default_headers=default_headers,
         )
-    return FakeModelBackend(api_key=api_key, base_url=base_url, timeout=timeout, model_name=model_name)
+    return FakeModelBackend(
+        api_key=api_key,
+        base_url=base_url,
+        timeout=timeout,
+        model_name=model_name,
+        default_headers=default_headers,
+    )
 
 
 class ModelClient:
@@ -526,6 +589,7 @@ class ModelClient:
         retry_base_seconds: float | None = None,
         retry_max_seconds: float | None = None,
         thinking_budgets: dict[ThinkingLevel, int] | None = None,
+        default_headers: dict[str, str] | None = None,
     ) -> None:
         self.provider = provider or os.getenv("MODEL_PROVIDER")
         if not self.provider:
@@ -580,7 +644,12 @@ class ModelClient:
         )
 
         self._backend: ModelBackend = create_model_backend(
-            self.provider, api_key=self.api_key, base_url=self.base_url, timeout=self.timeout, model_name=self.model_name
+            self.provider,
+            api_key=self.api_key,
+            base_url=self.base_url,
+            timeout=self.timeout,
+            model_name=self.model_name,
+            default_headers=default_headers,
         )
         self.last_stream_summary: StreamSummary | None = None
         self._closed = False

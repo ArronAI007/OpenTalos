@@ -6,6 +6,7 @@ sink 在每条消息开始时绑到该消息的队列（per-task 锁保证同一
 """
 import asyncio
 import json
+import os
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -147,6 +148,8 @@ class ChatRuntime:
         store: ChatStore,
         *,
         model_client: ModelClient | None = None,
+        gateway_url: str | None = None,
+        gateway_token: str | None = None,
         skills_root: Path | None = None,
         my_skills_path: Path | None = None,
         tavily_api_key: str | None = None,
@@ -164,8 +167,13 @@ class ChatRuntime:
         bash_requires_approval: bool = False,
     ) -> None:
         self._store = store
-        self._model_client = model_client  # None → 首次需要时按 env 构造
+        self._model_client = model_client  # None → 首次需要时按控制面/Gateway 构造
         self._model_control_store: ControlPlaneStore | None = None
+        # 控制面默认模型存在时，Chat 通过本地 Gateway 调用，和 Codex/Pi 共用同一本账。
+        self._gateway_url = gateway_url.rstrip("/") if gateway_url else None
+        self._gateway_token = gateway_token or os.environ.get(
+            "OPENTALOS_GATEWAY_LOCAL_TOKEN", "opentalos-local"
+        )
         # 显式注入（测试/脚本路径）时绕过 provider_configs 解析，永远用调用方给的这个实例。
         self._model_client_overridden = model_client is not None
         # _resolve_chat_model_client() 为某个新任务专门构造出来的 ModelClient（owned=True）：
@@ -260,10 +268,22 @@ class ChatRuntime:
         return self._model_client
 
     def _client_from_active_config(self) -> ModelClient | None:
-        """只从控制面构造 chat 客户端；旧 provider_configs 不再参与运行时解析。"""
+        """只从控制面构造 chat 客户端；旧 provider_configs 不再参与运行时解析。
+
+        配置了 gateway_url 时优先走本地 Gateway（OpenTalos Chat 也是 Gateway 的一个客户端）；
+        没配置时保留直连控制面 Provider 的能力，供测试/脚本和显式直连模式使用。
+        """
         control_model = self._control_plane_chat_model()
         if control_model is None:
             return None
+        if self._gateway_url:
+            return ModelClient(
+                provider="openai-compatible",
+                model_name=self._gateway_model_ref(control_model),
+                api_key=self._gateway_token,
+                base_url=self._gateway_url,
+                default_headers={"X-OpenTalos-Client": "opentalos-chat"},
+            )
         provider = self._runtime_provider_for_control_model(control_model)
         return ModelClient(
             provider=provider,
@@ -271,6 +291,14 @@ class ChatRuntime:
             api_key=control_model["api_key"],
             base_url=control_model.get("base_url"),
         )
+
+    @staticmethod
+    def _gateway_model_ref(control_model: dict[str, Any]) -> str:
+        """构造 Gateway 可解析的精确模型 ID：provider/account/model。"""
+        provider = str(control_model.get("provider") or "unknown")
+        account = str(control_model.get("account_name") or "default")
+        model_id = str(control_model.get("model_id") or "")
+        return f"{provider}/{account}/{model_id}"
 
     def _resolve_chat_model_client(self) -> tuple[ModelClient, bool]:
         """每个全新 task_id 调用一次：显式注入的 model_client 直接复用（测试/脚本路径）；

@@ -244,6 +244,11 @@ def create_app(
     media_service: MediaGenerationService | None = None,
     local_session_service: LocalSessionService | None = None,
 ) -> FastAPI:
+    resolved_gateway_url = (
+        gateway_url
+        or os.environ.get("OPENTALOS_GATEWAY_URL")
+        or "http://127.0.0.1:3421/v1"
+    )
     if runtime is None:
         runtime = ChatRuntime(
             ChatStore(_DATA_ROOT / "chat.db"),
@@ -255,6 +260,8 @@ def create_app(
             compaction_token_limit=(
                 int(os.environ["COMPACTION_TOKEN_LIMIT"]) if os.environ.get("COMPACTION_TOKEN_LIMIT") else None
             ),
+            gateway_url=resolved_gateway_url,
+            gateway_token=os.environ.get("OPENTALOS_GATEWAY_LOCAL_TOKEN", "opentalos-local"),
             # 工具可靠性安全网（各工具自身超时更短，这里只是兵底）：空值回退到默认。
             tool_timeout_seconds=float(os.environ.get("TOOL_TIMEOUT_SECONDS") or 120),
             circuit_failure_threshold=int(os.environ.get("TOOL_CIRCUIT_FAILURE_THRESHOLD") or 3),
@@ -296,11 +303,7 @@ def create_app(
             control_store,
             catalog=catalog,
             discovery=AgentDiscovery(catalog),
-            gateway_url=(
-                gateway_url
-                or os.environ.get("OPENTALOS_GATEWAY_URL")
-                or "http://127.0.0.1:3421/v1"
-            ),
+            gateway_url=resolved_gateway_url,
         )
     app.state.agent_platform_service = agent_platform_service
     app.include_router(create_agent_platform_router(agent_platform_service))

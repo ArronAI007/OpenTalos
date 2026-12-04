@@ -1514,6 +1514,50 @@ class TestChatProviderConfigLiveReload:
     def _runtime_without_explicit_client(self, store: ChatStore, tmp_path: Path) -> ChatRuntime:
         return ChatRuntime(store, trace_dir=tmp_path / "traces")
 
+    async def test_new_task_routes_control_plane_model_through_gateway(
+        self, store: ChatStore, tmp_path: Path, monkeypatch
+    ) -> None:
+        for variable in ("MODEL_PROVIDER", "MODEL_NAME", "MODEL_API_KEY", "MODEL_BASE_URL"):
+            monkeypatch.delenv(variable, raising=False)
+        control = ControlPlaneStore(store.path)
+        account = control.create_account(
+            provider="mock",
+            name="Control Mock",
+            backend="mock",
+            api_key="mock",
+        )
+        control.replace_models(
+            account["id"],
+            [
+                ModelDescriptor(
+                    model_id="control-mock-model",
+                    display_name="Control Mock Model",
+                    protocol="mock",
+                    context_window=None,
+                    supports_tools=True,
+                    supports_thinking=False,
+                    source="provider",
+                )
+            ],
+        )
+        runtime = ChatRuntime(
+            store,
+            gateway_url="http://127.0.0.1:3421/v1",
+            gateway_token="opentalos-local",
+            trace_dir=tmp_path / "traces",
+        )
+        runtime.bind_model_control_store(control)
+        task = store.create_task("react")
+
+        agent = await runtime._get_agent(task)
+
+        assert runtime.model_name == "control-mock-model"
+        assert agent.model_client.provider == "openai-compatible"
+        assert agent.model_client.model_name == "mock/Control Mock/control-mock-model"
+        assert agent.model_client.base_url == "http://127.0.0.1:3421/v1"
+        assert agent.model_client.api_key == "opentalos-local"
+        await runtime.aclose()
+
     async def test_new_task_uses_an_enabled_control_plane_chat_model(
         self, store: ChatStore, tmp_path: Path, monkeypatch
     ) -> None:
