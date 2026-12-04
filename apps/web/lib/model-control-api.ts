@@ -94,19 +94,18 @@ export interface QuotaSnapshot {
   read_at: string;
 }
 
-export interface UsageSummary {
-  requests: number;
+export interface UsageBucket {
   input_tokens: number;
   output_tokens: number;
   total_tokens: number;
-  accounts: Array<{
-    provider: string;
-    account_name: string;
-    input_tokens: number;
-    output_tokens: number;
-    total_tokens: number;
-    requests: number;
-  }>;
+  cost_usd: number;
+  requests: number;
+}
+
+export interface UsageSummary extends UsageBucket {
+  accounts: Array<UsageBucket & { provider: string; account_name: string }>;
+  providers: Array<UsageBucket & { provider: string }>;
+  clients: Array<UsageBucket & { client_name: string }>;
 }
 
 export interface CreateProviderAccountInput {

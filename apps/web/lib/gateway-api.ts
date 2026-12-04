@@ -6,19 +6,18 @@ export interface GatewayHealth {
   service: string;
 }
 
-export interface GatewayUsageSummary {
-  requests: number;
+export interface GatewayUsageBucket {
   input_tokens: number;
   output_tokens: number;
   total_tokens: number;
-  accounts: Array<{
-    provider: string;
-    account_name: string;
-    input_tokens: number;
-    output_tokens: number;
-    total_tokens: number;
-    requests: number;
-  }>;
+  cost_usd: number;
+  requests: number;
+}
+
+export interface GatewayUsageSummary extends GatewayUsageBucket {
+  accounts: Array<GatewayUsageBucket & { provider: string; account_name: string }>;
+  providers: Array<GatewayUsageBucket & { provider: string }>;
+  clients: Array<GatewayUsageBucket & { client_name: string }>;
 }
 
 export interface GatewayRequest {
@@ -31,12 +30,14 @@ export interface GatewayRequest {
   account_name: string | null;
   stream: boolean;
   client: string | null;
+  client_name: string | null;
   status: string;
   http_status: number | null;
   duration_ms: number | null;
   input_tokens: number;
   output_tokens: number;
   total_tokens: number;
+  cost_usd: number;
   error: string | null;
   routing_trace: Record<string, unknown> | null;
 }

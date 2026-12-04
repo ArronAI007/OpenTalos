@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   fetchUsageSummary,
@@ -47,22 +47,7 @@ export default function UsagePage() {
     });
   }, []);
 
-  const agents = useMemo(() => {
-    const map = new Map<string, { runs: number; tokens: number; cost: number }>();
-    for (const run of runs) {
-      const key = run.agent_name ?? run.agent_type ?? "unknown";
-      const current = map.get(key) ?? { runs: 0, tokens: 0, cost: 0 };
-      map.set(key, {
-        runs: current.runs + 1,
-        tokens: current.tokens + run.total_tokens,
-        cost: current.cost + run.total_cost,
-      });
-    }
-    return [...map.entries()].sort((left, right) => right[1].tokens - left[1].tokens);
-  }, [runs]);
-
-  const totalRunTokens = runs.reduce((sum, run) => sum + run.total_tokens, 0);
-  const totalCost = runs.reduce((sum, run) => sum + run.total_cost, 0);
+  const usage = gatewayUsage ?? controlUsage;
 
   return (
     <section className="p-6">
@@ -82,23 +67,23 @@ export default function UsagePage() {
       <div className="mb-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           label="Gateway 请求"
-          value={gatewayUsage?.requests ?? 0}
-          detail={`${controlUsage?.requests ?? 0} 个控制面请求`}
+          value={usage?.requests ?? 0}
+          detail={`${usage?.clients.length ?? 0} 个客户端`}
         />
         <MetricCard
           label="Gateway Token"
-          value={formatNumber(gatewayUsage?.total_tokens ?? 0)}
-          detail={`${formatNumber(controlUsage?.total_tokens ?? 0)} 控制面 Token`}
+          value={formatNumber(usage?.total_tokens ?? 0)}
+          detail={`${formatNumber(usage?.input_tokens ?? 0)} 输入 / ${formatNumber(usage?.output_tokens ?? 0)} 输出`}
         />
         <MetricCard
-          label="Agent Token"
-          value={formatNumber(totalRunTokens)}
-          detail={`${runs.length} 次运行`}
+          label="Provider 数量"
+          value={usage?.providers.length ?? 0}
+          detail={usage?.providers.map((item) => item.provider).join(" · ") || "还没有 Provider 调用"}
         />
         <MetricCard
           label="估算成本"
-          value={`$${totalCost.toFixed(4)}`}
-          detail="基于已记录运行"
+          value={`$${(usage?.cost_usd ?? 0).toFixed(4)}`}
+          detail="按 Gateway 账本统计"
         />
       </div>
 
@@ -126,6 +111,9 @@ export default function UsagePage() {
                   </span>
                   <span className="tabular-nums">
                     {formatNumber(account.total_tokens)}
+                    <span className="ml-2 text-xs text-text-secondary">
+                      ${(account.cost_usd ?? 0).toFixed(4)}
+                    </span>
                   </span>
                 </div>
               ))
@@ -134,21 +122,26 @@ export default function UsagePage() {
         </div>
 
         <div>
-          <h2 className="mb-2 text-sm font-medium">Agent</h2>
+          <h2 className="mb-2 text-sm font-medium">客户端</h2>
           <div className="overflow-hidden rounded-lg border border-border bg-surface">
-            {agents.length === 0 ? (
-              <p className="px-4 py-8 text-sm text-text-secondary">还没有 Agent 运行。</p>
+            {(usage?.clients.length ?? 0) === 0 ? (
+              <p className="px-4 py-8 text-sm text-text-secondary">还没有客户端调用。</p>
             ) : (
-              agents.map(([agent, usage], index) => (
+              usage?.clients.map((client, index) => (
                 <div
-                  key={agent}
+                  key={client.client_name}
                   className={`grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 px-4 py-3 text-sm ${
                     index ? "border-t border-border" : ""
                   }`}
                 >
-                  <span className="truncate">{agent}</span>
-                  <span className="text-xs text-text-secondary">{usage.runs} runs</span>
-                  <span className="tabular-nums">{formatNumber(usage.tokens)}</span>
+                  <span className="truncate">{client.client_name}</span>
+                  <span className="text-xs text-text-secondary">{client.requests} req</span>
+                  <span className="tabular-nums">
+                    {formatNumber(client.total_tokens)}
+                    <span className="ml-2 text-xs text-text-secondary">
+                      ${(client.cost_usd ?? 0).toFixed(4)}
+                    </span>
+                  </span>
                 </div>
               ))
             )}

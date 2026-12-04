@@ -155,6 +155,30 @@ class GatewayRequestLog:
                 " GROUP BY provider, account_name"
                 " ORDER BY total_tokens DESC"
             ).fetchall()
+            by_provider = connection.execute(
+                "SELECT provider,"
+                " SUM(input_tokens) AS input_tokens,"
+                " SUM(output_tokens) AS output_tokens,"
+                " SUM(input_tokens + output_tokens) AS total_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COUNT(*) AS requests"
+                " FROM gateway_requests"
+                " WHERE status = 'ok' AND provider IS NOT NULL"
+                " GROUP BY provider"
+                " ORDER BY total_tokens DESC"
+            ).fetchall()
+            by_client = connection.execute(
+                "SELECT COALESCE(client_name, 'unknown') AS client_name,"
+                " SUM(input_tokens) AS input_tokens,"
+                " SUM(output_tokens) AS output_tokens,"
+                " SUM(input_tokens + output_tokens) AS total_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COUNT(*) AS requests"
+                " FROM gateway_requests"
+                " WHERE status = 'ok'"
+                " GROUP BY COALESCE(client_name, 'unknown')"
+                " ORDER BY total_tokens DESC"
+            ).fetchall()
         return {
             "requests": int(totals["requests"]),
             "input_tokens": int(totals["input_tokens"]),
@@ -162,6 +186,8 @@ class GatewayRequestLog:
             "total_tokens": int(totals["input_tokens"]) + int(totals["output_tokens"]),
             "cost_usd": float(totals["cost_usd"] or 0),
             "accounts": [dict(row) for row in by_account],
+            "providers": [dict(row) for row in by_provider],
+            "clients": [dict(row) for row in by_client],
         }
 
     def set_routing_trace(self, request_id: str, trace: dict[str, Any]) -> None:
