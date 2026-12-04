@@ -221,7 +221,7 @@ class ChatRuntime:
         return self._store
 
     def bind_model_control_store(self, store: ControlPlaneStore) -> None:
-        """把控制面账号接到原生对话，作为旧 provider_configs 之后的回退。"""
+        """把控制面账号接到原生对话。控制面是唯一的 Provider/模型配置来源。"""
 
         self._model_control_store = store
 
@@ -239,16 +239,15 @@ class ChatRuntime:
 
     @property
     def model_name(self) -> str:
-        """反映"如果现在构造一个新任务，会用哪个模型名"——有激活的 chat 配置就直接读它的
-        model_name 字段，不为了读一个名字而构造一次完整的 ModelClient。"""
+        """反映"如果现在构造一个新任务，会用哪个模型名"。
+
+        控制面是唯一 Provider 配置来源；没有控制面默认模型时才退回环境变量构造的客户端。
+        """
         if self._model_client_overridden:
             return self._client().model_name
         control_model = self._control_plane_chat_model()
         if control_model is not None:
             return control_model["model_id"]
-        active = self._store.get_active_provider_config("chat")
-        if active is not None:
-            return active["model_name"]
         return self._client().model_name
 
     @property
@@ -261,29 +260,22 @@ class ChatRuntime:
         return self._model_client
 
     def _client_from_active_config(self) -> ModelClient | None:
+        """只从控制面构造 chat 客户端；旧 provider_configs 不再参与运行时解析。"""
         control_model = self._control_plane_chat_model()
-        if control_model is not None:
-            provider = self._runtime_provider_for_control_model(control_model)
-            return ModelClient(
-                provider=provider,
-                model_name=control_model["model_id"],
-                api_key=control_model["api_key"],
-                base_url=control_model.get("base_url"),
-            )
-        active = self._store.get_active_provider_config("chat")
-        if active is None:
+        if control_model is None:
             return None
+        provider = self._runtime_provider_for_control_model(control_model)
         return ModelClient(
-            provider=active["backend"],
-            model_name=active["model_name"],
-            api_key=active["api_key"],
-            base_url=active["base_url"],
+            provider=provider,
+            model_name=control_model["model_id"],
+            api_key=control_model["api_key"],
+            base_url=control_model.get("base_url"),
         )
 
     def _resolve_chat_model_client(self) -> tuple[ModelClient, bool]:
-        """每个全新 task_id 调用一次：显式注入的 model_client 直接复用（测试/脚本路径，不查
-        provider_configs）；否则查一次 provider_configs 的激活 chat 配置，有则据此构造一个新
-        的 ModelClient；没有就退回进程级默认单例（现状 self._client()）。返回
+        """每个全新 task_id 调用一次：显式注入的 model_client 直接复用（测试/脚本路径）；
+        否则只查控制面的默认 chat 模型（不再读旧 provider_configs），有则据此构造一个新
+        ModelClient；没有就退回进程级默认单例（环境变量构造）。返回
         (model_client, owned)——owned=True 表示这是本次新构造、专属这个任务的实例，调用方须在
         evict() 时关闭它；owned=False 的实例各自有自己的生命周期，不归调用方管。
         """

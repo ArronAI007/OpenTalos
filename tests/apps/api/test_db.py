@@ -466,9 +466,11 @@ class TestProviderConfigs:
 
 
 class TestEmbeddingProviderLiveReload:
-    def test_resolve_embedding_client_uses_the_active_embedding_config(self, tmp_path: Path) -> None:
+    def test_legacy_embedding_provider_config_is_ignored(self, tmp_path: Path, monkeypatch) -> None:
         from db import _resolve_embedding_client
 
+        monkeypatch.setenv("EMBED_MODEL_NAME", "env-embed-model")
+        monkeypatch.setenv("EMBED_API_KEY", "env-embed-key")
         store = ChatStore(tmp_path / "chat.db")
         created = store.create_provider_config(
             name="my-embedder", purpose="embedding", backend=None,
@@ -478,9 +480,9 @@ class TestEmbeddingProviderLiveReload:
 
         client = _resolve_embedding_client(store)
 
-        assert client.model_name == "embed-model"
-        assert client.api_key == "sk-embed-key"
-        assert client.base_url == "https://embed.example.com"
+        assert client.model_name == "env-embed-model"
+        assert client.api_key == "env-embed-key"
+        assert client.base_url is None
 
     def test_resolve_embedding_client_prefers_the_control_plane_default(
         self, tmp_path: Path

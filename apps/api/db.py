@@ -88,8 +88,8 @@ class ChatStore:
             conn.executescript(_SCHEMA)
             self._migrate(conn)
         self.episodic = EpisodicMemory(self._path)
-        # 显式传入的 embedder（测试/脚本路径）永远返回它自己，不查 provider_configs；
-        # 否则每次调用都重新解析一次激活的 embedding 配置（免重启生效）。
+        # 显式传入的 embedder（测试/脚本路径）永远返回它自己，不查控制面；
+        # 否则每次调用都重新解析一次控制面的 embedding 默认模型（免重启生效）。
         embedder_factory = (lambda: embedder) if embedder is not None else (lambda: _resolve_embedding_client(self))
         self.semantic = SemanticMemory(self._path, embedder_factory)
 
@@ -471,7 +471,10 @@ class ChatStore:
 
 
 def _resolve_embedding_client(store: ChatStore) -> EmbeddingClient:
-    """Resolve the control-plane embedding model before legacy/env fallbacks."""
+    """Resolve the control-plane embedding model; fall back to env only.
+
+    旧的 provider_configs 已不再参与运行时解析，只保留给一次性迁移/历史 API 使用。
+    """
     control_store = store._model_control_store
     if control_store is not None:
         default = control_store.get_default_embedding_model()
@@ -481,7 +484,4 @@ def _resolve_embedding_client(store: ChatStore) -> EmbeddingClient:
                 api_key=default["api_key"],
                 base_url=default.get("base_url"),
             )
-    active = store.get_active_provider_config("embedding")
-    if active is None:
-        return EmbeddingClient()
-    return EmbeddingClient(model_name=active["model_name"], api_key=active["api_key"], base_url=active["base_url"])
+    return EmbeddingClient()
