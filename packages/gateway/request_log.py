@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS gateway_requests (
   duration_ms INTEGER,
   input_tokens INTEGER NOT NULL DEFAULT 0,
   output_tokens INTEGER NOT NULL DEFAULT 0,
+  cost_usd REAL,
   error TEXT,
   routing_trace TEXT
 );
@@ -45,6 +46,8 @@ class GatewayRequestLog:
                 connection.execute("ALTER TABLE gateway_requests ADD COLUMN routing_trace TEXT")
             if "client_name" not in columns:
                 connection.execute("ALTER TABLE gateway_requests ADD COLUMN client_name TEXT")
+            if "cost_usd" not in columns:
+                connection.execute("ALTER TABLE gateway_requests ADD COLUMN cost_usd REAL")
 
     def start(
         self,
@@ -76,6 +79,7 @@ class GatewayRequestLog:
         duration_ms: int | None = None,
         input_tokens: int = 0,
         output_tokens: int = 0,
+        cost_usd: float | None = None,
         error: str | None = None,
     ) -> None:
         with self._connect() as connection:
@@ -83,7 +87,7 @@ class GatewayRequestLog:
                 "UPDATE gateway_requests SET finished_at = ?, status = ?,"
                 " model_resolved = ?, provider = ?, account_name = ?,"
                 " http_status = ?, duration_ms = ?, input_tokens = ?,"
-                " output_tokens = ?, error = ? WHERE id = ?",
+                " output_tokens = ?, cost_usd = ?, error = ? WHERE id = ?",
                 (
                     _now(),
                     status,
@@ -94,6 +98,7 @@ class GatewayRequestLog:
                     duration_ms,
                     input_tokens,
                     output_tokens,
+                    cost_usd,
                     error,
                     request_id,
                 ),
@@ -134,7 +139,8 @@ class GatewayRequestLog:
             totals = connection.execute(
                 "SELECT COUNT(*) AS requests,"
                 " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
-                " COALESCE(SUM(output_tokens), 0) AS output_tokens"
+                " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd"
                 " FROM gateway_requests WHERE status = 'ok'"
             ).fetchone()
             by_account = connection.execute(
@@ -142,6 +148,7 @@ class GatewayRequestLog:
                 " SUM(input_tokens) AS input_tokens,"
                 " SUM(output_tokens) AS output_tokens,"
                 " SUM(input_tokens + output_tokens) AS total_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
                 " COUNT(*) AS requests"
                 " FROM gateway_requests"
                 " WHERE status = 'ok' AND provider IS NOT NULL"
@@ -153,6 +160,7 @@ class GatewayRequestLog:
             "input_tokens": int(totals["input_tokens"]),
             "output_tokens": int(totals["output_tokens"]),
             "total_tokens": int(totals["input_tokens"]) + int(totals["output_tokens"]),
+            "cost_usd": float(totals["cost_usd"] or 0),
             "accounts": [dict(row) for row in by_account],
         }
 
@@ -173,6 +181,7 @@ def _row(row: sqlite3.Row) -> dict[str, Any]:
     value = dict(row)
     value["stream"] = bool(value["stream"])
     value["total_tokens"] = int(value["input_tokens"]) + int(value["output_tokens"])
+    value["cost_usd"] = float(value["cost_usd"] or 0)
     trace = value.get("routing_trace")
     value["routing_trace"] = json.loads(trace) if trace else None
     return value

@@ -14,6 +14,8 @@ from gateway.middleware import (
 )
 from gateway.request_log import GatewayRequestLog
 from gateway.routing import RoutingEngine
+from gateway.usage import StreamUsageTracker
+from core.pricing import estimate_cost
 from gateway.inbound_anthropic import (
     anthropic_request_to_chat,
     chat_response_to_anthropic,
@@ -175,6 +177,7 @@ class GatewayService:
                     duration_ms=int((time.monotonic() - started) * 1000),
                     input_tokens=int(usage.get("prompt_tokens") or 0),
                     output_tokens=int(usage.get("completion_tokens") or 0),
+                    cost_usd=estimate_cost(resolved.model_id, usage),
                 )
                 return response
             if last_error is not None:
@@ -305,17 +308,22 @@ class GatewayService:
             )
             raise
 
+        usage_tracker = StreamUsageTracker()
+
         async def upstream_body() -> AsyncIterator[str]:
             status = "ok"
             error_text = None
             try:
                 async for chunk in stream.body:
+                    usage_tracker.feed(chunk)
                     yield chunk
             except Exception as error:
                 status = "error"
                 error_text = str(error)
                 raise
             finally:
+                usage_tracker.finish()
+                usage = usage_tracker.usage()
                 self.request_log.finish(
                     logged["id"],
                     status=status,
@@ -324,6 +332,9 @@ class GatewayService:
                     account_name=resolved.account_name,
                     http_status=stream.status_code,
                     duration_ms=int((time.monotonic() - started) * 1000),
+                    input_tokens=usage["prompt_tokens"],
+                    output_tokens=usage["completion_tokens"],
+                    cost_usd=estimate_cost(resolved.model_id, usage),
                     error=error_text,
                 )
 
