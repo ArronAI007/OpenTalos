@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS agent_platform_library_items (
   name TEXT NOT NULL,
   content TEXT NOT NULL,
   metadata TEXT NOT NULL DEFAULT '{}',
+  position INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   UNIQUE(kind, name)
@@ -114,6 +115,21 @@ class AgentPlatformStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.executescript(_SCHEMA)
+            columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(agent_platform_library_items)"
+                )
+            }
+            if "position" not in columns:
+                connection.execute(
+                    "ALTER TABLE agent_platform_library_items"
+                    " ADD COLUMN position INTEGER NOT NULL DEFAULT 0"
+                )
+            connection.execute(
+                "UPDATE agent_platform_library_items SET position = rowid"
+                " WHERE position = 0"
+            )
 
     def save_installations(self, installations: list[dict[str, Any]]) -> list[dict[str, Any]]:
         now = _now()
@@ -516,16 +532,24 @@ class AgentPlatformStore:
         now = _now()
         try:
             with self._connect() as connection:
+                position = int(
+                    connection.execute(
+                        "SELECT COALESCE(MAX(position), 0) + 1"
+                        " FROM agent_platform_library_items WHERE kind = ?",
+                        (clean_kind,),
+                    ).fetchone()[0]
+                )
                 connection.execute(
                     "INSERT INTO agent_platform_library_items"
-                    " (id, kind, name, content, metadata, created_at, updated_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    " (id, kind, name, content, metadata, position, created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         item_id,
                         clean_kind,
                         clean_name,
                         content,
                         json.dumps(metadata or {}, ensure_ascii=False),
+                        position,
                         now,
                         now,
                     ),
@@ -561,7 +585,7 @@ class AgentPlatformStore:
         with self._connect() as connection:
             rows = connection.execute(
                 "SELECT id FROM agent_platform_library_items"
-                f"{where} ORDER BY updated_at DESC, rowid DESC",
+                f"{where} ORDER BY position, created_at, rowid",
                 values,
             ).fetchall()
         return [
@@ -610,6 +634,36 @@ class AgentPlatformStore:
             raise AgentPlatformValidationError(
                 "another library item already has that kind and name"
             ) from error
+        return self.get_library_item(item_id)
+
+    def move_library_item(self, item_id: str, direction: str) -> dict[str, Any] | None:
+        if direction not in {"up", "down"}:
+            raise AgentPlatformValidationError("move direction must be up or down")
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT id, kind, position FROM agent_platform_library_items WHERE id = ?",
+                (item_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            comparator = "<" if direction == "up" else ">"
+            order = "DESC" if direction == "up" else "ASC"
+            neighbor = connection.execute(
+                "SELECT id, position FROM agent_platform_library_items"
+                f" WHERE kind = ? AND position {comparator} ?"
+                f" ORDER BY position {order}, rowid {order} LIMIT 1",
+                (row["kind"], row["position"]),
+            ).fetchone()
+            if neighbor is None:
+                return self.get_library_item(item_id)
+            connection.execute(
+                "UPDATE agent_platform_library_items SET position = ? WHERE id = ?",
+                (neighbor["position"], row["id"]),
+            )
+            connection.execute(
+                "UPDATE agent_platform_library_items SET position = ? WHERE id = ?",
+                (row["position"], neighbor["id"]),
+            )
         return self.get_library_item(item_id)
 
     def delete_library_item(self, item_id: str) -> bool:

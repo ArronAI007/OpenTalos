@@ -518,3 +518,50 @@ def test_skill_directory_library_item_writes_and_removes_all_text_files(
 
     assert not (tmp_path / "skills" / "reviewer" / "SKILL.md").exists()
     assert not (tmp_path / "skills" / "reviewer" / "scripts" / "check.py").exists()
+
+
+def test_skill_directory_preserves_binary_files_and_empty_directories(
+    tmp_path: Path,
+) -> None:
+    import base64
+
+    store = AgentPlatformStore(tmp_path / "platform.db")
+    manager = AgentConfigManager(store, gateway_url="http://127.0.0.1:3421/v1")
+    skill_target = tmp_path / "skills" / "binary" / "SKILL.md"
+    definition = AgentDefinition(
+        id="claude-binary-skill",
+        name="Claude Binary Skill",
+        commands=("claude",),
+        config_paths={"darwin": (str(tmp_path / "settings.json"),)},
+        config_format="claude-settings",
+        compatibility="native",
+        compatibility_path="Native adapter",
+        install_hint="claude",
+        update_plan={},
+        resource_paths={"skills": str(skill_target)},
+        catalog_source="test",
+    )
+    item = store.create_library_item(
+        kind="skills",
+        name="binary",
+        content="# Binary\n",
+        metadata={
+            "files": [
+                {"path": "SKILL.md", "content": "# Binary\n"},
+                {
+                    "path": "assets/icon.bin",
+                    "content_b64": base64.b64encode(b"\x00\x01\x02").decode("ascii"),
+                },
+            ],
+            "directories": ["assets", "assets/empty"],
+        },
+    )
+
+    manager.apply_library_item(definition, item)
+    skill_dir = tmp_path / "skills" / "binary"
+    assert (skill_dir / "assets" / "icon.bin").read_bytes() == b"\x00\x01\x02"
+    assert (skill_dir / "assets" / "empty").is_dir()
+
+    manager.remove_library_item(definition, item["id"])
+    assert not (skill_dir / "assets" / "icon.bin").exists()
+    assert not (skill_dir / "assets" / "empty").exists()

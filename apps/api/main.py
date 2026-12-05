@@ -1,5 +1,6 @@
 """聊天会话 API：浏览器前端（apps/web）的唯一后端。启动方式见 scripts/start.sh。"""
 import asyncio
+import base64
 import contextlib
 import json
 import os
@@ -61,7 +62,7 @@ from privacy.store import PrivacyStore  # noqa: E402
 from observability import configure_logging, metrics  # noqa: E402
 from observability.run_index import list_run_summaries  # noqa: E402
 from release_routes import create_release_router  # noqa: E402
-from skill.discovery import discover_skills, list_skill_files  # noqa: E402
+from skill.discovery import discover_skills, list_skill_directories, list_skill_files  # noqa: E402
 from skill.frontmatter import extract_frontmatter_text, parse_frontmatter  # noqa: E402
 from skill.github_import import (  # noqa: E402
     GithubImportError,
@@ -678,7 +679,15 @@ def create_app(
                 _, body = parse_frontmatter(skill.content)
                 files.append({"path": relative_path, "content": body})
             else:
-                files.append({"path": relative_path, "content": raw_content})
+                entry = {"path": relative_path, "content": raw_content}
+                if raw_content is None:
+                    try:
+                        entry["content_b64"] = base64.b64encode(
+                            (skill.dir / relative_path).read_bytes()
+                        ).decode("ascii")
+                    except OSError:
+                        entry["content_b64"] = None
+                files.append(entry)
         return {
             "name": skill.name,
             "description": skill.description,
@@ -688,6 +697,7 @@ def create_app(
             "added": skill.name in added,
             "updated_at": skill.updated_at,
             "files": files,
+            "directories": list_skill_directories(skill.dir),
         }
 
     @app.post("/api/skills/{name}/usage-examples")

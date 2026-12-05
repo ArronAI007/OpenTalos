@@ -380,6 +380,7 @@ class AgentPlatformService:
         return {
             "schema": "opentalos-agent-backups-v1",
             "exported_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "home": str(Path.home()),
             "backups": backups,
         }
 
@@ -389,6 +390,14 @@ class AgentPlatformService:
         backups = payload.get("backups")
         if not isinstance(backups, list):
             raise AgentPlatformValidationError("backup archive has no backups list")
+        source_home = str(payload.get("home") or "")
+        target_home = str(Path.home())
+        raw_map = payload.get("path_map")
+        path_map = {
+            str(key): str(value)
+            for key, value in raw_map.items()
+            if isinstance(key, str) and isinstance(value, str)
+        } if isinstance(raw_map, dict) else {}
         imported = 0
         for entry in backups:
             if not isinstance(entry, dict):
@@ -397,6 +406,13 @@ class AgentPlatformService:
             path = str(entry.get("path") or "").strip()
             if not agent_id or not path:
                 continue
+            for old, new in path_map.items():
+                if path == old or path.startswith(old + "/"):
+                    path = new + path[len(old):]
+                    break
+            if source_home and target_home != source_home:
+                if path == source_home or path.startswith(source_home + "/"):
+                    path = target_home + path[len(source_home):]
             content = None
             raw = entry.get("content_b64")
             if raw is not None:

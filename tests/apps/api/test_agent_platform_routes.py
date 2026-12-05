@@ -300,3 +300,28 @@ async def test_agent_platform_exports_and_imports_backup_archive(
     )
     assert imported.status_code == 200
     assert imported.json()["imported"] == len(archive["backups"])
+
+
+async def test_agent_platform_moves_library_items(agent_platform_api) -> None:
+    first = await agent_platform_api.post(
+        "/api/agent-platform/library",
+        json={"kind": "instructions", "name": "First", "content": "one"},
+    )
+    second = await agent_platform_api.post(
+        "/api/agent-platform/library",
+        json={"kind": "instructions", "name": "Second", "content": "two"},
+    )
+    assert first.status_code == 201
+    assert second.status_code == 201
+
+    moved = await agent_platform_api.post(
+        f"/api/agent-platform/library/{second.json()['id']}/move",
+        json={"direction": "up"},
+    )
+    assert moved.status_code == 200
+
+    items = (await agent_platform_api.get("/api/agent-platform/library")).json()[
+        "items"
+    ]
+    names = [item["name"] for item in items if item["kind"] == "instructions"]
+    assert names == ["Second", "First"]

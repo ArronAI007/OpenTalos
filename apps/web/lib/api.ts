@@ -201,6 +201,7 @@ export async function uploadSkill(file: File): Promise<{ name: string }> {
 export interface SkillFile {
   path: string;
   content: string | null;
+  content_b64?: string | null;
 }
 export interface SkillDetail {
   name: string;
@@ -211,6 +212,7 @@ export interface SkillDetail {
   added: boolean;
   updated_at: string;
   files: SkillFile[];
+  directories: string[];
 }
 
 export async function getSkillDetail(name: string): Promise<SkillDetail> {

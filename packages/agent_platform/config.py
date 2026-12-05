@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import copy
 import difflib
@@ -185,10 +186,12 @@ class AgentConfigManager:
         skill_content = item.get("content")
         if isinstance(skill_content, str):
             files = [(relative, content) for relative, content in files if relative.as_posix() != "SKILL.md"]
-            files.insert(0, (Path("SKILL.md"), skill_content))
+            files.insert(0, (Path("SKILL.md"), skill_content.encode("utf-8")))
         if target.name != "SKILL.md":
             raise AgentConfigError("skill resource target must end in SKILL.md")
         skill_dir = target.parent
+        for directory in _library_directories(item):
+            (skill_dir / directory).mkdir(parents=True, exist_ok=True)
         written: list[tuple[Path, bytes | None, int | None]] = []
         main_after = b""
         with self._lock(target):
@@ -200,8 +203,8 @@ class AgentConfigManager:
                     self.store.capture_snapshot(definition.id, path)
                     self.store.record_backup(definition.id, path, before=before, mode=mode)
                     written.append((path, before, mode))
-                    data = content.encode("utf-8")
-                    _atomic_write(path, data, mode=mode, replace=self._replace)
+                    _atomic_write(path, content, mode=mode, replace=self._replace)
+                    data = content
                     if relative.as_posix() == "SKILL.md":
                         main_after = data
                 _verify("text", target, main_after)
@@ -246,6 +249,11 @@ class AgentConfigManager:
                         mode=path.stat().st_mode,
                     )
                     path.unlink()
+            for directory in sorted(
+                _library_directories(item), key=lambda path: len(path.parts), reverse=True
+            ):
+                with contextlib.suppress(OSError):
+                    (skill_dir / directory).rmdir()
             self.store.remove_library_binding(item["id"], definition.id)
             self.store.add_transaction(
                 definition.id,
@@ -577,24 +585,47 @@ def _render_config(
     raise AgentConfigError(f"unsupported configuration format: {config_format}")
 
 
-def _library_files(item: dict[str, Any]) -> list[tuple[Path, str]]:
+def _library_files(item: dict[str, Any]) -> list[tuple[Path, bytes]]:
     metadata = item.get("metadata") or {}
     raw_files = metadata.get("files") if isinstance(metadata, dict) else None
     if not isinstance(raw_files, list):
         return []
-    files: list[tuple[Path, str]] = []
+    files: list[tuple[Path, bytes]] = []
     for entry in raw_files:
         if not isinstance(entry, dict):
             continue
         raw_path = str(entry.get("path") or "").strip()
         content = entry.get("content")
-        if not raw_path or not isinstance(content, str):
+        content_b64 = entry.get("content_b64")
+        if not raw_path:
             continue
         relative = Path(raw_path)
         if relative.is_absolute() or ".." in relative.parts:
             raise AgentConfigError(f"invalid skill file path: {raw_path}")
-        files.append((relative, content))
+        if isinstance(content, str):
+            files.append((relative, content.encode("utf-8")))
+        elif isinstance(content_b64, str):
+            try:
+                files.append((relative, base64.b64decode(content_b64, validate=True)))
+            except (ValueError, TypeError) as error:
+                raise AgentConfigError(f"invalid base64 skill file: {raw_path}") from error
     return files
+
+
+def _library_directories(item: dict[str, Any]) -> list[Path]:
+    metadata = item.get("metadata") or {}
+    raw_dirs = metadata.get("directories") if isinstance(metadata, dict) else None
+    if not isinstance(raw_dirs, list):
+        return []
+    directories: list[Path] = []
+    for raw in raw_dirs:
+        if not isinstance(raw, str):
+            continue
+        relative = Path(raw)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise AgentConfigError(f"invalid skill directory path: {raw}")
+        directories.append(relative)
+    return directories
 
 
 def _render_library_item(

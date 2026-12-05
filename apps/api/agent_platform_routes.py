@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 
 from fastapi import APIRouter, HTTPException, Query
+from typing import Any, Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_platform.catalog import AgentCatalogError
@@ -34,6 +36,12 @@ class LibraryItemBody(BaseModel):
     name: str = Field(min_length=1)
     content: str
     metadata: dict = Field(default_factory=dict)
+
+
+class MoveLibraryItemBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    direction: Literal["up", "down"]
 
 
 class UpdateLibraryItemBody(BaseModel):
@@ -215,6 +223,18 @@ def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
             return service.store.create_library_item(**body.model_dump())
         except AgentPlatformValidationError as error:
             raise HTTPException(400, str(error)) from error
+
+    @router.post("/library/{item_id}/move")
+    async def move_library_item(item_id: str, body: MoveLibraryItemBody) -> dict:
+        try:
+            item = await asyncio.to_thread(
+                service.store.move_library_item, item_id, body.direction
+            )
+        except AgentPlatformValidationError as error:
+            raise HTTPException(400, str(error)) from error
+        if item is None:
+            raise HTTPException(404, "library item not found")
+        return item
 
     @router.patch("/library/{item_id}")
     async def update_library_item(item_id: str, body: UpdateLibraryItemBody) -> dict:

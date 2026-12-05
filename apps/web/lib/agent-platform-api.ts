@@ -296,6 +296,20 @@ export async function createAgentLibraryItem(input: {
   );
 }
 
+export async function moveAgentLibraryItem(
+  itemId: string,
+  direction: "up" | "down"
+): Promise<AgentLibraryItem> {
+  return fetchJson<AgentLibraryItem>(
+    `${AGENT_PLATFORM_API_URL}/api/agent-platform/library/${encodeURIComponent(itemId)}/move`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ direction }),
+    }
+  );
+}
+
 export async function updateAgentLibraryItem(
   itemId: string,
   input: { name?: string; content?: string; metadata?: Record<string, unknown> }

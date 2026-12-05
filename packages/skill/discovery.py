@@ -54,6 +54,15 @@ def list_skill_files(skill_dir: Path) -> list[tuple[str, str | None]]:
     return files
 
 
+def list_skill_directories(skill_dir: Path) -> list[str]:
+    """List relative directory paths, including empty directories."""
+    directories = []
+    for path in sorted(skill_dir.rglob("*")):
+        if path.is_dir():
+            directories.append(path.relative_to(skill_dir).as_posix())
+    return directories
+
+
 def discover_skills(skills_root: Path) -> list[Skill]:
     """递归发现所有包含 SKILL.md 的目录（对齐 pi / Agent Skills 规范：目录即技能，
     技能名取目录名）。同名技能保留先发现的（排序后第一个），避免歧义。

@@ -22,6 +22,7 @@ import {
   listAgentCatalog,
   listAgentLibrary,
   listAgentResources,
+  moveAgentLibraryItem,
   removeAgentLibraryItem,
   restoreAgentBackup,
   syncAgentLibrary,
@@ -532,17 +533,51 @@ export default function ResourcesPage() {
               onImport={async (name) => {
                 try {
                   const detail = await getSkillDetail(name);
-                  const files = detail.files.filter(
-                    (file) => file.content !== null
+                  const main = detail.files.find(
+                    (file) => file.path === "SKILL.md"
                   );
-                  const main = files.find((file) => file.path === "SKILL.md");
-                  const item = await createAgentLibraryItem({
-                    kind: "skills",
-                    name,
-                    content: main?.content ?? detail.description,
-                    metadata: { files },
-                  });
-                  setLibrary((current) => [item, ...current]);
+                  const rawSkill = detail.frontmatter_yaml
+                    ? `---\n${detail.frontmatter_yaml}\n---\n${main?.content ?? ""}`
+                    : main?.content ?? detail.description;
+                  const files = detail.files.map((file) =>
+                    file.path === "SKILL.md"
+                      ? { path: file.path, content: rawSkill }
+                      : file.content === null
+                        ? { path: file.path, content_b64: file.content_b64 }
+                        : { path: file.path, content: file.content }
+                  );
+                  const content = rawSkill;
+                  const metadata = {
+                    files,
+                    directories: detail.directories,
+                  };
+                  const existing = library.find(
+                    (item) => item.kind === "skills" && item.name === name
+                  );
+                  if (existing) {
+                    if (
+                      !window.confirm(
+                        `资源库已有同名技能「${name}」，是否用市场版本覆盖并重新应用到已绑定的 Agent？`
+                      )
+                    ) {
+                      return;
+                    }
+                    await updateAgentLibraryItem(existing.id, {
+                      content,
+                      metadata,
+                    });
+                    for (const binding of existing.bindings) {
+                      await applyAgentLibraryItem(binding.agent_id, existing.id);
+                    }
+                  } else {
+                    await createAgentLibraryItem({
+                      kind: "skills",
+                      name,
+                      content,
+                      metadata,
+                    });
+                  }
+                  setLibrary(await listAgentLibrary());
                 } catch (reason) {
                   setError(
                     reason instanceof Error
@@ -588,6 +623,10 @@ export default function ResourcesPage() {
                   current.map((entry) => (entry.id === item.id ? item : entry))
                 );
                 return item;
+              }}
+              onMove={async (itemId, direction) => {
+                await moveAgentLibraryItem(itemId, direction);
+                setLibrary(await listAgentLibrary());
               }}
               onDelete={async (itemId) => {
                 await deleteAgentLibraryItem(itemId);
@@ -661,7 +700,7 @@ function BackupsPanel({
           <h2 className="text-sm font-medium">备份与恢复</h2>
           <p className="mt-1 text-xs text-text-secondary">
             每次写入 Agent 配置前都会保留一个版本，最多 30 份/路径。恢复会覆盖当前文件。
-            导出文件包含 Agent 配置原文，请妥善保存。
+            导出文件包含 Agent 配置原文，请妥善保存；跨设备导入会把归档中的原 home 前缀替换为当前 home。
           </p>
         </div>
         <div className="flex gap-2">
@@ -1162,6 +1201,7 @@ function LibraryResourcePanel({
   agents,
   onCreate,
   onUpdate,
+  onMove,
   onDelete,
   onApply,
   onRemove,
@@ -1178,6 +1218,7 @@ function LibraryResourcePanel({
     name: string,
     content: string
   ) => Promise<AgentLibraryItem>;
+  onMove: (itemId: string, direction: "up" | "down") => Promise<void>;
   onDelete: (itemId: string) => Promise<void>;
   onApply: (agentId: string, itemId: string) => Promise<void>;
   onRemove: (agentId: string, itemId: string) => Promise<void>;
@@ -1390,6 +1431,26 @@ function LibraryResourcePanel({
                             {item.content}
                           </p>
                         </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-label={`上移资源 ${item.name}`}
+                          title="上移"
+                          onClick={() => void run(() => onMove(item.id, "up"))}
+                          className="rounded-lg border border-border px-2 py-1 text-xs hover:bg-sidebar disabled:opacity-40"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-label={`下移资源 ${item.name}`}
+                          title="下移"
+                          onClick={() => void run(() => onMove(item.id, "down"))}
+                          className="rounded-lg border border-border px-2 py-1 text-xs hover:bg-sidebar disabled:opacity-40"
+                        >
+                          ↓
+                        </button>
                         <button
                           type="button"
                           disabled={busy}
