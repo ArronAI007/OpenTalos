@@ -802,7 +802,6 @@ export function ModelControlPlane() {
               ? `最近使用 ${healthRow.last_used_at.slice(0, 16).replace("T", " ")}`
               : "未使用";
             const trend = healthRow?.days ?? [];
-            const trendMax = Math.max(...trend.map((item) => item.total_tokens), 1);
             const accountQuotas = quotas.filter((item) => item.account_id === account.id);
             const exhausted = accountQuotas.some((item) => item.remaining <= 0);
             const defaultModel =
@@ -828,23 +827,9 @@ export function ModelControlPlane() {
                   </span>
                 </div>
                 {trend.length > 0 && (
-                  <div className="mt-2 rounded-lg bg-sidebar/60 px-2 py-1.5">
-                    <div className="mb-1 flex items-center justify-between text-[10px] text-text-secondary">
-                      <span>最近 7 天 Token</span>
-                      <span>{trend.reduce((sum, item) => sum + item.total_tokens, 0)}</span>
-                    </div>
-                    <div className="flex h-7 items-end gap-1" title="最近 7 天 Token">
-                      {trend.map((item) => (
-                        <div key={item.day} className="flex flex-1 flex-col items-center gap-0.5">
-                          <div
-                            title={`${item.day}: ${item.total_tokens} tokens`}
-                            className="w-full rounded-sm bg-accent/35"
-                            style={{ height: `${Math.max(4, (item.total_tokens / trendMax) * 24)}px` }}
-                          />
-                          <span className="text-[8px] text-text-secondary">{item.day.slice(5)}</span>
-                        </div>
-                      ))}
-                    </div>
+                  <div className="mt-2 flex items-center gap-2 text-[10px] text-text-secondary">
+                    <span className="whitespace-nowrap">近 7 天 {formatCompact(trend.reduce((sum, item) => sum + item.total_tokens, 0))}</span>
+                    <UsageSparkline days={trend} />
                   </div>
                 )}
                 <label className="mt-2 block text-xs text-text-secondary">
@@ -1279,4 +1264,45 @@ function quotaWindowLabel(name: string): string {
   if (value.includes("week") || value.includes("7d") || value.includes("周")) return "本周";
   if (value.includes("month") || value.includes("30d") || value.includes("月")) return "本月";
   return name;
+}
+
+
+function formatCompact(value: number): string {
+  return new Intl.NumberFormat("zh-CN", { notation: "compact" }).format(value);
+}
+
+function UsageSparkline({
+  days,
+}: {
+  days: Array<{ day: string; total_tokens: number }>;
+}) {
+  const values = days.map((item) => item.total_tokens);
+  const max = Math.max(...values, 1);
+  const width = 72;
+  const height = 18;
+  const points = values
+    .map((value, index) => {
+      const x = values.length === 1 ? width / 2 : (index / (values.length - 1)) * width;
+      const y = height - 2 - (value / max) * (height - 4);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      aria-label="最近 7 天 Token 趋势"
+      className="shrink-0 text-text-secondary/70"
+    >
+      <polyline
+        points={points}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
 }
