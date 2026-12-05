@@ -82,3 +82,13 @@ async def test_oauth_rejects_wrong_state(tmp_path: Path) -> None:
         await oauth.complete(
             flow["id"], "http://127.0.0.1:8765/oauth2callback?code=x&state=wrong"
         )
+
+
+@pytest.mark.asyncio
+async def test_oauth_flow_can_be_cancelled(tmp_path: Path) -> None:
+    store = SubscriptionStore(tmp_path / "subs.db")
+    inventory = SubscriptionInventory(store, home=tmp_path)
+    oauth = SubscriptionOAuth(inventory, tmp_path / "credentials")
+    flow = await oauth.start("gemini")
+    cancelled = oauth.cancel(flow["id"])
+    assert cancelled["state"] == "cancelled"

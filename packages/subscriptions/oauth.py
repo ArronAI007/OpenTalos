@@ -7,8 +7,13 @@ import base64
 import datetime
 import hashlib
 import json
+import http.server
 import os
 import secrets
+import shutil
+import subprocess
+import tempfile
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -90,7 +95,25 @@ class SubscriptionOAuth:
             return await self._start_copilot()
         if provider in GOOGLE_APPS:
             return self._start_google(provider)
+        if provider in {"claude", "grok"}:
+            return self._start_cli(provider)
         raise OAuthError(f"OAuth sign-in is not supported for {provider}")
+
+    def cancel(self, flow_id: str) -> dict[str, Any]:
+        flow = self.flows.get(flow_id)
+        if flow is None:
+            raise OAuthError("sign-in not found")
+        task = flow.get("task")
+        if task is not None:
+            task.cancel()
+        process = flow.get("process")
+        if process is not None and process.poll() is None:
+            process.terminate()
+        server = flow.get("server")
+        if server is not None:
+            server.shutdown()
+        flow["state"] = "cancelled"
+        return self.status(flow_id)
 
     def _flow(self, provider: str, **values: Any) -> dict[str, Any]:
         flow_id = uuid.uuid4().hex
@@ -215,6 +238,83 @@ class SubscriptionOAuth:
         if flow["state"] == "waiting":
             flow.update(state="failed", error="the sign-in code expired")
 
+    def _start_cli(self, provider: str) -> dict[str, Any]:
+        executable = "claude" if provider == "claude" else "grok"
+        path = shutil.which(executable)
+        if not path:
+            raise OAuthError(
+                f"{executable} CLI is not installed; install it to sign in to {provider}"
+            )
+        home = Path(tempfile.mkdtemp(prefix=f"opentalos-{provider}-login-"))
+        env = dict(os.environ)
+        env["GROK_HOME" if provider == "grok" else "CLAUDE_CONFIG_DIR"] = str(home)
+        env["NO_COLOR"] = "1"
+        flow = self._flow(provider, home=home, cli_path=path)
+        command = [path, "login"] if provider == "grok" else [path, "auth", "login", "--claudeai"]
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            env=env,
+            start_new_session=True,
+        )
+        flow["process"] = process
+        flow["task"] = asyncio.create_task(self._poll_cli(flow, process, home))
+        return self.status(flow["id"])
+
+    async def _poll_cli(
+        self, flow: dict[str, Any], process: subprocess.Popen[str], home: Path
+    ) -> None:
+        deadline = time.monotonic() + 10 * 60
+        while process.poll() is None and time.monotonic() < deadline:
+            line = await asyncio.to_thread(process.stdout.readline) if process.stdout else ""
+            if line:
+                match = __import__("re").search(r"https://\S+", line)
+                if match:
+                    flow["url"] = match.group(0)
+            await asyncio.sleep(0.5)
+        if process.poll() is None:
+            process.terminate()
+            flow.update(state="failed", error="the CLI sign-in timed out")
+            return
+        path = self._cli_credential(flow["provider"], home)
+        if path is None:
+            flow.update(state="failed", error="CLI finished without writing a credential")
+            return
+        flow.update(state="done", user=path.stem, credential_path=str(path))
+
+    def _cli_credential(self, provider: str, home: Path) -> Path | None:
+        if provider == "claude":
+            candidates = [home / ".credentials.json", home / ".claude" / ".credentials.json"]
+        else:
+            candidates = [home / "auth.json"]
+        source = next((path for path in candidates if path.is_file()), None)
+        if source is None:
+            return None
+        self.credential_dir.mkdir(parents=True, exist_ok=True)
+        target = self.credential_dir / f"{provider}-{uuid.uuid4().hex}.json"
+        target.write_bytes(source.read_bytes())
+        try:
+            os.chmod(target, 0o600)
+        except OSError:
+            pass
+        self.inventory.store.upsert_account(
+            {
+                "provider": provider,
+                "name": f"{provider.title()} CLI",
+                "source": str(target),
+                "credential_path": str(target),
+                "signed_in": True,
+                "models": MODELS.get(provider, []),
+                "quota": {"status": "unknown", "windows": []},
+                "metadata": {"oauth": True, "adapter": provider, "cli": True},
+            }
+        )
+        return target
+
     def _start_google(self, provider: str) -> dict[str, Any]:
         app = GOOGLE_APPS[provider]
         verifier = secrets.token_urlsafe(48)
@@ -242,6 +342,37 @@ class SubscriptionOAuth:
                 "prompt": "consent",
             }
         )
+        flow["paste_callback"] = bool(flow["paste_callback"])
+        try:
+            loop = asyncio.get_running_loop()
+
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def do_GET(self) -> None:  # noqa: N802
+                    query = parse_qs(urlparse(self.path).query)
+                    code = (query.get("code") or [None])[0]
+                    state = (query.get("state") or [None])[0]
+                    if code and state:
+                        asyncio.run_coroutine_threadsafe(
+                            self_server.complete(flow["id"], self.path), loop
+                        )
+                        body = b"OpenTalos signed in. You can close this window."
+                    else:
+                        body = b"OpenTalos sign-in failed."
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(body)
+
+                def log_message(self, *_args: Any) -> None:
+                    return
+
+            self_server = self
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 8765), Handler)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            flow["server"] = server
+            flow["paste_callback"] = True
+        except OSError:
+            # The port is taken: paste the final callback URL instead.
+            pass
         return self.status(flow["id"])
 
     async def complete(self, flow_id: str, callback: str) -> dict[str, Any]:
@@ -271,6 +402,9 @@ class SubscriptionOAuth:
             )
             if token.status_code != 200:
                 flow.update(state="failed", error="Google token exchange failed")
+                server = flow.get("server")
+                if server is not None:
+                    server.shutdown()
                 return self.status(flow_id)
             payload = token.json()
             info = await client.get(
@@ -288,6 +422,9 @@ class SubscriptionOAuth:
             },
         )
         flow.update(state="done", user=email)
+        server = flow.get("server")
+        if server is not None:
+            server.shutdown()
         return self.status(flow_id)
 
     async def refresh(self, account_id: str) -> dict[str, Any]:

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { ManagementPageHeader, MetricCard } from "@/components/ui/ManagementPage";
 import {
+  cancelSubscriptionOAuth,
   completeSubscriptionOAuth,
   discoverSubscriptions,
   getSubscriptionOAuth,
@@ -125,12 +126,27 @@ export default function SubscriptionsPage() {
             <option value="copilot">GitHub Copilot</option>
             <option value="gemini">Gemini</option>
             <option value="antigravity">Antigravity</option>
+            <option value="claude">Claude Code CLI</option>
+            <option value="grok">Grok CLI</option>
           </select>
           <button type="button" onClick={() => void startOAuth()} className="rounded-lg bg-accent px-3 py-1.5 text-sm text-white">开始登录</button>
           {flow && (
-            <span className="text-xs text-text-secondary">
-              {flow.state === "waiting" ? "等待完成" : flow.state === "done" ? `已登录 ${flow.user ?? ""}` : flow.error ?? "失败"}
-            </span>
+            <>
+              <span className="text-xs text-text-secondary">
+                {flow.state === "waiting" ? "等待完成" : flow.state === "done" ? `已登录 ${flow.user ?? ""}` : flow.error ?? flow.state}
+              </span>
+              {flow.state === "waiting" && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void cancelSubscriptionOAuth(flow.id).then(setFlow)
+                  }
+                  className="rounded-lg border border-border px-3 py-1.5 text-xs"
+                >
+                  取消
+                </button>
+              )}
+            </>
           )}
         </div>
         {flow?.url && (

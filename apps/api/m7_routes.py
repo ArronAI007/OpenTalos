@@ -301,6 +301,13 @@ def create_m7_router(
         except OAuthError as error:
             raise HTTPException(404, str(error)) from error
 
+    @router.post("/subscriptions/oauth/{flow_id}/cancel")
+    async def cancel_subscription_oauth(flow_id: str) -> dict:
+        try:
+            return oauth.cancel(flow_id)
+        except OAuthError as error:
+            raise HTTPException(404, str(error)) from error
+
     @router.post("/subscriptions/oauth/{flow_id}/complete")
     async def complete_subscription_oauth(flow_id: str, body: OAuthCompleteBody) -> dict:
         try:

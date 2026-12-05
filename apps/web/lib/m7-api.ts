@@ -473,3 +473,10 @@ export async function completeSubscriptionOAuth(flowId: string, callbackUrl: str
     body: JSON.stringify({ callback_url: callbackUrl }),
   });
 }
+
+
+export async function cancelSubscriptionOAuth(flowId: string): Promise<SubscriptionOAuthFlow> {
+  return fetchJson(`${M7_API_URL}/api/m7/subscriptions/oauth/${encodeURIComponent(flowId)}/cancel`, {
+    method: "POST",
+  });
+}
