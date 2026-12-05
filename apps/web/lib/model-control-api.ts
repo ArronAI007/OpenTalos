@@ -31,6 +31,11 @@ export interface AccountHealth {
   requests: number;
   total_tokens: number;
   cost_usd: number;
+  days: Array<{
+    day: string;
+    total_tokens: number;
+    cost_usd: number;
+  }>;
 }
 
 export interface ModelDescriptor {

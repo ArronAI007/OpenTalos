@@ -290,6 +290,10 @@ class GatewayRequestLog:
         }
 
     def account_health(self) -> list[dict[str, Any]]:
+        cutoff = (
+            datetime.datetime.now(datetime.timezone.utc)
+            - datetime.timedelta(days=7)
+        ).strftime("%Y-%m-%dT%H:%M:%S")
         with self._connect() as connection:
             rows = connection.execute(
                 "SELECT provider, account_name, MAX(created_at) AS last_used_at,"
@@ -302,7 +306,27 @@ class GatewayRequestLog:
                 " GROUP BY provider, account_name"
                 " ORDER BY last_used_at DESC"
             ).fetchall()
-        return [dict(row) for row in rows]
+            daily_rows = connection.execute(
+                "SELECT provider, account_name,"
+                " substr(created_at, 1, 10) AS day,"
+                " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd"
+                " FROM gateway_requests"
+                " WHERE status = 'ok' AND provider IS NOT NULL"
+                " AND account_name IS NOT NULL AND created_at >= ?"
+                " GROUP BY provider, account_name, day"
+                " ORDER BY day",
+                (cutoff,),
+            ).fetchall()
+        daily: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for row in daily_rows:
+            daily.setdefault((row["provider"], row["account_name"]), []).append(dict(row))
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["days"] = daily.get((row["provider"], row["account_name"]), [])
+            result.append(item)
+        return result
 
     def usage_summary(self) -> dict[str, Any]:
         with self._connect() as connection:

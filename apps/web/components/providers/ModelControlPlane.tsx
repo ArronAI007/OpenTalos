@@ -740,7 +740,11 @@ export function ModelControlPlane() {
             const healthRow = health.find(
               (item) => item.provider === account.provider && item.account_name === account.name
             );
-            const recent = Boolean(healthRow);
+            const recentLabel = healthRow
+              ? `最近使用 ${healthRow.last_used_at.slice(0, 16).replace("T", " ")}`
+              : "未使用";
+            const trend = healthRow?.days ?? [];
+            const trendMax = Math.max(...trend.map((item) => item.total_tokens), 1);
             const accountQuotas = quotas.filter((item) => item.account_id === account.id);
             const exhausted = accountQuotas.some((item) => item.remaining <= 0);
             const defaultModel =
@@ -761,16 +765,50 @@ export function ModelControlPlane() {
                   <span className="rounded-full bg-sidebar px-2 py-0.5 text-text-secondary">{account.model_count} 模型</span>
                   {!account.enabled && <span className="rounded-full bg-red-50 px-2 py-0.5 text-red-600">已停用</span>}
                   {exhausted && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-700">已耗尽</span>}
-                  <span className={`rounded-full px-2 py-0.5 ${recent ? "bg-emerald-50 text-emerald-700" : "bg-sidebar text-text-secondary"}`}>
-                    {recent ? "最近使用" : "未使用"}
+                  <span className={`rounded-full px-2 py-0.5 ${healthRow ? "bg-emerald-50 text-emerald-700" : "bg-sidebar text-text-secondary"}`}>
+                    {recentLabel}
                   </span>
                 </div>
-                <p className="mt-2 truncate text-xs text-text-secondary">
-                  默认模型：{defaultModel ?? "自动选择"}
-                </p>
-                <p className="mt-0.5 truncate text-xs text-text-secondary">
-                  余额：{accountQuotas.length ? `${accountQuotas[0].remaining}/${accountQuotas[0].limit_value} ${accountQuotas[0].unit}` : "未记录"}
-                </p>
+                {trend.length > 0 && (
+                  <div className="mt-2 flex h-8 items-end gap-1" title="最近 7 天 Token">
+                    {trend.map((item) => (
+                      <div
+                        key={item.day}
+                        title={`${item.day}: ${item.total_tokens} tokens`}
+                        className="flex-1 rounded-sm bg-accent/25"
+                        style={{ height: `${Math.max(8, (item.total_tokens / trendMax) * 100)}%` }}
+                      />
+                    ))}
+                  </div>
+                )}
+                <label className="mt-2 block text-xs text-text-secondary">
+                  默认模型
+                  <select
+                    value={defaultModel ? `${account.id}::${defaultModel}` : ""}
+                    disabled={busy || !account.enabled || (models[account.id] ?? []).length === 0}
+                    onChange={(event) => void handleSetDefault("chat", event.target.value)}
+                    className="mt-1 w-full rounded-md border border-border bg-surface px-2 py-1 text-xs text-text disabled:opacity-50"
+                  >
+                    <option value="">自动选择</option>
+                    {(models[account.id] ?? []).map((model) => (
+                      <option key={model.id} value={`${account.id}::${model.model_id}`}>
+                        {model.model_id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="mt-1 space-y-0.5 text-xs text-text-secondary">
+                  {accountQuotas.length ? (
+                    accountQuotas.slice(0, 3).map((quota) => (
+                      <div key={quota.id} className="flex justify-between gap-2">
+                        <span>{quotaWindowLabel(quota.window_name)}</span>
+                        <span className="tabular-nums">{quota.remaining}/{quota.limit_value} {quota.unit}</span>
+                      </div>
+                    ))
+                  ) : (
+                    <p>余额：未记录</p>
+                  )}
+                </div>
                 <div className="mt-2 flex flex-wrap gap-1">
                   {(models[account.id] ?? []).slice(0, 6).map((model) => (
                     <span key={model.id} className="rounded border border-border px-1.5 py-0.5 text-[10px] text-text-secondary">{model.model_id}</span>
@@ -1148,4 +1186,12 @@ export function ModelControlPlane() {
       </details>
     </section>
   );
+}
+
+function quotaWindowLabel(name: string): string {
+  const value = name.toLowerCase();
+  if (value.includes("5h") || value.includes("hour") || value.includes("session")) return "5 小时";
+  if (value.includes("week") || value.includes("7d") || value.includes("周")) return "本周";
+  if (value.includes("month") || value.includes("30d") || value.includes("月")) return "本月";
+  return name;
 }
