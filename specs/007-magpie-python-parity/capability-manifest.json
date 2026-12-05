@@ -8,7 +8,7 @@
     "license": "MIT"
   },
   "open_talos": {
-    "commit": "3639be5186da83ff7cad097843a0b3e85d602961",
+    "commit": "41766795538c1766c675b4cd34ae56848191c222",
     "captured_at": "2026-12-05"
   },
   "policy": {
@@ -943,7 +943,7 @@
       "id": "usage.cache_reasoning",
       "area": "usage",
       "title": "Cache and reasoning metrics",
-      "status": "gap",
+      "status": "partial",
       "priority": "P1",
       "milestone": "M5",
       "acceptance": [
@@ -951,6 +951,13 @@
       ],
       "source_refs": [
         "README.md#usage-and-cost"
+      ],
+      "open_talos_refs": [
+        "packages/gateway/usage.py",
+        "packages/gateway/request_log.py",
+        "packages/gateway/service.py",
+        "apps/web/app/usage/page.tsx",
+        "tests/gateway/test_stream_usage.py"
       ]
     },
     {
@@ -1099,7 +1106,10 @@
         "README.md#usage-and-cost"
       ],
       "open_talos_refs": [
-        "packages/observability"
+        "packages/gateway/request_log.py",
+        "apps/api/model_control.py",
+        "apps/web/app/usage/page.tsx",
+        "tests/apps/api/test_model_control_routes.py"
       ]
     },
     {
