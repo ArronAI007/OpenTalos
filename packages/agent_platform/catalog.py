@@ -168,9 +168,10 @@ _PI = AgentDefinition(
         "skills": "~/.pi/agent/skills/{name}/SKILL.md",
         "subagents": "~/.pi/agent/agents/{name}.md",
         "env": "~/.pi/agent/extensions/opentalos-env.ts",
+        "hooks": "~/.pi/agent/extensions/opentalos-hooks.ts",
     },
     catalog_source="",
-    capabilities=("models", "instructions", "skills", "subagents", "env"),
+    capabilities=("models", "instructions", "skills", "subagents", "hooks", "env"),
 )
 
 _OPENCODE = AgentDefinition(

@@ -656,6 +656,8 @@ def _render_library_item(
     if kind == "instructions":
         return _upsert_markdown_block(before, item)
     if kind == "hooks":
+        if definition.config_format == "pi-models-json":
+            return _render_pi_hooks(before, item)
         if definition.config_format in {
             "codex-toml",
             "json-env",
@@ -706,6 +708,8 @@ def _remove_library_item(
                 payload.pop("mcpServers", None)
         return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
     if kind == "hooks":
+        if definition.config_format == "pi-models-json":
+            return _remove_pi_hooks(before, item)
         if definition.config_format in {
             "codex-toml",
             "json-env",
@@ -847,6 +851,83 @@ def _remove_codex_env(before: str, item: dict[str, Any]) -> str:
 
 _PI_ENV_MARK = "// OPENTALOS: written by OpenTalos"
 _PI_ENV_LINE = "const OPENTALOS_ENV = "
+
+
+_PI_HOOKS_MARK = "// OPENTALOS: hooks written by OpenTalos"
+_PI_HOOKS_LINE = "const OPENTALOS_HOOKS = "
+_PI_HOOK_EVENTS = {
+    "SessionStart": "session_start",
+    "UserPromptSubmit": "input",
+    "PreToolUse": "tool_call",
+    "PostToolUse": "tool_result",
+    "Stop": "turn_end",
+}
+
+
+def _render_pi_hooks(before: str, item: dict[str, Any]) -> str:
+    current = _read_pi_hooks(before)
+    for entry in _hook_entries(str(item["content"])):
+        event = _PI_HOOK_EVENTS.get(entry["event"], entry["event"])
+        current = [
+            item
+            for item in current
+            if not (item["event"] == event and item["command"] == entry["command"])
+        ]
+        current.append({"event": event, "command": entry["command"]})
+    return _write_pi_hooks(current)
+
+
+def _remove_pi_hooks(before: str, item: dict[str, Any]) -> str | None:
+    current = _read_pi_hooks(before)
+    for entry in _hook_entries(str(item["content"])):
+        event = _PI_HOOK_EVENTS.get(entry["event"], entry["event"])
+        current = [
+            existing
+            for existing in current
+            if not (existing["event"] == event and existing["command"] == entry["command"])
+        ]
+    return _write_pi_hooks(current) if current else None
+
+
+def _read_pi_hooks(before: str) -> list[dict[str, str]]:
+    if not before.strip():
+        return []
+    if not before.startswith(_PI_HOOKS_MARK):
+        raise AgentConfigError(
+            "Pi hooks extension is user-owned; remove it before using OpenTalos hooks"
+        )
+    for line in before.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith(_PI_HOOKS_LINE):
+            continue
+        raw = stripped[len(_PI_HOOKS_LINE) :].rstrip(";").strip()
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError as error:
+            raise AgentConfigError(f"cannot read Pi hooks extension: {error}") from error
+        if not isinstance(payload, list):
+            raise AgentConfigError("Pi hooks extension has an invalid hook list")
+        return [
+            {"event": str(item["event"]), "command": str(item["command"])}
+            for item in payload
+            if isinstance(item, dict) and item.get("event") and item.get("command")
+        ]
+    raise AgentConfigError("Pi hooks extension has no OpenTalos hook list")
+
+
+def _write_pi_hooks(hooks: list[dict[str, str]]) -> str:
+    payload = json.dumps(hooks, ensure_ascii=False, separators=(",", ":"))
+    return (
+        f"{_PI_HOOKS_MARK}\n"
+        f"{_PI_HOOKS_LINE}{payload};\n"
+        "export default function (pi) {\n"
+        "\tfor (const hook of OPENTALOS_HOOKS) {\n"
+        "\t\tpi.on(hook.event, async (_event, ctx) => {\n"
+        '\t\t\tawait pi.exec("sh", ["-c", hook.command], { signal: ctx.signal });\n'
+        "\t\t});\n"
+        "\t}\n"
+        "}\n"
+    )
 
 
 def _render_pi_env(before: str, item: dict[str, Any]) -> str:

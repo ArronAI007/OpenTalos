@@ -565,3 +565,48 @@ def test_skill_directory_preserves_binary_files_and_empty_directories(
     manager.remove_library_item(definition, item["id"])
     assert not (skill_dir / "assets" / "icon.bin").exists()
     assert not (skill_dir / "assets" / "empty").exists()
+
+
+def test_pi_hooks_extension_merges_and_removes_hooks(tmp_path: Path) -> None:
+    models = tmp_path / "models.json"
+    extension = tmp_path / "extensions" / "opentalos-hooks.ts"
+    store = AgentPlatformStore(tmp_path / "platform.db")
+    manager = AgentConfigManager(store, gateway_url="http://127.0.0.1:3421/v1")
+    definition = AgentDefinition(
+        id="pi-hooks",
+        name="Pi Hooks",
+        commands=("pi",),
+        config_paths={"darwin": (str(models),)},
+        config_format="pi-models-json",
+        compatibility="native",
+        compatibility_path="Native adapter",
+        install_hint="pi",
+        update_plan={},
+        resource_paths={"hooks": str(extension)},
+        catalog_source="test",
+    )
+    first = store.create_library_item(
+        kind="hooks",
+        name="first",
+        content=json.dumps({"event": "PostToolUse", "command": "echo first"}),
+    )
+    second = store.create_library_item(
+        kind="hooks",
+        name="second",
+        content=json.dumps({"event": "Stop", "command": "echo second"}),
+    )
+
+    manager.apply_library_item(definition, first)
+    manager.apply_library_item(definition, second)
+    text = extension.read_text(encoding="utf-8")
+    assert '"event":"tool_result"' in text
+    assert '"event":"turn_end"' in text
+    assert "echo first" in text
+
+    manager.remove_library_item(definition, first["id"])
+    text = extension.read_text(encoding="utf-8")
+    assert "echo first" not in text
+    assert "echo second" in text
+
+    manager.remove_library_item(definition, second["id"])
+    assert extension.exists() is False
