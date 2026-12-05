@@ -7,6 +7,7 @@ export interface ProviderPreset {
   default_base_url: string | null;
   api_key_label: string;
   supports_model_discovery: boolean;
+  category: "provider" | "relay" | "local" | "custom";
 }
 
 export interface ProviderAccount {

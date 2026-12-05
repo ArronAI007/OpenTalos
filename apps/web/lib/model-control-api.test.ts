@@ -16,6 +16,7 @@ describe("modelControlPresetDefaults", () => {
         default_base_url: null,
         api_key_label: "API key",
         supports_model_discovery: true,
+        category: "provider",
       })
     ).toEqual({ backend: "openai-compatible", baseUrl: "" });
   });
@@ -29,6 +30,7 @@ describe("modelControlPresetDefaults", () => {
         default_base_url: "https://api.deepseek.com",
         api_key_label: "API key",
         supports_model_discovery: true,
+        category: "provider",
       })
     ).toEqual({
       backend: "openai-compatible",

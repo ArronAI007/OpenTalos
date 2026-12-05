@@ -13,6 +13,7 @@ class ProviderPreset:
     default_base_url: str | None
     api_key_label: str = "API key"
     supports_model_discovery: bool = True
+    category: str = "provider"
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -48,14 +49,14 @@ _PRESETS = (
     ProviderPreset("mistral", "Mistral", "openai-compatible", "https://api.mistral.ai/v1"),
     ProviderPreset("groq", "Groq", "openai-compatible", "https://api.groq.com/openai/v1"),
     ProviderPreset("xai", "xAI", "openai-compatible", "https://api.x.ai/v1"),
-    ProviderPreset("openrouter", "OpenRouter", "openai-compatible", "https://openrouter.ai/api/v1"),
-    ProviderPreset("together", "Together AI", "openai-compatible", "https://api.together.xyz/v1"),
-    ProviderPreset("siliconflow", "SiliconFlow", "openai-compatible", "https://api.siliconflow.cn/v1"),
-    ProviderPreset("ollama", "Ollama", "openai-compatible", "http://127.0.0.1:11434/v1"),
-    ProviderPreset("lmstudio", "LM Studio", "openai-compatible", "http://127.0.0.1:1234/v1"),
-    ProviderPreset("openai-compatible", "OpenAI-compatible", "openai-compatible", None),
-    ProviderPreset("anthropic-compatible", "Anthropic-compatible", "anthropic", None),
-    ProviderPreset("mock", "Mock", "mock", None, supports_model_discovery=False),
+    ProviderPreset("openrouter", "OpenRouter", "openai-compatible", "https://openrouter.ai/api/v1", category="relay"),
+    ProviderPreset("together", "Together AI", "openai-compatible", "https://api.together.xyz/v1", category="relay"),
+    ProviderPreset("siliconflow", "SiliconFlow", "openai-compatible", "https://api.siliconflow.cn/v1", category="relay"),
+    ProviderPreset("ollama", "Ollama", "openai-compatible", "http://127.0.0.1:11434/v1", category="local"),
+    ProviderPreset("lmstudio", "LM Studio", "openai-compatible", "http://127.0.0.1:1234/v1", category="local"),
+    ProviderPreset("openai-compatible", "OpenAI-compatible", "openai-compatible", None, category="custom"),
+    ProviderPreset("anthropic-compatible", "Anthropic-compatible", "anthropic", None, category="custom"),
+    ProviderPreset("mock", "Mock", "mock", None, supports_model_discovery=False, category="custom"),
 )
 
 _BY_ID = {preset.id: preset for preset in _PRESETS}

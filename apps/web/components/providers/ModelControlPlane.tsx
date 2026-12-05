@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
 import {
   clearDefaultModel,
   createProviderAccount,
@@ -80,6 +81,8 @@ export function ModelControlPlane() {
   const [priceOutput, setPriceOutput] = useState("");
   const [priceCached, setPriceCached] = useState("");
   const [priceReasoning, setPriceReasoning] = useState("");
+  const [presetQuery, setPresetQuery] = useState("");
+  const [showAdd, setShowAdd] = useState(false);
   const [otlp, setOtlp] = useState<OtlpSettings | null>(null);
   const [otlpBusy, setOtlpBusy] = useState(false);
   const [otlpMessage, setOtlpMessage] = useState("");
@@ -171,6 +174,7 @@ export function ModelControlPlane() {
       backend: defaults.backend,
       baseUrl: defaults.baseUrl,
     }));
+    setShowAdd(true);
   };
 
   const handleCreate = async () => {
@@ -187,6 +191,7 @@ export function ModelControlPlane() {
         proxy_url: form.proxyUrl.trim() || undefined,
       });
       setForm(EMPTY_FORM);
+      setShowAdd(false);
       await refreshAccounts();
       await refreshDefaults();
     } catch (err) {
@@ -462,6 +467,21 @@ export function ModelControlPlane() {
     }
   };
 
+  const presetGroups = useMemo(() => {
+    const query = presetQuery.trim().toLowerCase();
+    const visible = presets.filter(
+      (preset) =>
+        !query ||
+        `${preset.label} ${preset.id} ${preset.backend}`.toLowerCase().includes(query)
+    );
+    return [
+      { id: "provider", label: "供应商", items: visible.filter((item) => item.category === "provider") },
+      { id: "relay", label: "中转", items: visible.filter((item) => item.category === "relay") },
+      { id: "local", label: "本机", items: visible.filter((item) => item.category === "local") },
+      { id: "custom", label: "自定义", items: visible.filter((item) => item.category === "custom") },
+    ];
+  }, [presets, presetQuery]);
+
   const defaultModelOptions = accounts.flatMap((account) =>
     account.enabled
       ? (models[account.id] ?? []).map((model) => ({
@@ -487,14 +507,23 @@ export function ModelControlPlane() {
             统一管理 Provider 账号、模型目录、默认模型、路由和账号级代理。
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void handleLegacyImport()}
-          disabled={busy}
-          className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar disabled:opacity-50"
-        >
-          导入旧配置
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => { setForm({ ...EMPTY_FORM, backend: "openai-compatible" }); setShowAdd(true); }}
+            className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white"
+          >
+            添加自定义
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleLegacyImport()}
+            disabled={busy}
+            className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar disabled:opacity-50"
+          >
+            导入旧配置
+          </button>
+        </div>
       </div>
 
       <div className="mb-5 rounded-lg border border-border bg-sidebar px-3 py-2 font-mono text-xs">
@@ -505,25 +534,52 @@ export function ModelControlPlane() {
         </div>
       </div>
 
-      <div className="mb-5 grid gap-2 sm:grid-cols-2">
-        {presets.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            onClick={() => pickPreset(preset.id)}
-            className={`rounded-lg border px-3 py-2 text-left text-sm ${
-              form.provider === preset.id
-                ? "border-text bg-sidebar"
-                : "border-border hover:bg-sidebar"
-            }`}
-          >
-            <span className="font-medium">{preset.label}</span>
-            <span className="ml-2 text-xs text-text-secondary">{preset.backend}</span>
-          </button>
-        ))}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <input
+          value={presetQuery}
+          onChange={(event) => setPresetQuery(event.target.value)}
+          placeholder="搜索供应商、地址或协议"
+          className="min-w-0 flex-1 rounded-lg border border-border px-3 py-2 text-sm"
+        />
+        <Link href="/providers/import" className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-sidebar">
+          导入 Provider
+        </Link>
       </div>
 
-      <div className="mb-5 grid gap-2 md:grid-cols-2">
+      <div className="mb-5 space-y-4">
+        {presetGroups.map((group) =>
+          group.items.length ? (
+            <div key={group.id}>
+              <h3 className="mb-2 text-xs font-medium text-text-secondary">{group.label}</h3>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {group.items.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => pickPreset(preset.id)}
+                    className={`flex items-center justify-between rounded-lg border px-3 py-2 text-left text-sm ${
+                      form.provider === preset.id
+                        ? "border-accent bg-sidebar"
+                        : "border-border hover:bg-sidebar"
+                    }`}
+                  >
+                    <span className="truncate font-medium">{preset.label}</span>
+                    <span className="ml-2 shrink-0 text-[10px] text-text-secondary">{preset.category}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null
+        )}
+      </div>
+
+      {showAdd && (
+      <div className="mb-5 rounded-xl border border-border bg-surface p-4">
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="text-sm font-medium">添加 Provider</h3>
+          <button type="button" onClick={() => setShowAdd(false)} className="text-xs text-text-secondary hover:text-text">取消</button>
+        </div>
+        <div className="grid gap-2 md:grid-cols-2">
         <input
           value={form.name}
           onChange={(event) => setForm({ ...form, name: event.target.value })}
@@ -569,7 +625,9 @@ export function ModelControlPlane() {
         >
           {busy ? "处理中…" : "添加账号"}
         </button>
+        </div>
       </div>
+      )}
 
       {error && <p className="mb-3 text-xs text-red-500">{error}</p>}
 
@@ -703,7 +761,10 @@ export function ModelControlPlane() {
         )}
       </div>
 
-      <div className="mt-6">
+      <details className="mt-6 border-t border-border pt-4">
+        <summary className="cursor-pointer text-sm font-medium">高级设置：路由、配额、价格、OTLP、快照</summary>
+        <div className="mt-4 space-y-6">
+      <div>
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-sm font-medium">路由组</h3>
           <span className="text-xs text-text-secondary">
@@ -1058,6 +1119,8 @@ export function ModelControlPlane() {
           </div>
         )}
       </div>
+        </div>
+      </details>
     </section>
   );
 }
