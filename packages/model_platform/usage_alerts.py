@@ -10,6 +10,7 @@ import httpx
 
 from agent_runtime.events import SessionEventStore
 from gateway.request_log import GatewayRequestLog
+from model_platform.app_settings import AppSettingsStore
 from model_platform.control_plane import ControlPlaneStore
 
 
@@ -27,7 +28,11 @@ async def check_usage_alerts(
     day = current.date().isoformat()
     created: list[dict[str, Any]] = []
 
-    totals = usage.usage_totals(start=f"{day}T00:00:00")
+    day_start = int(AppSettingsStore(control).get().get("day_start", 0))
+    start = current.replace(hour=day_start, minute=0, second=0, microsecond=0)
+    if current < start:
+        start -= datetime.timedelta(days=1)
+    totals = usage.usage_totals(start=start.strftime("%Y-%m-%dT%H:%M:%S"))
     daily_cost = settings.get("daily_cost")
     if daily_cost is not None and totals["cost_usd"] >= float(daily_cost):
         alert = control.create_usage_alert(
@@ -77,6 +82,25 @@ async def check_usage_alerts(
             if alert:
                 created.append(alert)
 
+    balance_threshold = settings.get("balance_threshold")
+    if balance_threshold is not None:
+        for quota in control.latest_quota_snapshots():
+            if not str(quota.get("window_name", "")).startswith("balance"):
+                continue
+            remaining = float(quota.get("remaining") or 0)
+            if remaining > float(balance_threshold):
+                continue
+            alert = control.create_usage_alert(
+                dedupe_key=f"balance:{quota['id']}",
+                severity="critical" if remaining <= 0 else "warning",
+                message=(
+                    f"{quota['account_id']} 余额 {remaining} {quota['unit']}"
+                    f" 低于阈值 {float(balance_threshold)} {quota['unit']}"
+                ),
+            )
+            if alert:
+                created.append(alert)
+
     if settings.get("reset_reminder"):
         for quota in control.latest_quota_snapshots():
             reset_at = quota.get("reset_at")
@@ -88,19 +112,31 @@ async def check_usage_alerts(
                 continue
             if reset.tzinfo is None:
                 reset = reset.replace(tzinfo=datetime.timezone.utc)
-            if reset - current > datetime.timedelta(days=1) or reset < current:
+            lead_hours = int(settings.get("reset_hours") or 24)
+            if reset - current > datetime.timedelta(hours=lead_hours) or reset < current:
                 continue
             alert = control.create_usage_alert(
                 dedupe_key=f"reset:{quota['id']}",
                 severity="info",
-                message=f"{quota['account_id']} 的 {quota['window_name']} 将在 24 小时内重置",
+                message=f"{quota['account_id']} 的 {quota['window_name']} 将在 {lead_hours} 小时内重置",
             )
             if alert:
                 created.append(alert)
 
     if settings.get("task_done_reminder"):
+        delay = int(settings.get("task_done_delay_minutes") or 0)
         since = (current - datetime.timedelta(days=1)).isoformat()
         for row in SessionEventStore(control.path).recent_completed_sessions(since):
+            try:
+                completed = datetime.datetime.fromisoformat(
+                    str(row["created_at"]).replace("Z", "+00:00")
+                )
+                if completed.tzinfo is None:
+                    completed = completed.replace(tzinfo=datetime.timezone.utc)
+                if current - completed < datetime.timedelta(minutes=delay):
+                    continue
+            except ValueError:
+                pass
             alert = control.create_usage_alert(
                 dedupe_key=f"task-done:{row['session_id']}",
                 severity="info",
@@ -109,7 +145,6 @@ async def check_usage_alerts(
             if alert:
                 created.append(alert)
 
-    webhook_url = settings.get("webhook_url")
     webhook_url = settings.get("webhook_url")
     if created:
         text = "\n".join(item["message"] for item in created)

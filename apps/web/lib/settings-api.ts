@@ -13,6 +13,10 @@ export interface AppSettings {
   day_start: number;
   number_units: "compact" | "chinese";
   allowance_display: "used" | "left";
+  tray_show_usage: boolean;
+  tray_show_cost: boolean;
+  quota_refresh_mode: "auto" | "manual";
+  quota_refresh_minutes: number;
   proxy: string;
   plugin_proxy: string;
   update_proxy: string;

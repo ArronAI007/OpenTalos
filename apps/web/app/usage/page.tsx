@@ -24,6 +24,7 @@ import {
   fetchGatewayUsage,
   type GatewayUsageSummary,
 } from "@/lib/gateway-api";
+import { getAppSettings, type AppSettings } from "@/lib/settings-api";
 import {
   listSessionRequests,
   listSessions,
@@ -47,6 +48,7 @@ export default function UsagePage() {
   const [sessions, setSessions] = useState<AgentSession[]>([]);
   const [expandedSession, setExpandedSession] = useState<string | null>(null);
   const [sessionRequests, setSessionRequests] = useState<GatewayRequestRow[]>([]);
+  const [settings, setSettings] = useState<AppSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -58,6 +60,7 @@ export default function UsagePage() {
       listQuotaHistory({ limit: 50 }),
       getAlertSettings(),
       listUsageAlerts(50),
+      getAppSettings(),
     ]).then(
       ([
         control,
@@ -67,6 +70,7 @@ export default function UsagePage() {
         nextHistory,
         nextAlertSettings,
         nextAlerts,
+        nextSettings,
       ]) => {
       if (control.status === "fulfilled") setControlUsage(control.value);
       if (gateway.status === "fulfilled") setGatewayUsage(gateway.value);
@@ -77,6 +81,7 @@ export default function UsagePage() {
         setAlertSettings(nextAlertSettings.value);
       }
       if (nextAlerts.status === "fulfilled") setAlerts(nextAlerts.value);
+      if (nextSettings.status === "fulfilled") setSettings(nextSettings.value);
       if (control.status === "rejected" && gateway.status === "rejected") {
         setError("无法加载用量数据");
       }
@@ -156,6 +161,10 @@ export default function UsagePage() {
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
   const formatMoney = (value: number) =>
     `${usage?.currency ?? "USD"} ${value.toFixed(4)}`;
+  const formatNumber = (value: number) =>
+    new Intl.NumberFormat(settings?.number_units === "chinese" ? "zh-CN" : "en-US", {
+      notation: "compact",
+    }).format(value);
 
   return (
     <section className="p-6">
@@ -276,7 +285,7 @@ export default function UsagePage() {
                 <tr className="border-b border-border text-left text-xs text-text-secondary">
                   <th className="px-4 py-2 font-medium">账号</th>
                   <th className="px-3 py-2 font-medium">窗口</th>
-                  <th className="px-3 py-2 font-medium">剩余</th>
+                  <th className="px-3 py-2 font-medium">{settings?.allowance_display === "used" ? "已用" : "剩余"}</th>
                   <th className="px-3 py-2 font-medium">重置时间</th>
                   <th className="px-4 py-2 font-medium">读取时间</th>
                 </tr>
@@ -289,7 +298,9 @@ export default function UsagePage() {
                     </td>
                     <td className="px-3 py-2 text-text-secondary">{quota.window_name}</td>
                     <td className="px-3 py-2 tabular-nums">
-                      {quota.remaining} / {quota.limit_value} {quota.unit}
+                      {settings?.allowance_display === "used"
+                        ? `${Math.max(0, quota.limit_value - quota.remaining)} / ${quota.limit_value} ${quota.unit}`
+                        : `${quota.remaining} / ${quota.limit_value} ${quota.unit}`}
                     </td>
                     <td className="px-3 py-2 font-mono text-xs text-text-secondary">
                       {quota.reset_at ?? "—"}
@@ -443,7 +454,7 @@ export default function UsagePage() {
                 <tr className="border-b border-border text-left text-xs text-text-secondary">
                   <th className="px-4 py-2 font-medium">账号</th>
                   <th className="px-3 py-2 font-medium">窗口</th>
-                  <th className="px-3 py-2 font-medium">剩余</th>
+                  <th className="px-3 py-2 font-medium">{settings?.allowance_display === "used" ? "已用" : "剩余"}</th>
                   <th className="px-4 py-2 font-medium">读取时间</th>
                 </tr>
               </thead>
@@ -455,7 +466,9 @@ export default function UsagePage() {
                     </td>
                     <td className="px-3 py-2 text-text-secondary">{quota.window_name}</td>
                     <td className="px-3 py-2 tabular-nums">
-                      {quota.remaining} / {quota.limit_value} {quota.unit}
+                      {settings?.allowance_display === "used"
+                        ? `${Math.max(0, quota.limit_value - quota.remaining)} / ${quota.limit_value} ${quota.unit}`
+                        : `${quota.remaining} / ${quota.limit_value} ${quota.unit}`}
                     </td>
                     <td className="px-4 py-2 font-mono text-xs text-text-secondary">
                       {quota.read_at}
@@ -620,8 +633,4 @@ export default function UsagePage() {
       </div>
     </section>
   );
-}
-
-function formatNumber(value: number): string {
-  return new Intl.NumberFormat("zh-CN", { notation: "compact" }).format(value);
 }

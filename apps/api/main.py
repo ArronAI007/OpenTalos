@@ -55,6 +55,8 @@ from runtime import ChatRuntime  # noqa: E402
 from model_control import create_model_control_router  # noqa: E402
 from settings_routes import create_settings_router  # noqa: E402
 from model_platform.control_plane import ControlPlaneStore  # noqa: E402
+from model_platform.app_settings import AppSettingsStore  # noqa: E402
+from model_platform.quota_readers import ProviderQuotaReader  # noqa: E402
 from agent_runtime.sessions import SessionStore  # noqa: E402
 from session_routes import create_session_router  # noqa: E402
 from capability_routes import create_capability_router  # noqa: E402
@@ -210,6 +212,43 @@ _FLAG_FIELDS = ("pinned", "starred", "archived")
 _SESSION_ID_PATTERN = re.compile(r"^run-\d{8}-\d{6}-[0-9a-f]{4}$")
 
 
+async def _quota_loop(control: ControlPlaneStore) -> None:
+    last_run = 0.0
+    while True:
+        try:
+            settings = AppSettingsStore(control).get()
+            if settings.get("quota_refresh_mode") == "auto":
+                interval = max(60, int(settings.get("quota_refresh_minutes", 30)) * 60)
+                now = time.monotonic()
+                if now - last_run >= interval:
+                    reader = ProviderQuotaReader(
+                        default_proxy=AppSettingsStore(control).effective_proxy()
+                    )
+                    for account in control.list_accounts():
+                        if not account.get("enabled"):
+                            continue
+                        secret = control.get_account_secret(account["id"])
+                        if secret is None:
+                            continue
+                        try:
+                            readings = await reader.read(secret)
+                            for reading in readings:
+                                control.record_quota_snapshot(
+                                    account["id"],
+                                    window_name=reading.window_name,
+                                    remaining=reading.remaining,
+                                    limit_value=reading.limit_value,
+                                    unit=reading.unit,
+                                    reset_at=reading.reset_at,
+                                )
+                        except Exception:
+                            pass
+                    last_run = now
+        except Exception:
+            pass
+        await asyncio.sleep(60)
+
+
 async def _usage_alert_loop(control: ControlPlaneStore) -> None:
     interval = max(
         30.0,
@@ -318,12 +357,15 @@ def create_app(
         warmup_task = None
         alert_task = None
         otlp_task = None
+        quota_task = None
         if os.environ.get("OPENTALOS_WARMUP_SCHEDULER", "1") == "1":
             warmup_task = asyncio.create_task(_warmup_loop(subscriptions))
         if os.environ.get("OPENTALOS_ALERT_SCHEDULER", "1") == "1":
             alert_task = asyncio.create_task(_usage_alert_loop(control_store))
         if os.environ.get("OPENTALOS_OTLP_SCHEDULER", "1") == "1":
             otlp_task = asyncio.create_task(_otlp_loop(control_store))
+        if os.environ.get("OPENTALOS_QUOTA_SCHEDULER", "1") == "1":
+            quota_task = asyncio.create_task(_quota_loop(control_store))
         try:
             yield
         finally:
@@ -339,6 +381,10 @@ def create_app(
                 otlp_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await otlp_task
+            if quota_task is not None:
+                quota_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await quota_task
             # 进程关闭时释放 runtime 懒构造的模型客户端（httpx 连接池）。
             await app.state.runtime.aclose()
 

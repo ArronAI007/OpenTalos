@@ -121,6 +121,9 @@ class AlertSettingsBody(BaseModel):
     channels_json: str | None = None
     reset_reminder: bool | None = None
     task_done_reminder: bool | None = None
+    balance_threshold: float | None = Field(default=None, ge=0)
+    reset_hours: int | None = Field(default=None, ge=1, le=168)
+    task_done_delay_minutes: int | None = Field(default=None, ge=0, le=1440)
 
 
 class QuotaRefreshBody(BaseModel):

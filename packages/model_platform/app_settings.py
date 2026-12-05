@@ -22,6 +22,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "day_start": 0,
     "number_units": "compact",
     "allowance_display": "used",
+    "tray_show_usage": True,
+    "tray_show_cost": True,
+    "quota_refresh_mode": "manual",
+    "quota_refresh_minutes": 30,
     "proxy": "",
     "plugin_proxy": "",
     "update_proxy": "",
@@ -36,6 +40,8 @@ _BOOL_KEYS = {
     "provider_in_model_names",
     "auto_check_updates",
     "auto_backup",
+    "tray_show_usage",
+    "tray_show_cost",
 }
 _PROXY_KEYS = {"proxy", "plugin_proxy", "update_proxy"}
 
@@ -98,6 +104,15 @@ def _validate(settings: dict[str, Any]) -> None:
         raise ControlPlaneValidationError("number_units must be compact or chinese")
     if settings["allowance_display"] not in {"used", "left"}:
         raise ControlPlaneValidationError("allowance_display must be used or left")
+    if settings["quota_refresh_mode"] not in {"auto", "manual"}:
+        raise ControlPlaneValidationError("quota_refresh_mode must be auto or manual")
+    try:
+        minutes = int(settings["quota_refresh_minutes"])
+    except (TypeError, ValueError) as error:
+        raise ControlPlaneValidationError("quota_refresh_minutes must be >= 1") from error
+    if not 1 <= minutes <= 1440:
+        raise ControlPlaneValidationError("quota_refresh_minutes must be 1-1440")
+    settings["quota_refresh_minutes"] = minutes
     try:
         day_start = int(settings["day_start"])
     except (TypeError, ValueError) as error:

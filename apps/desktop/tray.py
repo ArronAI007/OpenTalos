@@ -24,6 +24,7 @@ class DesktopTray:
         self.controller = controller
         self._status = {"api": False, "gateway": False, "web": False}
         self._usage = {"total_tokens": 0, "cost_usd": 0.0, "currency": "USD"}
+        self._settings = {"tray_show_usage": True, "tray_show_cost": True}
         self._icon = pystray.Icon(
             "opentalos",
             _tray_image(config.resource_root),
@@ -75,17 +76,26 @@ class DesktopTray:
                     f"{self.config.api_url}/api/model-control/usage", timeout=5
                 ) as response:
                     self._usage = json.loads(response.read().decode("utf-8"))
+                with urllib.request.urlopen(
+                    f"{self.config.api_url}/api/settings", timeout=5
+                ) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+                    self._settings = payload.get("settings", self._settings)
                 self._icon.update_menu()
             except Exception:
                 pass
             time.sleep(30)
 
     def _usage_label(self, _item: Any) -> str:
-        return (
-            f"Usage: {self._usage.get('total_tokens', 0)} tokens · "
-            f"{self._usage.get('currency', 'USD')} "
-            f"{float(self._usage.get('cost_usd') or 0):.4f}"
-        )
+        if not self._settings.get("tray_show_usage", True):
+            return "Usage hidden"
+        text = f"Usage: {self._usage.get('total_tokens', 0)} tokens"
+        if self._settings.get("tray_show_cost", True):
+            text += (
+                f" · {self._usage.get('currency', 'USD')} "
+                f"{float(self._usage.get('cost_usd') or 0):.4f}"
+            )
+        return text
 
     def _restart(self, _icon: Any, _item: Any) -> None:
         self.controller.restart_services()

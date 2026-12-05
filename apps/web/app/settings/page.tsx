@@ -34,6 +34,7 @@ import {
   listModelPrices,
   listProviderAccounts,
   setPriceCurrency,
+  updateAlertSettings,
   updateOtlpSettings,
   type AlertSettings,
   type DefaultModels,
@@ -90,6 +91,10 @@ const EMPTY_SETTINGS: AppSettings = {
   day_start: 0,
   number_units: "compact",
   allowance_display: "used",
+  tray_show_usage: true,
+  tray_show_cost: true,
+  quota_refresh_mode: "manual",
+  quota_refresh_minutes: 30,
   proxy: "",
   plugin_proxy: "",
   update_proxy: "",
@@ -175,6 +180,38 @@ export default function SettingsPage() {
       setMessage("设置已保存");
     } catch (err) {
       setError(err instanceof Error ? err.message : "保存设置失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveUsage() {
+    if (!alertSettings) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const saved = await updateAppSettings(draft);
+      const savedCurrency = await setPriceCurrency(currency);
+      const alerts = await updateAlertSettings({
+        enabled: Boolean(alertSettings.enabled),
+        daily_cost: alertSettings.daily_cost ?? undefined,
+        daily_tokens: alertSettings.daily_tokens ?? undefined,
+        quota_percent: alertSettings.quota_percent ?? undefined,
+        webhook_url: alertSettings.webhook_url ?? undefined,
+        channels_json: alertSettings.channels_json || "{}",
+        reset_reminder: Boolean(alertSettings.reset_reminder),
+        task_done_reminder: Boolean(alertSettings.task_done_reminder),
+        balance_threshold: alertSettings.balance_threshold ?? undefined,
+        reset_hours: alertSettings.reset_hours,
+        task_done_delay_minutes: alertSettings.task_done_delay_minutes,
+      });
+      setDraft(saved);
+      setCurrency(savedCurrency);
+      setAlertSettings(alerts);
+      setMessage("额度设置已保存");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存额度设置失败");
     } finally {
       setBusy(false);
     }
@@ -323,6 +360,25 @@ export default function SettingsPage() {
       setMessage(err instanceof Error ? err.message : "启动安装失败");
     }
   }
+
+  const channelValues = (() => {
+    try {
+      const parsed = JSON.parse(alertSettings?.channels_json || "{}") as Record<string, string>;
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  })();
+  const patchChannel = (key: string, value: string) => {
+    setAlertSettings((current) =>
+      current
+        ? {
+            ...current,
+            channels_json: JSON.stringify({ ...channelValues, [key]: value }),
+          }
+        : current
+    );
+  };
 
   return (
     <section className="p-6">
@@ -494,82 +550,78 @@ export default function SettingsPage() {
       )}
 
       {activeTab === "usage" && (
-        <div className="grid gap-5 lg:grid-cols-2">
-          <SettingsCard title="成本与单位" description="用量页、托盘和配额卡片使用的显示方式。">
-            <SettingRow label="币种" description="模型价格和成本显示的币种。">
-              <input
-                value={currency}
-                onChange={(event) => setCurrency(event.target.value.toUpperCase())}
-                maxLength={3}
-                className={`${inputCls} w-24`}
-              />
-            </SettingRow>
-            <SettingRow label="每天开始于" description="统计“今日”用量的切分时间。">
-              <select
-                value={draft.day_start}
-                onChange={(event) => patch("day_start", Number(event.target.value))}
-                className={inputCls}
-              >
-                {Array.from({ length: 7 }, (_, hour) => (
-                  <option key={hour} value={hour}>
-                    {String(hour).padStart(2, "0")}:00
-                  </option>
-                ))}
-              </select>
-            </SettingRow>
-            <SettingRow label="数字单位" description="大数字使用 K/M/B 或 万/亿。">
-              <select
-                value={draft.number_units}
-                onChange={(event) =>
-                  patch("number_units", event.target.value as AppSettings["number_units"])
-                }
-                className={inputCls}
-              >
-                <option value="compact">K / M / B</option>
-                <option value="chinese">万 / 亿</option>
-              </select>
-            </SettingRow>
-            <SettingRow label="配额显示" description="配额卡片显示已用或剩余。">
-              <select
-                value={draft.allowance_display}
-                onChange={(event) =>
-                  patch(
-                    "allowance_display",
-                    event.target.value as AppSettings["allowance_display"]
-                  )
-                }
-                className={inputCls}
-              >
-                <option value="used">已用</option>
-                <option value="left">剩余</option>
-              </select>
-            </SettingRow>
-          </SettingsCard>
+        <div className="space-y-5">
+          <div className="grid gap-5 lg:grid-cols-2">
+            <SettingsCard title="显示" description="菜单栏、配额卡片和用量页的显示方式。">
+              <ToggleRow label="菜单栏/托盘显示额度" description="在托盘标题和 Quick Panel 中显示配额摘要。" checked={draft.tray_show_usage} onChange={(value) => patch("tray_show_usage", value)} />
+              <ToggleRow label="菜单栏/托盘显示金额" description="显示估算成本和币种。" checked={draft.tray_show_cost} onChange={(value) => patch("tray_show_cost", value)} />
+              <SettingRow label="额度显示" description="配额卡片显示已用或剩余。">
+                <select value={draft.allowance_display} onChange={(event) => patch("allowance_display", event.target.value as AppSettings["allowance_display"])} className={inputCls}>
+                  <option value="used">已用</option>
+                  <option value="left">剩余</option>
+                </select>
+              </SettingRow>
+              <SettingRow label="币种" description="成本展示币种；价格在模型价格页维护。">
+                <input value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} maxLength={3} className={`${inputCls} w-24`} />
+              </SettingRow>
+              <SettingRow label="一天从几点开始" description="日统计和告警的切分时间。">
+                <select value={draft.day_start} onChange={(event) => patch("day_start", Number(event.target.value))} className={inputCls}>
+                  {Array.from({ length: 7 }, (_, hour) => <option key={hour} value={hour}>{String(hour).padStart(2, "0")}:00</option>)}
+                </select>
+              </SettingRow>
+              <SettingRow label="数字单位" description="K/M/B 或 万/亿。">
+                <select value={draft.number_units} onChange={(event) => patch("number_units", event.target.value as AppSettings["number_units"])} className={inputCls}>
+                  <option value="compact">K / M / B</option>
+                  <option value="chinese">万 / 亿</option>
+                </select>
+              </SettingRow>
+            </SettingsCard>
 
-          <SettingsCard title="告警与配额" description="阈值、去重和通知通道。">
-            <InfoRow
-              label="每日成本阈值"
-              value={
-                alertSettings?.daily_cost != null
-                  ? `${currency} ${alertSettings.daily_cost}`
-                  : "未设置"
-              }
-            />
-            <InfoRow
-              label="每日 Token 阈值"
-              value={alertSettings?.daily_tokens?.toLocaleString() ?? "未设置"}
-            />
-            <InfoRow
-              label="配额剩余阈值"
-              value={
-                alertSettings?.quota_percent != null
-                  ? `${alertSettings.quota_percent}%`
-                  : "未设置"
-              }
-            />
-            <LinkRow label="编辑用量告警" value="成本、Token、配额、Webhook" href="/usage" />
-            <LinkRow label="配额历史" value="按账号和窗口查看历史读数" href="/usage" />
-          </SettingsCard>
+            <SettingsCard title="刷新" description="自动读取 Provider 配额和余额。">
+              <SettingRow label="刷新方式" description="自动会在后台按间隔读取；仅手动只响应按钮。">
+                <select value={draft.quota_refresh_mode} onChange={(event) => patch("quota_refresh_mode", event.target.value as AppSettings["quota_refresh_mode"])} className={inputCls}>
+                  <option value="auto">自动</option>
+                  <option value="manual">仅手动</option>
+                </select>
+              </SettingRow>
+              <SettingRow label="刷新间隔" description="自动模式下的读取间隔，单位分钟。">
+                <input type="number" min={1} max={1440} value={draft.quota_refresh_minutes} onChange={(event) => patch("quota_refresh_minutes", Number(event.target.value))} className={`${inputCls} w-24`} />
+              </SettingRow>
+              <p className="text-xs text-text-secondary">自动刷新在 API 进程内运行；仅手动时可在供应商账号卡片点“刷新余额”。</p>
+            </SettingsCard>
+          </div>
+
+          {alertSettings && (
+            <SettingsCard title="提醒" description="额度、余额、重置、任务完成和通知通道。">
+              <div className="grid gap-3 md:grid-cols-4">
+                <ToggleRow label="启用提醒" checked={Boolean(alertSettings.enabled)} onChange={(value) => setAlertSettings({ ...alertSettings, enabled: value })} />
+                <SettingRow label="每日成本"><input type="number" min={0} value={alertSettings.daily_cost ?? ""} onChange={(event) => setAlertSettings({ ...alertSettings, daily_cost: event.target.value ? Number(event.target.value) : null })} className={inputCls} /></SettingRow>
+                <SettingRow label="每日 Token"><input type="number" min={0} value={alertSettings.daily_tokens ?? ""} onChange={(event) => setAlertSettings({ ...alertSettings, daily_tokens: event.target.value ? Number(event.target.value) : null })} className={inputCls} /></SettingRow>
+                <SettingRow label="额度剩余 %"><input type="number" min={0} max={100} value={alertSettings.quota_percent ?? ""} onChange={(event) => setAlertSettings({ ...alertSettings, quota_percent: event.target.value ? Number(event.target.value) : null })} className={inputCls} /></SettingRow>
+                <SettingRow label="低余额阈值"><input type="number" min={0} value={alertSettings.balance_threshold ?? ""} onChange={(event) => setAlertSettings({ ...alertSettings, balance_threshold: event.target.value ? Number(event.target.value) : null })} className={inputCls} /></SettingRow>
+                <SettingRow label="重置提醒">
+                  <label className="flex items-center gap-2 text-xs text-text-secondary"><input type="checkbox" checked={Boolean(alertSettings.reset_reminder)} onChange={(event) => setAlertSettings({ ...alertSettings, reset_reminder: event.target.checked })} />提前</label>
+                  <select value={alertSettings.reset_hours} onChange={(event) => setAlertSettings({ ...alertSettings, reset_hours: Number(event.target.value) })} className={inputCls}><option value={12}>12 小时</option><option value={24}>24 小时</option><option value={48}>48 小时</option></select>
+                </SettingRow>
+                <SettingRow label="任务完成提醒">
+                  <label className="flex items-center gap-2 text-xs text-text-secondary"><input type="checkbox" checked={Boolean(alertSettings.task_done_reminder)} onChange={(event) => setAlertSettings({ ...alertSettings, task_done_reminder: event.target.checked })} />延迟</label>
+                  <select value={alertSettings.task_done_delay_minutes} onChange={(event) => setAlertSettings({ ...alertSettings, task_done_delay_minutes: Number(event.target.value) })} className={inputCls}><option value={0}>立即</option><option value={1}>1 分钟</option><option value={3}>3 分钟</option><option value={10}>10 分钟</option></select>
+                </SettingRow>
+                <SettingRow label="Webhook URL"><input value={alertSettings.webhook_url ?? ""} onChange={(event) => setAlertSettings({ ...alertSettings, webhook_url: event.target.value })} className={inputCls} /></SettingRow>
+              </div>
+              <div className="grid gap-2 md:grid-cols-2">
+                <input value={channelValues.bark_url ?? ""} onChange={(event) => patchChannel("bark_url", event.target.value)} placeholder="Bark URL" className={inputCls} />
+                <input value={channelValues.telegram_bot_token ?? ""} onChange={(event) => patchChannel("telegram_bot_token", event.target.value)} placeholder="Telegram Bot Token" className={inputCls} />
+                <input value={channelValues.telegram_chat_id ?? ""} onChange={(event) => patchChannel("telegram_chat_id", event.target.value)} placeholder="Telegram Chat ID" className={inputCls} />
+                <input value={channelValues.discord_webhook ?? ""} onChange={(event) => patchChannel("discord_webhook", event.target.value)} placeholder="Discord Webhook" className={inputCls} />
+                <input value={channelValues.pushover_token ?? ""} onChange={(event) => patchChannel("pushover_token", event.target.value)} placeholder="Pushover Token" className={inputCls} />
+                <input value={channelValues.pushover_user ?? ""} onChange={(event) => patchChannel("pushover_user", event.target.value)} placeholder="Pushover User" className={inputCls} />
+                <input value={channelValues.dingtalk_webhook ?? ""} onChange={(event) => patchChannel("dingtalk_webhook", event.target.value)} placeholder="DingTalk Webhook" className={inputCls} />
+                <input value={channelValues.serverchan_key ?? ""} onChange={(event) => patchChannel("serverchan_key", event.target.value)} placeholder="ServerChan Key" className={inputCls} />
+              </div>
+              <button type="button" onClick={() => void handleSaveUsage()} disabled={busy} className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50">保存额度设置</button>
+            </SettingsCard>
+          )}
         </div>
       )}
 

@@ -518,6 +518,9 @@ export interface AlertSettings {
   channels_json: string;
   reset_reminder: boolean | number;
   task_done_reminder: boolean | number;
+  balance_threshold: number | null;
+  reset_hours: number;
+  task_done_delay_minutes: number;
   updated_at: string;
 }
 
@@ -547,6 +550,9 @@ export async function updateAlertSettings(
     channels_json: string;
     reset_reminder: boolean;
     task_done_reminder: boolean;
+    balance_threshold: number;
+    reset_hours: number;
+    task_done_delay_minutes: number;
   }>
 ): Promise<AlertSettings> {
   return fetchJson<{ settings: AlertSettings }>(

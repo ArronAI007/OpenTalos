@@ -99,6 +99,9 @@ CREATE TABLE IF NOT EXISTS usage_alert_settings (
   channels_json TEXT NOT NULL DEFAULT '{}',
   reset_reminder INTEGER NOT NULL DEFAULT 0,
   task_done_reminder INTEGER NOT NULL DEFAULT 0,
+  balance_threshold REAL,
+  reset_hours INTEGER NOT NULL DEFAULT 24,
+  task_done_delay_minutes INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS usage_alerts (
@@ -154,6 +157,9 @@ class ControlPlaneStore:
                 ("channels_json", "ALTER TABLE usage_alert_settings ADD COLUMN channels_json TEXT NOT NULL DEFAULT '{}'"),
                 ("reset_reminder", "ALTER TABLE usage_alert_settings ADD COLUMN reset_reminder INTEGER NOT NULL DEFAULT 0"),
                 ("task_done_reminder", "ALTER TABLE usage_alert_settings ADD COLUMN task_done_reminder INTEGER NOT NULL DEFAULT 0"),
+                ("balance_threshold", "ALTER TABLE usage_alert_settings ADD COLUMN balance_threshold REAL"),
+                ("reset_hours", "ALTER TABLE usage_alert_settings ADD COLUMN reset_hours INTEGER NOT NULL DEFAULT 24"),
+                ("task_done_delay_minutes", "ALTER TABLE usage_alert_settings ADD COLUMN task_done_delay_minutes INTEGER NOT NULL DEFAULT 0"),
             ):
                 if column not in alert_columns:
                     connection.execute(statement)
@@ -936,6 +942,9 @@ class ControlPlaneStore:
         channels_json: str | None = None,
         reset_reminder: bool | None = None,
         task_done_reminder: bool | None = None,
+        balance_threshold: float | None = None,
+        reset_hours: int | None = None,
+        task_done_delay_minutes: int | None = None,
     ) -> dict[str, Any]:
         fields: list[str] = []
         values: list[Any] = []
@@ -948,6 +957,9 @@ class ControlPlaneStore:
             ("quota_percent", quota_percent),
             ("webhook_url", webhook_url),
             ("channels_json", channels_json),
+            ("balance_threshold", balance_threshold),
+            ("reset_hours", reset_hours),
+            ("task_done_delay_minutes", task_done_delay_minutes),
         ):
             if value is not None:
                 fields.append(f"{column} = ?")
