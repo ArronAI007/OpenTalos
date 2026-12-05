@@ -258,6 +258,19 @@ export function ModelControlPlane() {
     }
   };
 
+  const handleRefreshAccountQuota = async (accountId: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await refreshProviderQuotas(accountId);
+      setQuotas(await listQuotaSnapshots());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "读取余额失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleDiscover = async (accountId: string) => {
     setBusy(true);
     setError(null);
@@ -815,15 +828,23 @@ export function ModelControlPlane() {
                   </span>
                 </div>
                 {trend.length > 0 && (
-                  <div className="mt-2 flex h-8 items-end gap-1" title="最近 7 天 Token">
-                    {trend.map((item) => (
-                      <div
-                        key={item.day}
-                        title={`${item.day}: ${item.total_tokens} tokens`}
-                        className="flex-1 rounded-sm bg-accent/25"
-                        style={{ height: `${Math.max(8, (item.total_tokens / trendMax) * 100)}%` }}
-                      />
-                    ))}
+                  <div className="mt-2 rounded-lg bg-sidebar/60 px-2 py-1.5">
+                    <div className="mb-1 flex items-center justify-between text-[10px] text-text-secondary">
+                      <span>最近 7 天 Token</span>
+                      <span>{trend.reduce((sum, item) => sum + item.total_tokens, 0)}</span>
+                    </div>
+                    <div className="flex h-7 items-end gap-1" title="最近 7 天 Token">
+                      {trend.map((item) => (
+                        <div key={item.day} className="flex flex-1 flex-col items-center gap-0.5">
+                          <div
+                            title={`${item.day}: ${item.total_tokens} tokens`}
+                            className="w-full rounded-sm bg-accent/35"
+                            style={{ height: `${Math.max(4, (item.total_tokens / trendMax) * 24)}px` }}
+                          />
+                          <span className="text-[8px] text-text-secondary">{item.day.slice(5)}</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
                 <label className="mt-2 block text-xs text-text-secondary">
@@ -847,7 +868,11 @@ export function ModelControlPlane() {
                     accountQuotas.slice(0, 3).map((quota) => (
                       <div key={quota.id} className="flex justify-between gap-2">
                         <span>{quotaWindowLabel(quota.window_name)}</span>
-                        <span className="tabular-nums">{quota.remaining}/{quota.limit_value} {quota.unit}</span>
+                        <span className="tabular-nums">
+                          {quota.window_name.startsWith("balance")
+                            ? `${quota.remaining} ${quota.unit}`
+                            : `${quota.remaining}/${quota.limit_value} ${quota.unit}`}
+                        </span>
                       </div>
                     ))
                   ) : (
@@ -861,6 +886,7 @@ export function ModelControlPlane() {
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button type="button" onClick={() => startEdit(account)} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-sidebar">配置</button>
+                  <button type="button" onClick={() => void handleRefreshAccountQuota(account.id)} disabled={busy} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-sidebar disabled:opacity-50">刷新余额</button>
                   <button type="button" onClick={() => void handleDiscover(account.id)} disabled={busy} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-sidebar disabled:opacity-50">刷新模型</button>
                   <button type="button" onClick={() => void handleToggle(account)} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-sidebar">{account.enabled ? "停用" : "启用"}</button>
                 </div>
@@ -1248,6 +1274,7 @@ export function ModelControlPlane() {
 
 function quotaWindowLabel(name: string): string {
   const value = name.toLowerCase();
+  if (value.startsWith("balance")) return "余额";
   if (value.includes("5h") || value.includes("hour") || value.includes("session")) return "5 小时";
   if (value.includes("week") || value.includes("7d") || value.includes("周")) return "本周";
   if (value.includes("month") || value.includes("30d") || value.includes("月")) return "本月";
