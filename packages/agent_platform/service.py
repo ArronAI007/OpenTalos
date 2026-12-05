@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import datetime
 import shlex
 import subprocess
 from collections.abc import Callable, Sequence
@@ -358,6 +360,63 @@ class AgentPlatformService:
             )
         backups.sort(key=lambda item: item["created_at"], reverse=True)
         return backups
+
+    def export_backups(self) -> dict[str, Any]:
+        backups: list[dict[str, Any]] = []
+        for backup in self.store.list_backups():
+            content = backup.get("content")
+            backups.append(
+                {
+                    "agent_id": backup["agent_id"],
+                    "path": backup["path"],
+                    "existed": bool(backup.get("existed")),
+                    "content_b64": base64.b64encode(content).decode("ascii")
+                    if isinstance(content, bytes)
+                    else None,
+                    "mode": backup.get("mode"),
+                    "created_at": backup["created_at"],
+                }
+            )
+        return {
+            "schema": "opentalos-agent-backups-v1",
+            "exported_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "backups": backups,
+        }
+
+    def import_backups(self, payload: dict[str, Any]) -> int:
+        if not isinstance(payload, dict) or payload.get("schema") != "opentalos-agent-backups-v1":
+            raise AgentPlatformValidationError("unsupported backup archive schema")
+        backups = payload.get("backups")
+        if not isinstance(backups, list):
+            raise AgentPlatformValidationError("backup archive has no backups list")
+        imported = 0
+        for entry in backups:
+            if not isinstance(entry, dict):
+                continue
+            agent_id = str(entry.get("agent_id") or "").strip()
+            path = str(entry.get("path") or "").strip()
+            if not agent_id or not path:
+                continue
+            content = None
+            raw = entry.get("content_b64")
+            if raw is not None:
+                try:
+                    content = base64.b64decode(str(raw), validate=True)
+                except (ValueError, TypeError):
+                    continue
+            mode = entry.get("mode")
+            if mode is not None and not isinstance(mode, int):
+                mode = None
+            self.store.import_backup(
+                agent_id=agent_id,
+                path=path,
+                existed=bool(entry.get("existed")),
+                content=content,
+                mode=mode,
+                created_at=str(entry.get("created_at") or "") or None,
+            )
+            imported += 1
+        return imported
 
     def restore_backup(self, backup_id: str) -> dict[str, Any]:
         backup = self.store.get_backup(backup_id)

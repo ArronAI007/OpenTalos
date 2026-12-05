@@ -15,6 +15,8 @@ import {
   applyAgentLibraryItem,
   createAgentLibraryItem,
   deleteAgentLibraryItem,
+  exportAgentBackups,
+  importAgentBackups,
   listAgentBackups,
   listAgentCatalog,
   listAgentLibrary,
@@ -97,6 +99,7 @@ const GENERAL_NAV: NavItem[] = [
 
 const LIBRARY_SECTIONS: Partial<Record<SectionId, AgentLibraryKind>> = {
   instructions: "instructions",
+  mcp: "mcp",
   hooks: "hooks",
   environment: "env",
   subagents: "subagents",
@@ -105,7 +108,7 @@ const LIBRARY_SECTIONS: Partial<Record<SectionId, AgentLibraryKind>> = {
 
 const SECTION_DESCRIPTIONS: Record<SectionId, string> = {
   agents: "查看本机安装的 Agent、能力边界和可管理资源。",
-  instructions: "管理可被 Codex、Claude Code、Gemini CLI 和 OpenCode 使用的指令。",
+  instructions: "每条指令是一个可独立分配给 Agent 的集合；同一 Agent 可叠加多条。",
   memory: "管理所有 Agent 共用的长期记忆。",
   mcp: "查看和启停接入 OpenTalos 的 MCP 服务器。",
   skills: "查看和管理 OpenTalos 技能。",
@@ -264,6 +267,45 @@ export default function ResourcesPage() {
     }
   };
 
+  const exportBackupArchive = async () => {
+    setBackupBusy(true);
+    setNotice(null);
+    try {
+      const payload = await exportAgentBackups();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `opentalos-agent-backups-${new Date()
+        .toISOString()
+        .slice(0, 10)}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      setNotice("备份归档已导出");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "导出备份失败");
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const importBackupArchive = async (file: File) => {
+    setBackupBusy(true);
+    setNotice(null);
+    try {
+      const payload = JSON.parse(await file.text()) as Record<string, unknown>;
+      const result = await importAgentBackups(payload);
+      setBackups(await listAgentBackups());
+      setNotice(`已导入 ${result.imported} 份备份`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "导入备份失败");
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
   const restoreBackups = async (backupId: string, agentName: string) => {
     if (!window.confirm(`恢复 ${agentName} 的这个备份？当前配置会被覆盖。`)) {
       return;
@@ -393,6 +435,8 @@ export default function ResourcesPage() {
           backups={backups}
           busy={backupBusy}
           onRestore={(backupId, agentName) => void restoreBackups(backupId, agentName)}
+          onExport={() => void exportBackupArchive()}
+          onImport={(file) => void importBackupArchive(file)}
         />
       )}
 
@@ -459,6 +503,22 @@ export default function ResourcesPage() {
               servers={mcpServers}
               query={needle}
               onToggle={toggleMcp}
+              onImport={async (server) => {
+                try {
+                  const item = await createAgentLibraryItem({
+                    kind: "mcp",
+                    name: server.name,
+                    content: JSON.stringify(server.config),
+                  });
+                  setLibrary((current) => [item, ...current]);
+                } catch (reason) {
+                  setError(
+                    reason instanceof Error
+                      ? reason.message
+                      : "导入 MCP 资源失败"
+                  );
+                }
+              }}
             />
           )}
 
@@ -545,10 +605,14 @@ function BackupsPanel({
   backups,
   busy,
   onRestore,
+  onExport,
+  onImport,
 }: {
   backups: AgentBackup[] | null;
   busy: boolean;
   onRestore: (backupId: string, agentName: string) => void;
+  onExport: () => void;
+  onImport: (file: File) => void;
 }) {
   if (backups === null) {
     return (
@@ -568,10 +632,39 @@ function BackupsPanel({
   }
   return (
     <div className="mb-4 rounded-lg border border-border bg-surface p-4">
-      <h2 className="text-sm font-medium">备份与恢复</h2>
-      <p className="mt-1 text-xs text-text-secondary">
-        每次写入 Agent 配置前都会保留一个版本，最多 30 份/路径。恢复会覆盖当前文件。
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-medium">备份与恢复</h2>
+          <p className="mt-1 text-xs text-text-secondary">
+            每次写入 Agent 配置前都会保留一个版本，最多 30 份/路径。恢复会覆盖当前文件。
+            导出文件包含 Agent 配置原文，请妥善保存。
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onExport}
+            className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar disabled:opacity-40"
+          >
+            导出归档
+          </button>
+          <label className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">
+            导入归档
+            <input
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              disabled={busy}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) onImport(file);
+              }}
+            />
+          </label>
+        </div>
+      </div>
       {groups.size === 0 ? (
         <p className="py-3 text-sm text-text-secondary">还没有备份。</p>
       ) : (
@@ -856,10 +949,12 @@ function MCPPanel({
   servers,
   query,
   onToggle,
+  onImport,
 }: {
   servers: MCPServer[];
   query: string;
   onToggle: (server: MCPServer) => Promise<void>;
+  onImport: (server: MCPServer) => Promise<void>;
 }) {
   const filtered = servers.filter(
     (server) =>
@@ -894,6 +989,13 @@ function MCPPanel({
             }`}
           >
             {server.enabled ? "已启用" : "已停用"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void onImport(server)}
+            className="rounded-lg border border-border px-2 py-1 text-xs hover:bg-sidebar"
+          >
+            导入资源库
           </button>
         </div>
       ))}

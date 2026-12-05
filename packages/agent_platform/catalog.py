@@ -140,9 +140,10 @@ _GEMINI = AgentDefinition(
         "skills": "~/.gemini/skills/{name}/SKILL.md",
         "subagents": "~/.gemini/agents/{name}.md",
         "commands": "~/.gemini/commands/{name}.md",
+        "hooks": "~/.gemini/settings.json",
     },
     catalog_source="",
-    capabilities=("models", "instructions", "mcp", "skills", "subagents"),
+    capabilities=("models", "instructions", "mcp", "skills", "subagents", "hooks"),
 )
 
 _PI = AgentDefinition(
@@ -166,9 +167,10 @@ _PI = AgentDefinition(
         "instructions": "~/.pi/agent/AGENTS.md",
         "skills": "~/.pi/agent/skills/{name}/SKILL.md",
         "subagents": "~/.pi/agent/agents/{name}.md",
+        "env": "~/.pi/agent/extensions/opentalos-env.ts",
     },
     catalog_source="",
-    capabilities=("models", "instructions", "skills", "subagents"),
+    capabilities=("models", "instructions", "skills", "subagents", "env"),
 )
 
 _OPENCODE = AgentDefinition(

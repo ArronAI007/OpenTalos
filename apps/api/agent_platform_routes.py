@@ -184,6 +184,18 @@ def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
     async def backups() -> dict:
         return {"backups": await asyncio.to_thread(service.list_backups)}
 
+    @router.get("/backups/export")
+    async def export_backups() -> dict:
+        return await asyncio.to_thread(service.export_backups)
+
+    @router.post("/backups/import")
+    async def import_backups(body: dict) -> dict:
+        try:
+            imported = await asyncio.to_thread(service.import_backups, body)
+        except AgentPlatformValidationError as error:
+            raise HTTPException(400, str(error)) from error
+        return {"imported": imported}
+
     @router.post("/backups/{backup_id}/restore")
     async def restore_backup(backup_id: str) -> dict:
         try:

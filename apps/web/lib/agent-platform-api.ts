@@ -317,6 +317,26 @@ export async function syncAgentLibrary(): Promise<AgentLibrarySyncResult> {
   );
 }
 
+export async function exportAgentBackups(): Promise<Record<string, unknown>> {
+  return fetchJson<Record<string, unknown>>(
+    `${AGENT_PLATFORM_API_URL}/api/agent-platform/backups/export`,
+    { cache: "no-store" }
+  );
+}
+
+export async function importAgentBackups(
+  payload: Record<string, unknown>
+): Promise<{ imported: number }> {
+  return fetchJson<{ imported: number }>(
+    `${AGENT_PLATFORM_API_URL}/api/agent-platform/backups/import`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
 export async function restoreAgentBackup(backupId: string): Promise<{
   status: string;
   agent_id: string;

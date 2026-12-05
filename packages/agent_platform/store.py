@@ -406,6 +406,37 @@ class AgentPlatformStore:
             ).fetchall()
         return [_backup_row(row) for row in rows]
 
+    def import_backup(
+        self,
+        *,
+        agent_id: str,
+        path: str,
+        existed: bool,
+        content: bytes | None,
+        mode: int | None,
+        created_at: str | None = None,
+    ) -> dict[str, Any]:
+        backup_id = uuid.uuid4().hex
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO agent_platform_backups"
+                " (id, agent_id, path, existed, content, mode, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    backup_id,
+                    agent_id,
+                    path,
+                    int(bool(existed)),
+                    content,
+                    mode,
+                    created_at or _now(),
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM agent_platform_backups WHERE id = ?", (backup_id,)
+            ).fetchone()
+        return _backup_row(row)
+
     def get_backup(self, backup_id: str) -> dict[str, Any] | None:
         with self._connect() as connection:
             row = connection.execute(

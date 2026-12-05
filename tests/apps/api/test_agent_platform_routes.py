@@ -274,3 +274,29 @@ async def test_agent_platform_restores_a_specific_backup_version(
     )
     assert restored.status_code == 200
     assert target.read_text(encoding="utf-8") == "old instructions\n"
+
+
+async def test_agent_platform_exports_and_imports_backup_archive(
+    agent_platform_api, tmp_path: Path
+) -> None:
+    created = await agent_platform_api.post(
+        "/api/agent-platform/library",
+        json={"kind": "instructions", "name": "Rules", "content": "Archive me."},
+    )
+    item = created.json()
+    applied = await agent_platform_api.post(
+        f"/api/agent-platform/agents/codex/library/{item['id']}/apply"
+    )
+    assert applied.status_code == 200
+
+    exported = await agent_platform_api.get("/api/agent-platform/backups/export")
+    assert exported.status_code == 200
+    archive = exported.json()
+    assert archive["schema"] == "opentalos-agent-backups-v1"
+    assert archive["backups"]
+
+    imported = await agent_platform_api.post(
+        "/api/agent-platform/backups/import", json=archive
+    )
+    assert imported.status_code == 200
+    assert imported.json()["imported"] == len(archive["backups"])

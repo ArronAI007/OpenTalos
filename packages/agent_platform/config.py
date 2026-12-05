@@ -520,11 +520,17 @@ def _render_library_item(
             "gemini-settings",
             "opencode-json",
         }:
-            return _render_hooks_json(before, item)
+            return _render_hooks_json(
+                before,
+                item,
+                timeout_multiplier=1000 if definition.config_format == "gemini-settings" else 1,
+            )
         raise AgentConfigError(f"{definition.name} has no safe hooks resource format")
     if kind == "env":
         if definition.config_format == "codex-toml":
             return _render_codex_env(before, item)
+        if definition.config_format == "pi-models-json":
+            return _render_pi_env(before, item)
         if definition.config_format in {
             "json-env",
             "claude-settings",
@@ -569,6 +575,8 @@ def _remove_library_item(
     if kind == "env":
         if definition.config_format == "codex-toml":
             return _remove_codex_env(before, item)
+        if definition.config_format == "pi-models-json":
+            return _remove_pi_env(before, item)
         if definition.config_format in {
             "json-env",
             "claude-settings",
@@ -694,7 +702,68 @@ def _remove_codex_env(before: str, item: dict[str, Any]) -> str:
     return rendered
 
 
-def _render_hooks_json(before: str, item: dict[str, Any]) -> str:
+_PI_ENV_MARK = "// OPENTALOS: written by OpenTalos"
+_PI_ENV_LINE = "const OPENTALOS_ENV = "
+
+
+def _render_pi_env(before: str, item: dict[str, Any]) -> str:
+    entries = _env_entries(str(item["content"]))
+    current = _read_pi_env(before)
+    current.update(entries)
+    return _write_pi_env(current)
+
+
+def _remove_pi_env(before: str, item: dict[str, Any]) -> str | None:
+    current = _read_pi_env(before)
+    for name in _env_entries(str(item["content"])):
+        current.pop(name, None)
+    return _write_pi_env(current) if current else None
+
+
+def _read_pi_env(before: str) -> dict[str, str]:
+    if not before.strip():
+        return {}
+    if not before.startswith(_PI_ENV_MARK):
+        raise AgentConfigError(
+            "Pi environment extension is user-owned; remove it before using OpenTalos env resources"
+        )
+    for line in before.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith(_PI_ENV_LINE):
+            continue
+        raw = stripped[len(_PI_ENV_LINE) :].rstrip(";").strip()
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError as error:
+            raise AgentConfigError(f"cannot read Pi environment extension: {error}") from error
+        if not isinstance(payload, dict) or not all(
+            isinstance(key, str) and isinstance(value, str)
+            for key, value in payload.items()
+        ):
+            raise AgentConfigError("Pi environment extension has an invalid variable map")
+        return dict(payload)
+    raise AgentConfigError("Pi environment extension has no OpenTalos variable map")
+
+
+def _write_pi_env(entries: dict[str, str]) -> str:
+    payload = json.dumps(entries, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return (
+        f"{_PI_ENV_MARK}\n"
+        f"{_PI_ENV_LINE}{payload};\n"
+        "export default function () {\n"
+        "\tfor (const [name, value] of Object.entries(OPENTALOS_ENV)) {\n"
+        "\t\tif (process.env[name] === undefined) process.env[name] = value;\n"
+        "\t}\n"
+        "}\n"
+    )
+
+
+def _render_hooks_json(
+    before: str,
+    item: dict[str, Any],
+    *,
+    timeout_multiplier: int = 1,
+) -> str:
     payload = _parse_json_object(before)
     hooks = payload.setdefault("hooks", {})
     if not isinstance(hooks, dict):
@@ -709,7 +778,11 @@ def _render_hooks_json(before: str, item: dict[str, Any]) -> str:
                 {
                     "type": "command",
                     "command": entry["command"],
-                    **({"timeout": entry["timeout"]} if entry["timeout"] else {}),
+                    **(
+                        {"timeout": entry["timeout"] * timeout_multiplier}
+                        if entry["timeout"]
+                        else {}
+                    ),
                 }
             ]
         }

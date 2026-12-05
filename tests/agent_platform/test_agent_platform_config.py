@@ -393,3 +393,86 @@ def test_codex_hooks_json_resource_merges_and_removes(tmp_path: Path) -> None:
     payload = json.loads(config.read_text(encoding="utf-8"))
     assert len(payload["hooks"]["PostToolUse"]) == 1
     assert payload["hooks"]["PostToolUse"][0]["hooks"][0]["command"] == "user-hook"
+
+
+def test_gemini_hooks_use_millisecond_timeouts(tmp_path: Path) -> None:
+    config = tmp_path / "settings.json"
+    store = AgentPlatformStore(tmp_path / "platform.db")
+    manager = AgentConfigManager(store, gateway_url="http://127.0.0.1:3421/v1")
+    definition = _resource_definition(
+        tmp_path, config_format="gemini-settings", config=config, kind="hooks"
+    )
+    item = store.create_library_item(
+        kind="hooks",
+        name="gemini-hook",
+        content=json.dumps(
+            {"event": "AfterTool", "command": "echo done", "timeout": 2}
+        ),
+    )
+
+    manager.apply_library_item(definition, item)
+    payload = json.loads(config.read_text(encoding="utf-8"))
+    assert payload["hooks"]["AfterTool"][0]["hooks"][0]["timeout"] == 2000
+
+
+def test_pi_env_extension_merges_and_removes_variables(tmp_path: Path) -> None:
+    models = tmp_path / "models.json"
+    extension = tmp_path / "extensions" / "opentalos-env.ts"
+    store = AgentPlatformStore(tmp_path / "platform.db")
+    manager = AgentConfigManager(store, gateway_url="http://127.0.0.1:3421/v1")
+    definition = AgentDefinition(
+        id="pi",
+        name="Pi",
+        commands=("pi",),
+        config_paths={"darwin": (str(models),)},
+        config_format="pi-models-json",
+        compatibility="native",
+        compatibility_path="Native adapter",
+        install_hint="pi",
+        update_plan={},
+        resource_paths={"env": str(extension)},
+        catalog_source="test",
+    )
+    first = store.create_library_item(kind="env", name="first", content="A=1")
+    second = store.create_library_item(kind="env", name="second", content="B=2")
+
+    manager.apply_library_item(definition, first)
+    manager.apply_library_item(definition, second)
+    text = extension.read_text(encoding="utf-8")
+    assert "OPENTALOS" in text
+    assert '"A":"1"' in text
+    assert '"B":"2"' in text
+
+    manager.remove_library_item(definition, first["id"])
+    text = extension.read_text(encoding="utf-8")
+    assert '"A":"1"' not in text
+    assert '"B":"2"' in text
+
+    manager.remove_library_item(definition, second["id"])
+    assert extension.exists() is False
+
+
+def test_multiple_instruction_items_coexist_and_remove_independently(tmp_path: Path) -> None:
+    config = tmp_path / "AGENTS.md"
+    store = AgentPlatformStore(tmp_path / "platform.db")
+    manager = AgentConfigManager(store, gateway_url="http://127.0.0.1:3421/v1")
+    definition = _resource_definition(
+        tmp_path, config_format="codex-toml", config=config, kind="instructions"
+    )
+    first = store.create_library_item(
+        kind="instructions", name="Team rules", content="Always test."
+    )
+    second = store.create_library_item(
+        kind="instructions", name="Style", content="Use tabs."
+    )
+
+    manager.apply_library_item(definition, first)
+    manager.apply_library_item(definition, second)
+    text = config.read_text(encoding="utf-8")
+    assert "Always test." in text
+    assert "Use tabs." in text
+
+    manager.remove_library_item(definition, first["id"])
+    text = config.read_text(encoding="utf-8")
+    assert "Always test." not in text
+    assert "Use tabs." in text
