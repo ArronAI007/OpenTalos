@@ -83,6 +83,17 @@ export const SETTINGS_NAV_ITEMS = [
   ...SETTINGS_SECURITY_NAV_ITEMS,
 ] as const;
 
+export function isNavigationItemActive(
+  pathname: string,
+  href: string
+): boolean {
+  // 任务页是“对话”的延续：从对话页或 Agent 页新建任务后都落在 /t/<id>。
+  if (href === "/") {
+    return pathname === "/" || pathname.startsWith("/t/");
+  }
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
 const RESOURCE_DETAIL_ITEMS = [
   { href: "/skills", label: "技能" },
   { href: "/mcp", label: "MCP" },
@@ -96,6 +107,9 @@ export function navigationItemForPath(pathname: string): {
 } | null {
   if (pathname === SETTINGS_NAV_ITEM.href) {
     return { section: "设置", label: SETTINGS_NAV_ITEM.label };
+  }
+  if (pathname === "/" || pathname.startsWith("/t/")) {
+    return { section: "使用", label: "对话" };
   }
   for (const group of NAVIGATION_GROUPS) {
     const item = group.items.find(

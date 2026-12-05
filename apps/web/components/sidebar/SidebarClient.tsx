@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { createProject, createTask, deleteTask, listProjects, listTasks, updateTask, type Project, type Task, type TaskPatch } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
+import { isNavigationItemActive } from "@/lib/navigation";
 import { sortTasks } from "@/lib/task-sort";
 import { partitionTasks, visibleUngrouped } from "@/lib/task-projects";
 import { TASK_TITLE_UPDATED_EVENT, type TaskTitleUpdatedDetail } from "@/lib/task-events";
@@ -70,7 +71,12 @@ interface SidebarRailProps {
 }
 
 export function SidebarRail({ busy, onCreate, onExpand, onOpenSearch, className }: SidebarRailProps) {
+  const pathname = usePathname();
   const iconBtn = "rounded-lg p-1.5 text-text-secondary hover:bg-surface hover:text-text";
+  const navCls = (href: string) =>
+    isNavigationItemActive(pathname, href)
+      ? "rounded-lg bg-surface p-1.5 text-text"
+      : iconBtn;
   return (
     <nav aria-label="主导航" className={`flex w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border bg-sidebar p-2 ${className ?? ""}`}>
       <button type="button" aria-label="打开侧栏" title="打开侧栏" onClick={onExpand} className={iconBtn}>
@@ -89,37 +95,37 @@ export function SidebarRail({ busy, onCreate, onExpand, onOpenSearch, className 
       <button type="button" aria-label="搜索任务" title="搜索任务" onClick={onOpenSearch} className={iconBtn}>
         <SearchIcon />
       </button>
-      <Link href="/" aria-label="对话" title="对话" className={iconBtn}>
+      <Link href="/" aria-label="对话" title="对话" className={navCls("/")}>
         <MessageCircleIcon />
       </Link>
-      <Link href="/agents" aria-label="Agent" title="Agent" className={iconBtn}>
+      <Link href="/agents" aria-label="Agent" title="Agent" className={navCls("/agents")}>
         <TerminalIcon />
       </Link>
-      <Link href="/conversations" aria-label="会话" title="会话" className={iconBtn}>
+      <Link href="/conversations" aria-label="会话" title="会话" className={navCls("/conversations")}>
         <MessageSquareIcon />
       </Link>
-      <Link href="/resources" aria-label="资源库" title="资源库" className={iconBtn}>
+      <Link href="/resources" aria-label="资源库" title="资源库" className={navCls("/resources")}>
         <LibraryIcon />
       </Link>
       <div className="my-1 h-px w-8 shrink-0 bg-border" />
-      <Link href="/deepresearch" aria-label="DeepResearch" title="DeepResearch" className={iconBtn}>
+      <Link href="/deepresearch" aria-label="DeepResearch" title="DeepResearch" className={navCls("/deepresearch")}>
         <TelescopeIcon />
       </Link>
-      <Link href="/agentrl" aria-label="AgentRL" title="AgentRL" className={iconBtn}>
+      <Link href="/agentrl" aria-label="AgentRL" title="AgentRL" className={navCls("/agentrl")}>
         <BeakerIcon />
       </Link>
-      <Link href="/eval" aria-label="Agent 评估" title="Agent 评估" className={iconBtn}>
+      <Link href="/eval" aria-label="Agent 评估" title="Agent 评估" className={navCls("/eval")}>
         <ChartBarIcon />
       </Link>
       <div className="my-1 h-px w-8 shrink-0 bg-border" />
-      <Link href="/usage" aria-label="用量" title="用量" className={iconBtn}>
+      <Link href="/usage" aria-label="用量" title="用量" className={navCls("/usage")}>
         <ChartBarIcon />
       </Link>
-      <Link href="/runs" aria-label="运行记录" title="运行记录" className={iconBtn}>
+      <Link href="/runs" aria-label="运行记录" title="运行记录" className={navCls("/runs")}>
         <ActivityIcon />
       </Link>
       <div className="my-1 h-px w-8 shrink-0 bg-border" />
-      <Link href="/settings" aria-label="设置" title="设置" className={iconBtn}>
+      <Link href="/settings" aria-label="设置" title="设置" className={navCls("/settings")}>
         <SettingsIcon />
       </Link>
     </nav>

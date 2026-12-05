@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   NAVIGATION_GROUPS,
+  isNavigationItemActive,
   navigationItemForPath,
 } from "./navigation";
 
@@ -25,6 +26,17 @@ describe("Magpie navigation", () => {
       "用量",
       "运行记录",
     ]);
+  });
+
+  test("treats task pages as the chat section", () => {
+    expect(isNavigationItemActive("/t/task-123", "/")).toBe(true);
+    expect(isNavigationItemActive("/t/task-123", "/agents")).toBe(false);
+    expect(isNavigationItemActive("/", "/")).toBe(true);
+    expect(isNavigationItemActive("/conversations", "/conversations")).toBe(true);
+    expect(navigationItemForPath("/t/task-123")).toEqual({
+      section: "使用",
+      label: "对话",
+    });
   });
 
   test("resolves breadcrumb metadata for nested paths", () => {

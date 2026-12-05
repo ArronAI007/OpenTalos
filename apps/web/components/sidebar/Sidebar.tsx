@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/icons";
 import {
   NAVIGATION_GROUPS,
+  isNavigationItemActive,
   SETTINGS_NAV_ITEMS,
   SETTINGS_NAV_ITEM,
   type NavigationIcon,
@@ -139,8 +140,7 @@ export function Sidebar({
               <div className="space-y-0.5">
                 {group.items.map((item) => {
                   const Icon = ICONS[item.icon];
-                  const active =
-                    pathname === item.href || pathname.startsWith(`${item.href}/`);
+                  const active = isNavigationItemActive(pathname, item.href);
                   return (
                     <Link
                       key={item.href}
