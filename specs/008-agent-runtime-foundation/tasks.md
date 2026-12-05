@@ -20,9 +20,9 @@
 
 - [x] T001 创建统一 SQLite 连接层的失败测试，覆盖 WAL、busy_timeout、foreign_keys，文件 `tests/storage/test_sqlite.py`
 - [x] T002 实现统一连接层，文件 `packages/storage/sqlite.py`
-- [ ] T003 [P] 创建 `packages/agent_runtime/__init__.py` 与包导出
-- [ ] T004 [P] 为 Session schema 迁移写失败测试，文件 `tests/agent_runtime/test_schema.py`
-- [ ] T005 实现 Session/Event/Usage/Policy/AgentRun schema 与迁移，文件 `packages/agent_runtime/schema.py`
+- [x] T003 [P] 创建 `packages/agent_runtime/__init__.py` 与包导出
+- [x] T004 [P] 为 Session schema 迁移写失败测试，文件 `tests/agent_runtime/test_schema.py`
+- [x] T005 实现 Session/Event/Usage/Policy/AgentRun schema 与迁移，文件 `packages/agent_runtime/schema.py`
 - [x] T006 将现有 `apps/api/db.py` 接入统一连接层，文件 `apps/api/db.py`
 - [x] T007 将 `packages/gateway/request_log.py` 接入统一连接层，文件 `packages/gateway/request_log.py`
 - [x] T008 将 `packages/model_platform/control_plane.py` 接入统一连接层，文件 `packages/model_platform/control_plane.py`
@@ -33,17 +33,17 @@
 
 **Purpose**: 事件、状态机、API 骨架；阻塞所有用户故事
 
-- [ ] T009 为事件追加、单调 sequence、重复事件拒绝写失败测试，文件 `tests/agent_runtime/test_events.py`
-- [ ] T010 实现事件类型、追加与游标查询，文件 `packages/agent_runtime/events.py`
-- [ ] T011 为 Session 状态机合法/非法迁移写失败测试，文件 `tests/agent_runtime/test_sessions.py`
-- [ ] T012 实现 Session/Turn/AgentRun 创建与状态迁移投影，文件 `packages/agent_runtime/sessions.py`
-- [ ] T013 为 Session API 契约写失败测试，文件 `tests/apps/api/test_session_routes.py`
-- [ ] T014 实现 Session 路由骨架（GET/列表/事件回放/取消），文件 `apps/api/session_routes.py`
-- [ ] T015 在 `apps/api/main.py` 注册 Session 路由
-- [ ] T016 为 SSE 事件流写失败测试，文件 `tests/apps/api/test_session_events.py`
-- [ ] T017 实现 SSE 流、心跳、断线游标与终态关闭，文件 `apps/api/session_routes.py`
-- [ ] T018 为崩溃恢复写失败测试，文件 `tests/agent_runtime/test_recovery.py`
-- [ ] T019 实现启动时遗留 running Session 的恢复/失败标记，文件 `packages/agent_runtime/sessions.py`
+- [x] T009 为事件追加、单调 sequence、重复事件拒绝写失败测试，文件 `tests/agent_runtime/test_events.py`
+- [x] T010 实现事件类型、追加与游标查询，文件 `packages/agent_runtime/events.py`
+- [x] T011 为 Session 状态机合法/非法迁移写失败测试，文件 `tests/agent_runtime/test_sessions.py`
+- [x] T012 实现 Session/Turn/AgentRun 创建与状态迁移投影，文件 `packages/agent_runtime/sessions.py`
+- [x] T013 为 Session API 契约写失败测试，文件 `tests/apps/api/test_session_routes.py`
+- [x] T014 实现 Session 路由骨架（GET/列表/事件回放/取消），文件 `apps/api/session_routes.py`
+- [x] T015 在 `apps/api/main.py` 注册 Session 路由
+- [x] T016 为 SSE 事件流写失败测试，文件 `tests/apps/api/test_session_events.py`
+- [x] T017 实现 SSE 流、心跳、断线游标与终态关闭，文件 `apps/api/session_routes.py`
+- [x] T018 为崩溃恢复写失败测试，文件 `tests/agent_runtime/test_recovery.py`
+- [x] T019 实现启动时遗留 running Session 的恢复/失败标记，文件 `packages/agent_runtime/sessions.py`
 
 **Checkpoint**: Session 基础能力可用，US1 可以开始。
 

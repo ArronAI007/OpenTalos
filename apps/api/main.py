@@ -55,6 +55,8 @@ from runtime import ChatRuntime  # noqa: E402
 from model_control import create_model_control_router  # noqa: E402
 from settings_routes import create_settings_router  # noqa: E402
 from model_platform.control_plane import ControlPlaneStore  # noqa: E402
+from agent_runtime.sessions import SessionStore  # noqa: E402
+from session_routes import create_session_router  # noqa: E402
 from model_platform.otlp import export_usage_otlp  # noqa: E402
 from model_platform.usage_alerts import check_usage_alerts  # noqa: E402
 from gateway.request_log import GatewayRequestLog  # noqa: E402
@@ -346,6 +348,10 @@ def create_app(
     runtime.store.bind_model_control_store(control_store)
     app.include_router(create_model_control_router(control_store, model_discovery))
     app.include_router(create_settings_router(control_store))
+    session_store = SessionStore(runtime.store.path)
+    session_store.recover_stale()
+    app.state.session_store = session_store
+    app.include_router(create_session_router(session_store))
     if agent_platform_service is None:
         catalog = load_catalog()
         agent_platform_service = AgentPlatformService(
