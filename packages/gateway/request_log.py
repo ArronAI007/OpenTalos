@@ -25,6 +25,12 @@ CREATE TABLE IF NOT EXISTS gateway_requests (
   stream INTEGER NOT NULL,
   client TEXT,
   client_name TEXT,
+  session_id TEXT,
+  turn_id TEXT,
+  agent_run_id TEXT,
+  parent_request_id TEXT,
+  attempt INTEGER NOT NULL DEFAULT 1,
+  billable INTEGER NOT NULL DEFAULT 1,
   status TEXT NOT NULL,
   http_status INTEGER,
   duration_ms INTEGER,
@@ -72,6 +78,16 @@ class GatewayRequestLog:
                 connection.execute(
                     "ALTER TABLE gateway_requests ADD COLUMN context_window INTEGER"
                 )
+            for column, statement in (
+                ("session_id", "ALTER TABLE gateway_requests ADD COLUMN session_id TEXT"),
+                ("turn_id", "ALTER TABLE gateway_requests ADD COLUMN turn_id TEXT"),
+                ("agent_run_id", "ALTER TABLE gateway_requests ADD COLUMN agent_run_id TEXT"),
+                ("parent_request_id", "ALTER TABLE gateway_requests ADD COLUMN parent_request_id TEXT"),
+                ("attempt", "ALTER TABLE gateway_requests ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1"),
+                ("billable", "ALTER TABLE gateway_requests ADD COLUMN billable INTEGER NOT NULL DEFAULT 1"),
+            ):
+                if column not in columns:
+                    connection.execute(statement)
 
     def start(
         self,
@@ -80,14 +96,32 @@ class GatewayRequestLog:
         stream: bool,
         client: str | None,
         client_name: str | None = None,
+        session_id: str | None = None,
+        turn_id: str | None = None,
+        agent_run_id: str | None = None,
+        parent_request_id: str | None = None,
+        attempt: int = 1,
     ) -> dict[str, Any]:
         request_id = uuid.uuid4().hex
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO gateway_requests"
-                " (id, created_at, model_requested, stream, client, client_name, status)"
-                " VALUES (?, ?, ?, ?, ?, ?, 'running')",
-                (request_id, _now(), model_requested, int(stream), client, client_name),
+                " (id, created_at, model_requested, stream, client, client_name,"
+                " session_id, turn_id, agent_run_id, parent_request_id, attempt, status)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running')",
+                (
+                    request_id,
+                    _now(),
+                    model_requested,
+                    int(stream),
+                    client,
+                    client_name,
+                    session_id,
+                    turn_id,
+                    agent_run_id,
+                    parent_request_id,
+                    max(1, int(attempt)),
+                ),
             )
         return self.get(request_id)
 
@@ -109,6 +143,7 @@ class GatewayRequestLog:
         cost_usd: float | None = None,
         cost_currency: str | None = None,
         error: str | None = None,
+        billable: int = 1,
     ) -> None:
         with self._connect() as connection:
             connection.execute(
@@ -117,7 +152,7 @@ class GatewayRequestLog:
                 " http_status = ?, duration_ms = ?, input_tokens = ?,"
                 " output_tokens = ?, cached_tokens = ?, reasoning_tokens = ?,"
                 " context_window = ?, cost_usd = ?, cost_currency = COALESCE(?, cost_currency),"
-                " error = ? WHERE id = ?",
+                " error = ?, billable = ? WHERE id = ?",
                 (
                     _now(),
                     status,
@@ -134,6 +169,7 @@ class GatewayRequestLog:
                     cost_usd,
                     cost_currency,
                     error,
+                    int(billable),
                     request_id,
                 ),
             )
@@ -323,6 +359,12 @@ class GatewayRequestLog:
                 "provider",
                 "account_name",
                 "client_name",
+                "session_id",
+                "turn_id",
+                "agent_run_id",
+                "parent_request_id",
+                "attempt",
+                "billable",
                 "stream",
                 "status",
                 "http_status",
@@ -350,6 +392,12 @@ class GatewayRequestLog:
                     value["provider"],
                     value["account_name"],
                     value["client_name"],
+                    value["session_id"],
+                    value["turn_id"],
+                    value["agent_run_id"],
+                    value["parent_request_id"],
+                    value["attempt"],
+                    value["billable"],
                     int(value["stream"]),
                     value["status"],
                     value["http_status"],

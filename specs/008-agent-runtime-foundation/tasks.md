@@ -90,9 +90,9 @@
 ### Implementation for User Story 2
 
 - [x] T033 [US2] 实现用量记录与 SessionUsage 投影，文件 `packages/agent_runtime/usage.py`
-- [ ] T034 [US2] 扩展 `gateway_requests` 关联/attempt/billable 字段，文件 `packages/gateway/request_log.py`
+- [x] T034 [US2] 扩展 `gateway_requests` 关联/attempt/billable 字段，文件 `packages/gateway/request_log.py`
 - [ ] T035 [US2] Gateway complete/stream 完成后写入关联与用量事件，文件 `packages/gateway/service.py`
-- [ ] T036 [US2] 实现 `/api/sessions/{id}/usage`，文件 `apps/api/session_routes.py`
+- [x] T036 [US2] 实现 `/api/sessions/{id}/usage`，文件 `apps/api/session_routes.py`
 - [x] T037 [US2] 前端 SessionMonitor 展示 Token/成本与 Provider 拆分，文件 `apps/web/components/sessions/SessionMonitor.tsx`
 
 **Checkpoint**: US1 + US2 可用，形成 MVP 账本。
@@ -107,17 +107,17 @@
 
 ### Tests for User Story 3
 
-- [ ] T038 [P] [US3] 为能力清单/策略校验写失败测试，文件 `tests/agent_runtime/test_capabilities.py`
-- [ ] T039 [P] [US3] 为能力 API 契约写失败测试，文件 `tests/apps/api/test_capability_routes.py`
-- [ ] T040 [P] [US3] 为间接调用/子 Agent 绕过写失败测试，文件 `tests/agent_runtime/test_capability_gate.py`
+- [x] T038 [P] [US3] 为能力清单/策略校验写失败测试，文件 `tests/agent_runtime/test_capabilities.py`
+- [x] T039 [P] [US3] 为能力 API 契约写失败测试，文件 `tests/apps/api/test_capability_routes.py`
+- [x] T040 [P] [US3] 为间接调用/子 Agent 绕过写失败测试，文件 `tests/agent_runtime/test_capability_gate.py`
 
 ### Implementation for User Story 3
 
-- [ ] T041 [US3] 实现 CapabilityDefinition 清单与默认策略，文件 `packages/agent_runtime/capabilities.py`
-- [ ] T042 [US3] 实现 SessionCapabilityPolicy 持久化与校验，文件 `packages/agent_runtime/capabilities.py`
-- [ ] T043 [US3] 实现 CapabilityGate 与 denied/approval 审计事件，文件 `packages/agent_runtime/capabilities.py`
-- [ ] T044 [US3] 在统一工具执行入口接入 CapabilityGate，文件 `packages/tool/`（按现有执行层定位）
-- [ ] T045 [US3] 实现 `/api/capabilities` 与 `/api/sessions/{id}/capabilities`，文件 `apps/api/capability_routes.py`
+- [x] T041 [US3] 实现 CapabilityDefinition 清单与默认策略，文件 `packages/agent_runtime/capabilities.py`
+- [x] T042 [US3] 实现 SessionCapabilityPolicy 持久化与校验，文件 `packages/agent_runtime/capabilities.py`
+- [x] T043 [US3] 实现 CapabilityGate 与 denied/approval 审计事件，文件 `packages/agent_runtime/capabilities.py`
+- [x] T044 [US3] 在统一工具执行入口接入 CapabilityGate，文件 `packages/tool/`（按现有执行层定位）
+- [x] T045 [US3] 实现 `/api/capabilities` 与 `/api/sessions/{id}/capabilities`，文件 `apps/api/capability_routes.py`
 - [ ] T046 [US3] 前端能力面板与开关，文件 `apps/web/components/sessions/CapabilityPanel.tsx`
 
 **Checkpoint**: P1 能力完成。
@@ -137,9 +137,9 @@
 
 ### Implementation for User Story 4
 
-- [ ] T049 [US4] Gateway 读取并校验关联请求头，文件 `apps/gateway/main.py`
-- [ ] T050 [US4] OpenAI/Anthropic 内部客户端传递关联头，文件 `packages/ai/`（按现有客户端定位）
-- [ ] T051 [US4] 关联字段写入请求账本与 CSV/汇总，文件 `packages/gateway/request_log.py`
+- [x] T049 [US4] Gateway 读取并校验关联请求头，文件 `apps/gateway/main.py`
+- [x] T050 [US4] OpenAI/Anthropic 内部客户端传递关联头，文件 `packages/ai/`（按现有客户端定位）
+- [x] T051 [US4] 关联字段写入请求账本与 CSV/汇总，文件 `packages/gateway/request_log.py`
 - [ ] T052 [US4] 前端请求明细增加 Session 跳转，文件 `apps/web/app/usage/page.tsx`
 
 **Checkpoint**: 关联链路可用。
@@ -154,14 +154,14 @@
 
 ### Tests for User Story 5
 
-- [ ] T053 [P] [US5] 为外部 AgentRun 创建/状态收敛写失败测试，文件 `tests/agent_runtime/test_external_runs.py`
-- [ ] T054 [P] [US5] 为外部运行事件 API 写契约测试，文件 `tests/apps/api/test_external_run_routes.py`
+- [x] T053 [P] [US5] 为外部 AgentRun 创建/状态收敛写失败测试，文件 `tests/agent_runtime/test_external_runs.py`
+- [x] T054 [P] [US5] 为外部运行事件 API 写契约测试，文件 `tests/apps/api/test_external_run_routes.py`
 
 ### Implementation for User Story 5
 
-- [ ] T055 [US5] 实现 AgentRun kind/exit_code/metadata 与状态迁移，文件 `packages/agent_runtime/sessions.py`
-- [ ] T056 [US5] 实现内部 external run 创建/事件写入 API，文件 `apps/api/session_routes.py`
-- [ ] T057 [US5] 前端时间线显示 external.stdout/stderr/exited，文件 `apps/web/components/sessions/SessionMonitor.tsx`
+- [x] T055 [US5] 实现 AgentRun kind/exit_code/metadata 与状态迁移，文件 `packages/agent_runtime/sessions.py`
+- [x] T056 [US5] 实现内部 external run 创建/事件写入 API，文件 `apps/api/session_routes.py`
+- [x] T057 [US5] 前端时间线显示 external.stdout/stderr/exited，文件 `apps/web/components/sessions/SessionMonitor.tsx`
 
 **Checkpoint**: 外部 Agent 可接入同一监控模型。
 
@@ -169,8 +169,8 @@
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T058 [P] 增加 Session 事件 30 天清理任务与测试，文件 `packages/agent_runtime/retention.py`
-- [ ] T059 [P] 增加并发写入负载脚本，文件 `scripts/check_session_write_load.py`
+- [x] T058 [P] 增加 Session 事件 30 天清理任务与测试，文件 `packages/agent_runtime/retention.py`
+- [x] T059 [P] 增加并发写入负载脚本，文件 `scripts/check_session_write_load.py`
 - [ ] T060 [P] 更新 API 文档与 quickstart 验证记录，文件 `specs/008-agent-runtime-foundation/quickstart.md`
 - [ ] T061 运行全量 pytest、Vitest、tsc、eslint
 - [ ] T062 构建安装版并执行真实 Session 烟测

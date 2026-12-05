@@ -474,6 +474,28 @@ class SessionStore:
         finally:
             connection.close()
 
+    def prune_events(self, *, days: int = 30) -> int:
+        if days < 1:
+            raise SessionValidationError("days must be >= 1")
+        cutoff = (
+            datetime.datetime.now(datetime.timezone.utc)
+            - datetime.timedelta(days=days)
+        ).isoformat()
+        connection = self._connect()
+        try:
+            cursor = connection.execute(
+                "DELETE FROM session_events WHERE created_at < ?"
+                " AND session_id IN ("
+                "  SELECT id FROM agent_sessions"
+                "  WHERE status IN ('completed', 'failed', 'cancelled')"
+                " )",
+                (cutoff,),
+            )
+            connection.commit()
+            return cursor.rowcount
+        finally:
+            connection.close()
+
     def usage_summary(self, session_id: str) -> dict[str, Any]:
         connection = self._connect()
         try:

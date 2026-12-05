@@ -69,3 +69,35 @@ def test_usage_summary_groups_by_provider_and_client(tmp_path: Path) -> None:
     }
     assert {item["provider"] for item in summary["providers"]} == {"openai", "anthropic"}
     assert summary["accounts"][0]["cost_usd"] >= 0
+
+
+def test_request_correlation_and_billing_fields(tmp_path) -> None:
+    log = GatewayRequestLog(tmp_path / "gateway.db")
+    row = log.start(
+        model_requested="deepseek/flash",
+        stream=False,
+        client="127.0.0.1",
+        client_name="opentalos-chat",
+        session_id="session-1",
+        turn_id="turn-1",
+        agent_run_id="run-1",
+        parent_request_id="req-parent",
+        attempt=2,
+    )
+    log.finish(row["id"], status="ok", billable=1)
+    stored = log.get(row["id"])
+    assert stored["session_id"] == "session-1"
+    assert stored["turn_id"] == "turn-1"
+    assert stored["agent_run_id"] == "run-1"
+    assert stored["parent_request_id"] == "req-parent"
+    assert stored["attempt"] == 2
+    assert stored["billable"] == 1
+
+    failed = log.start(
+        model_requested="deepseek/flash", stream=False, client=None
+    )
+    log.finish(failed["id"], status="error", billable=0)
+    assert log.get(failed["id"])["billable"] == 0
+    csv_text = log.export_csv()
+    assert "session_id" in csv_text
+    assert "billable" in csv_text

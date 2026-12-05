@@ -124,3 +124,67 @@ async def test_stale_sessions_are_failed_on_app_start(tmp_path: Path) -> None:
     recovered = app.state.session_store.get_session(session["id"])
     assert recovered["status"] == "failed"
     assert recovered["error"] == "process restarted before completion"
+
+
+async def test_capability_manifest_and_session_policy(session_api) -> None:
+    client, store = session_api
+    session = store.create_session("task-1")
+    manifest = await client.get("/api/capabilities")
+    assert manifest.status_code == 200
+    assert any(item["id"] == "shell" for item in manifest.json()["capabilities"])
+
+    updated = await client.put(
+        f"/api/sessions/{session['id']}/capabilities",
+        json={"capabilities": [{"id": "shell", "enabled": False}]},
+    )
+    assert updated.status_code == 200
+    shell = next(
+        item for item in updated.json()["capabilities"] if item["id"] == "shell"
+    )
+    assert shell["enabled"] is False
+    assert shell["source"] == "user"
+
+    current = await client.get(f"/api/sessions/{session['id']}/capabilities")
+    assert next(
+        item for item in current.json()["capabilities"] if item["id"] == "shell"
+    )["enabled"] is False
+
+    invalid = await client.put(
+        f"/api/sessions/{session['id']}/capabilities",
+        json={"capabilities": [{"id": "unknown", "enabled": True}]},
+    )
+    assert invalid.status_code == 400
+
+
+async def test_external_agent_run_lifecycle(session_api) -> None:
+    client, store = session_api
+    session = store.create_session("task-1")
+    created = await client.post(
+        f"/api/sessions/{session['id']}/agent-runs",
+        json={"agent_id": "codex", "kind": "external", "metadata": {"version": "1"}},
+    )
+    assert created.status_code == 201
+    run = created.json()["run"]
+    assert run["kind"] == "external"
+    assert run["status"] == "starting"
+
+    event = await client.post(
+        f"/api/sessions/{session['id']}/agent-runs/{run['id']}/events",
+        json={"type": "external.stdout", "payload": {"line": "hello"}},
+    )
+    assert event.status_code == 201
+    assert event.json()["event"]["type"] == "external.stdout"
+
+    finished = await client.post(
+        f"/api/sessions/{session['id']}/agent-runs/{run['id']}/finish",
+        json={"status": "completed", "exit_code": 0},
+    )
+    assert finished.status_code == 200
+    assert finished.json()["run"]["status"] == "completed"
+    assert finished.json()["run"]["exit_code"] == 0
+
+    missing = await client.post(
+        f"/api/sessions/{session['id']}/agent-runs/missing/events",
+        json={"type": "external.stdout", "payload": {}},
+    )
+    assert missing.status_code == 404

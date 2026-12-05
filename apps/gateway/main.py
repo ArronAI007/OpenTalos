@@ -73,6 +73,26 @@ class GeminiGenerateBody(BaseModel):
 
 _CLIENT_HEADER = "x-opentalos-client"
 _DEFAULT_LOCAL_TOKEN = "opentalos-local"
+_CORRELATION_HEADERS = {
+    "session_id": "x-opentalos-session-id",
+    "turn_id": "x-opentalos-turn-id",
+    "agent_run_id": "x-opentalos-agent-run-id",
+    "parent_request_id": "x-opentalos-parent-request-id",
+}
+
+
+def _correlation(request: Request) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for key, header in _CORRELATION_HEADERS.items():
+        raw = request.headers.get(header, "").strip()
+        if raw and len(raw) <= 128:
+            values[key] = raw
+    attempt = request.headers.get("x-opentalos-attempt", "").strip()
+    if attempt.isdigit() and int(attempt) >= 1:
+        values["attempt"] = attempt
+    return values
+_CLIENT_HEADER = "x-opentalos-client"
+_DEFAULT_LOCAL_TOKEN = "opentalos-local"
 
 
 def _request_client_name(request: Request, principal: dict[str, Any]) -> str:
@@ -196,6 +216,7 @@ def create_app(
         payload = body.model_dump(exclude_none=True)
         client = request.client.host if request.client else None
         session_key = _session_key(request)
+        correlation = _correlation(request)
         reservation = None
         settle_status = "error"
         try:
@@ -213,6 +234,7 @@ def create_app(
                     protocol="openai-chat",
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
+                    correlation=correlation,
                 )
                 stream_reservation = reservation
                 reservation = None  # 所有权移交 _settled_stream，由它按流结果结算
@@ -259,6 +281,7 @@ def create_app(
         payload = body.model_dump(exclude_none=True)
         client = request.client.host if request.client else None
         session_key = _session_key(request)
+        correlation = _correlation(request)
         reservation = None
         settle_status = "error"
         try:
@@ -273,6 +296,7 @@ def create_app(
                     protocol="openai-responses",
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
+                    correlation=correlation,
                 )
                 stream_reservation = reservation
                 reservation = None
@@ -310,6 +334,7 @@ def create_app(
         payload = body.model_dump(exclude_none=True)
         client = request.client.host if request.client else None
         session_key = _session_key(request)
+        correlation = _correlation(request)
         reservation = None
         settle_status = "error"
         try:
@@ -324,6 +349,7 @@ def create_app(
                     protocol="anthropic-messages",
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
+                    correlation=correlation,
                 )
                 stream_reservation = reservation
                 reservation = None
@@ -375,6 +401,7 @@ def create_app(
         payload["stream"] = stream_request
         client = request.client.host if request.client else None
         session_key = _session_key(request)
+        correlation = _correlation(request)
         reservation = None
         settle_status = "error"
         try:
@@ -389,6 +416,7 @@ def create_app(
                     protocol="gemini",
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
+                    correlation=correlation,
                 )
                 stream_reservation = reservation
                 reservation = None

@@ -40,6 +40,7 @@ from mcp.client import MCPConfigValidationError, MCPToolInfo, validate_server_co
 from mcp.tools import MCPTool
 from a2apeer.tools import A2ATool
 
+from agent_runtime.capabilities import CapabilityStore, capability_for_tool
 from db import ChatStore
 from suggest import suggest_followups, suggest_skill_usage_examples, suggest_title
 
@@ -59,10 +60,15 @@ class EventToolRegistry(ToolRegistry):
     __getattr__ 根本不会触发。__getattr__ 仅作兜底（含 _inner 防递归）。
     """
 
-    def __init__(self, inner: ToolRegistry) -> None:
+    def __init__(
+        self,
+        inner: ToolRegistry,
+        capability_gate: Callable[[str, dict[str, Any], str | None], Awaitable[bool]] | None = None,
+    ) -> None:
         super().__init__()
         self._inner = inner
         self.sink: EventSink | None = None
+        self.capability_gate = capability_gate
 
     def __getattr__(self, item: str) -> Any:  # 兜底：未被覆盖的属性透传到 inner
         if item == "_inner":
@@ -85,6 +91,11 @@ class EventToolRegistry(ToolRegistry):
         return self._inner.function_schemas()
 
     async def acall(self, name: str, arguments: dict[str, Any], *, call_id: str | None = None) -> ToolOutcome:
+        if self.capability_gate is not None and not await self.capability_gate(name, arguments, call_id):
+            if self.sink is not None:
+                await self.sink({"type": "tool_result", "call_id": call_id, "name": name,
+                                 "result": "Blocked by capability policy", "ok": False})
+            return ToolOutcome.error("Blocked by capability policy")
         if self.sink is not None:
             await self.sink({"type": "tool_call", "call_id": call_id, "name": name, "arguments": arguments})
         outcome = await self._inner.acall(name, arguments)
@@ -170,6 +181,8 @@ class ChatRuntime:
     ) -> None:
         self._store = store
         self._session_store = None
+        self._capability_store = CapabilityStore(store.path)
+        self._session_approvals: set[tuple[str, str]] = set()
         self._model_client = model_client  # None → 首次需要时按控制面/Gateway 构造
         self._model_control_store: ControlPlaneStore | None = None
         # 控制面默认模型存在时，Chat 通过本地 Gateway 调用，和 Codex/Pi 共用同一本账。
@@ -425,7 +438,12 @@ class ChatRuntime:
             )
         )
 
-        wrapper = EventToolRegistry(main_tools)
+        wrapper = EventToolRegistry(
+            main_tools,
+            capability_gate=lambda name, arguments, call_id: self._capability_gate(
+                task_id, name, arguments, call_id
+            ),
+        )
         self._registries[task_id] = wrapper
         return wrapper
 
@@ -434,6 +452,53 @@ class ChatRuntime:
         if self._tool_registry_factory is not None:
             return self._tool_registry_factory()
         return ToolRegistry(circuit_breaker=self._circuit_breaker, timeout_seconds=self._tool_timeout_seconds)
+
+    async def _capability_gate(
+        self,
+        task_id: str,
+        tool_name: str,
+        arguments: dict[str, Any],
+        call_id: str | None,
+    ) -> bool:
+        if self._session_store is None:
+            return True
+        session = await asyncio.to_thread(self._session_store.get_by_task, task_id)
+        if session is None:
+            return True
+        capability_id = capability_for_tool(tool_name)
+        if capability_id is None:
+            return True
+        try:
+            policy = self._capability_store.decide(session["id"], capability_id)
+        except Exception:  # noqa: BLE001 - unknown/corrupt policy must not block a turn
+            return True
+        if not policy["enabled"]:
+            try:
+                await asyncio.to_thread(
+                    self._session_store.events.append,
+                    session["id"],
+                    "tool.denied",
+                    {"tool": tool_name, "capability": capability_id, "reason": "disabled"},
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            return False
+        approval = policy.get("approval")
+        if approval == "always" or (
+            approval == "session" and (task_id, capability_id) not in self._session_approvals
+        ):
+            approved = await self._request_approval(
+                task_id,
+                ToolInvocation(
+                    call_id=call_id or "capability",
+                    tool_name=tool_name,
+                    arguments_json=json.dumps(arguments, ensure_ascii=False),
+                ),
+            )
+            if approved:
+                self._session_approvals.add((task_id, capability_id))
+            return approved
+        return True
 
     def _gate_for(self, task_id: str) -> Callable[[ToolInvocation], Awaitable[bool]]:
         async def gate(invocation: ToolInvocation) -> bool:
@@ -711,6 +776,10 @@ class ChatRuntime:
             )
             run.session_id = session["id"]
             run.turn_id = turn["id"]
+            agent.model_client.correlation_headers = {
+                "X-OpenTalos-Session-Id": session["id"],
+                "X-OpenTalos-Turn-Id": turn["id"],
+            }
         # 取舍：user 消息先落库，agent transcript 要到 arespond 末尾才补录。若在两步之间
         # 中断，DB 多出这条 user 行而缓存 agent 的 transcript 缺失；下一轮缓存命中不重放，
         # 上下文短暂缺这一句，直到 evict/重启后从 DB 重放恢复。接受此取舍。

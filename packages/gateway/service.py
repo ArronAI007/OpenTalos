@@ -129,15 +129,22 @@ class GatewayService:
         protocol: str = "openai-chat",
         session_key: str | None = None,
         candidate_filter: Callable[[Any], bool] | None = None,
+        correlation: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         started = time.monotonic()
         requested_model = str(payload.get("model") or "")
         canonical = _request_to_chat(payload, protocol)
+        correlation = correlation or {}
         logged = self.request_log.start(
             model_requested=requested_model,
             stream=False,
             client=client,
             client_name=client_name,
+            session_id=correlation.get("session_id"),
+            turn_id=correlation.get("turn_id"),
+            agent_run_id=correlation.get("agent_run_id"),
+            parent_request_id=correlation.get("parent_request_id"),
+            attempt=int(correlation.get("attempt") or 1),
         )
         attempts: list[dict[str, Any]] = []
         decision = None
@@ -226,6 +233,7 @@ class GatewayService:
                 status="error",
                 duration_ms=int((time.monotonic() - started) * 1000),
                 error=str(error),
+                billable=0,
             )
             raise error
         except Exception as error:
@@ -238,6 +246,7 @@ class GatewayService:
                 status="error",
                 duration_ms=int((time.monotonic() - started) * 1000),
                 error=str(error),
+                billable=0,
             )
             raise
 
@@ -250,15 +259,22 @@ class GatewayService:
         protocol: str = "openai-chat",
         session_key: str | None = None,
         candidate_filter: Callable[[Any], bool] | None = None,
+        correlation: dict[str, str] | None = None,
     ) -> GatewayStream:
         started = time.monotonic()
         requested_model = str(payload.get("model") or "")
         canonical = _request_to_chat(payload, protocol)
+        correlation = correlation or {}
         logged = self.request_log.start(
             model_requested=requested_model,
             stream=True,
             client=client,
             client_name=client_name,
+            session_id=correlation.get("session_id"),
+            turn_id=correlation.get("turn_id"),
+            agent_run_id=correlation.get("agent_run_id"),
+            parent_request_id=correlation.get("parent_request_id"),
+            attempt=int(correlation.get("attempt") or 1),
         )
         attempts: list[dict[str, Any]] = []
         decision = None
@@ -325,6 +341,7 @@ class GatewayService:
                 status="error",
                 duration_ms=int((time.monotonic() - started) * 1000),
                 error=str(error),
+                billable=0,
             )
             raise error
         except Exception as error:
@@ -337,6 +354,7 @@ class GatewayService:
                 status="error",
                 duration_ms=int((time.monotonic() - started) * 1000),
                 error=str(error),
+                billable=0,
             )
             raise
 

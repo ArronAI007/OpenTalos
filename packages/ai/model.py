@@ -652,6 +652,9 @@ class ModelClient:
             default_headers=default_headers,
         )
         self.last_stream_summary: StreamSummary | None = None
+        # Correlation headers are set per turn by the runtime; backends pass them as
+        # provider request headers without changing the OpenAI/Anthropic payload.
+        self.correlation_headers: dict[str, str] = {}
         self._closed = False
 
     def _ensure_open(self) -> None:
@@ -694,6 +697,10 @@ class ModelClient:
                 field_name = self._preset.reasoning_param_name or "reasoning_effort"
                 call_kwargs[field_name] = _THINKING_LEVEL_TO_REASONING_EFFORT[thinking_level]
         call_kwargs.update(kwargs)
+        if self.correlation_headers:
+            headers = dict(call_kwargs.get("extra_headers") or {})
+            headers.update(self.correlation_headers)
+            call_kwargs["extra_headers"] = headers
         return call_kwargs
 
     @staticmethod

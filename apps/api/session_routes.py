@@ -8,6 +8,7 @@ import time
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 
 from agent_runtime.sessions import (
     SessionNotFoundError,
@@ -15,6 +16,25 @@ from agent_runtime.sessions import (
     SessionValidationError,
     TERMINAL_STATUSES,
 )
+
+
+class AgentRunBody(BaseModel):
+    agent_id: str = Field(min_length=1, max_length=128)
+    kind: str = "external"
+    turn_id: str | None = None
+    parent_run_id: str | None = None
+    metadata: dict[str, object] | None = None
+
+
+class AgentRunEventBody(BaseModel):
+    type: str = Field(pattern=r"^external\.(stdout|stderr|exited)$")
+    payload: dict[str, object] = Field(default_factory=dict)
+
+
+class AgentRunFinishBody(BaseModel):
+    status: str = "completed"
+    exit_code: int | None = None
+    error: str | None = None
 
 
 def create_session_router(store: SessionStore) -> APIRouter:
@@ -110,6 +130,58 @@ def create_session_router(store: SessionStore) -> APIRouter:
             **usage,
         }
 
+    @router.post("/{session_id}/agent-runs", status_code=201)
+    async def create_agent_run(session_id: str, body: AgentRunBody) -> dict:
+        if store.get_session(session_id) is None:
+            raise HTTPException(404, "session not found")
+        try:
+            run = store.create_agent_run(
+                session_id,
+                agent_id=body.agent_id,
+                kind=body.kind,
+                turn_id=body.turn_id,
+                parent_run_id=body.parent_run_id,
+                metadata=body.metadata,
+            )
+        except SessionValidationError as error:
+            raise HTTPException(400, str(error)) from error
+        return {"run": run}
+
+    @router.post("/{session_id}/agent-runs/{run_id}/events", status_code=201)
+    async def append_agent_run_event(
+        session_id: str, run_id: str, body: AgentRunEventBody
+    ) -> dict:
+        run = store.get_agent_run(run_id)
+        if run is None or run["session_id"] != session_id:
+            raise HTTPException(404, "agent run not found")
+        event = store.events.append(
+            session_id,
+            body.type,
+            body.payload,
+            turn_id=run.get("turn_id"),
+            agent_run_id=run_id,
+        )
+        return {"event": event}
+
+    @router.post("/{session_id}/agent-runs/{run_id}/finish")
+    async def finish_agent_run(
+        session_id: str, run_id: str, body: AgentRunFinishBody
+    ) -> dict:
+        run = store.get_agent_run(run_id)
+        if run is None or run["session_id"] != session_id:
+            raise HTTPException(404, "agent run not found")
+        try:
+            finished = store.finish_agent_run(
+                run_id,
+                status=body.status,
+                exit_code=body.exit_code,
+                error=body.error,
+            )
+        except SessionValidationError as error:
+            raise HTTPException(400, str(error)) from error
+        return {"run": finished}
+
+    @router.post("/{session_id}/cancel")
     @router.post("/{session_id}/cancel")
     async def cancel_session(session_id: str) -> dict:
         try:
