@@ -70,7 +70,7 @@ def create_settings_router(store: ControlPlaneStore) -> APIRouter:
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise HTTPException(400, "url must be an http(s) URL")
         proxy = (body.proxy if body.proxy is not None else settings.effective_proxy()) or None
-        if proxy:
+        if proxy and proxy != "direct":
             checked = urlparse(proxy)
             if checked.scheme not in {"http", "https", "socks5"} or not checked.netloc:
                 raise HTTPException(400, "proxy must be an http(s)/socks5 URL")

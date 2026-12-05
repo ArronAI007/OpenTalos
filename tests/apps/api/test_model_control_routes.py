@@ -443,3 +443,14 @@ async def test_app_settings_patch_export_import_and_reset(control_api) -> None:
     assert reset.status_code == 200
     assert reset.json()["settings"]["theme"] == "system"
     assert reset.json()["settings"]["proxy"] == ""
+
+
+async def test_proxy_test_accepts_direct_without_external_network(control_api) -> None:
+    response = await control_api.post(
+        "/api/settings/proxy-test",
+        json={"proxy": "direct", "url": "http://127.0.0.1:1"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["proxy"] == "direct"
+    assert body["ok"] is False
