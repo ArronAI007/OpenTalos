@@ -41,7 +41,13 @@ const EMPTY_LIBRARY = {
   content: "",
 };
 
-export function AgentPlatformPanel() {
+export function AgentPlatformPanel({
+  focusAgentId,
+  onFocusHandled,
+}: {
+  focusAgentId?: string | null;
+  onFocusHandled?: () => void;
+} = {}) {
   const [agents, setAgents] = useState<AgentPlatformAgent[]>([]);
   const [profiles, setProfiles] = useState<AgentPlatformProfile[]>([]);
   const [library, setLibrary] = useState<AgentLibraryItem[]>([]);
@@ -108,6 +114,17 @@ export function AgentPlatformPanel() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!focusAgentId) return;
+    queueMicrotask(() => {
+      setSelectedId(focusAgentId);
+      setPreview(null);
+      setUpdatePlan(null);
+      setModelQuery("");
+      onFocusHandled?.();
+    });
+  }, [focusAgentId, onFocusHandled]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -325,7 +342,7 @@ export function AgentPlatformPanel() {
   };
 
   return (
-    <section className="mt-10 border-t border-border pt-8">
+    <section id="external-agents" className="mt-10 scroll-mt-6 border-t border-border pt-8">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold">外部 Agent 平台</h2>

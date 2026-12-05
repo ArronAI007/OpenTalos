@@ -13,7 +13,11 @@ import {
   listRoutingGroups,
 } from "@/lib/model-control-api";
 
-export function AgentQuickStart() {
+export function AgentQuickStart({
+  onSelectAgent,
+}: {
+  onSelectAgent?: (agentId: string) => void;
+}) {
   const [providerCount, setProviderCount] = useState(0);
   const [groups, setGroups] = useState(0);
   const [agents, setAgents] = useState<AgentPlatformAgent[]>([]);
@@ -72,21 +76,22 @@ export function AgentQuickStart() {
           action={
             <div className="flex flex-wrap gap-1.5">
               {visibleAgents.map((agent) => (
-                <Link
+                <button
                   key={agent.id}
-                  href="/agents"
+                  type="button"
+                  onClick={() => onSelectAgent?.(agent.id)}
                   className="rounded-full border border-border px-2.5 py-1 text-xs text-text-secondary hover:bg-sidebar"
                 >
                   {agent.name}
-                </Link>
+                </button>
               ))}
               {agents.length > visibleAgents.length && (
-                <Link
-                  href="/agents"
-                  className="rounded-full border border-border px-2.5 py-1 text-xs text-text-secondary"
+                <a
+                  href="#external-agents"
+                  className="rounded-full border border-border px-2.5 py-1 text-xs text-text-secondary hover:bg-sidebar"
                 >
                   还有 {agents.length - visibleAgents.length} 个
-                </Link>
+                </a>
               )}
               {agents.length === 0 && (
                 <span className="text-xs text-text-secondary">下方“外部 Agent 平台”可重新发现。</span>

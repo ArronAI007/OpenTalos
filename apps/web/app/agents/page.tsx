@@ -23,6 +23,7 @@ export default function AgentsPage() {
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [focusAgentId, setFocusAgentId] = useState<string | null>(null);
 
   useEffect(() => {
     listCustomAgents()
@@ -79,7 +80,14 @@ export default function AgentsPage() {
   return (
     <section className="p-6">
       <h1 className="mb-4 text-xl font-semibold">Agent</h1>
-      <AgentQuickStart />
+      <AgentQuickStart
+        onSelectAgent={(agentId) => {
+          setFocusAgentId(agentId);
+          document
+            .getElementById("external-agents")
+            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }}
+      />
 
       <div className="mb-6 rounded-xl border border-border bg-surface p-4">
         <h2 className="mb-2 text-sm font-medium">创建自建 Agent</h2>
@@ -158,7 +166,10 @@ export default function AgentsPage() {
           ))}
         </ul>
       )}
-      <AgentPlatformPanel />
+      <AgentPlatformPanel
+        focusAgentId={focusAgentId}
+        onFocusHandled={() => setFocusAgentId(null)}
+      />
     </section>
   );
 }
