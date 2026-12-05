@@ -18,14 +18,14 @@
 
 **Purpose**: 建立共享存储与运行时包骨架
 
-- [ ] T001 创建统一 SQLite 连接层的失败测试，覆盖 WAL、busy_timeout、foreign_keys，文件 `tests/storage/test_sqlite.py`
-- [ ] T002 实现统一连接层，文件 `packages/storage/sqlite.py`
+- [x] T001 创建统一 SQLite 连接层的失败测试，覆盖 WAL、busy_timeout、foreign_keys，文件 `tests/storage/test_sqlite.py`
+- [x] T002 实现统一连接层，文件 `packages/storage/sqlite.py`
 - [ ] T003 [P] 创建 `packages/agent_runtime/__init__.py` 与包导出
 - [ ] T004 [P] 为 Session schema 迁移写失败测试，文件 `tests/agent_runtime/test_schema.py`
 - [ ] T005 实现 Session/Event/Usage/Policy/AgentRun schema 与迁移，文件 `packages/agent_runtime/schema.py`
-- [ ] T006 将现有 `apps/api/db.py` 接入统一连接层，文件 `apps/api/db.py`
-- [ ] T007 将 `packages/gateway/request_log.py` 接入统一连接层，文件 `packages/gateway/request_log.py`
-- [ ] T008 将 `packages/model_platform/control_plane.py` 接入统一连接层，文件 `packages/model_platform/control_plane.py`
+- [x] T006 将现有 `apps/api/db.py` 接入统一连接层，文件 `apps/api/db.py`
+- [x] T007 将 `packages/gateway/request_log.py` 接入统一连接层，文件 `packages/gateway/request_log.py`
+- [x] T008 将 `packages/model_platform/control_plane.py` 接入统一连接层，文件 `packages/model_platform/control_plane.py`
 
 ---
 
