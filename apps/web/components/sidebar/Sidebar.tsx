@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { SearchModal } from "@/components/search/SearchModal";
+import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import {
   ActivityIcon,
   BeakerIcon,
@@ -77,6 +78,7 @@ export function Sidebar({
 }: SidebarProps) {
   const pathname = usePathname();
   const [searchOpen, setSearchOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const { busy, error, create } = useCreateTask();
   const settingsActive = SETTINGS_NAV_ITEMS.some(
     (item) =>
@@ -162,9 +164,12 @@ export function Sidebar({
           ))}
         </div>
 
-        <Link
-          href={SETTINGS_NAV_ITEM.href}
-          onClick={onCloseMobile}
+        <button
+          type="button"
+          onClick={() => {
+            onCloseMobile();
+            setSettingsOpen(true);
+          }}
           className={`${navLinkCls} mb-2 border-t border-border pt-3 ${
             settingsActive
               ? "bg-surface font-medium text-text"
@@ -173,10 +178,11 @@ export function Sidebar({
         >
           <SettingsIcon width={16} height={16} />
           {SETTINGS_NAV_ITEM.label}
-        </Link>
+        </button>
         {error && <p className="mt-2 text-xs text-red-500">{error}</p>}
       </nav>
       <SearchModal open={searchOpen} onClose={closeSearch} />
+      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </>
   );
 }
