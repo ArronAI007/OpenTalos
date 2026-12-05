@@ -89,6 +89,13 @@ export function ModelControlPlane() {
   const [priceReasoning, setPriceReasoning] = useState("");
   const [presetQuery, setPresetQuery] = useState("");
   const [showAdd, setShowAdd] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({
+    name: "",
+    baseUrl: "",
+    apiKey: "",
+    proxyUrl: "",
+  });
   const [otlp, setOtlp] = useState<OtlpSettings | null>(null);
   const [otlpBusy, setOtlpBusy] = useState(false);
   const [otlpMessage, setOtlpMessage] = useState("");
@@ -187,6 +194,12 @@ export function ModelControlPlane() {
       baseUrl: defaults.baseUrl,
     }));
     setShowAdd(true);
+    window.setTimeout(() => {
+      document.getElementById("provider-add-form")?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }, 0);
   };
 
   const handleCreate = async () => {
@@ -208,6 +221,38 @@ export function ModelControlPlane() {
       await refreshDefaults();
     } catch (err) {
       setError(err instanceof Error ? err.message : "添加账号失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startEdit = (account: ProviderAccount) => {
+    setEditingId(account.id);
+    setEditForm({
+      name: account.name,
+      baseUrl: account.base_url ?? "",
+      apiKey: "",
+      proxyUrl: account.proxy_url ?? "",
+    });
+  };
+
+  const handleSaveEdit = async (account: ProviderAccount) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await updateProviderAccount(account.id, {
+        name: editForm.name.trim() || account.name,
+        base_url: editForm.baseUrl.trim() || undefined,
+        api_key: editForm.apiKey.trim() || undefined,
+        proxy_url: editForm.proxyUrl.trim() || undefined,
+      });
+      setAccounts((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item))
+      );
+      setEditingId(null);
+      await refreshDefaults();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存账号配置失败");
     } finally {
       setBusy(false);
     }
@@ -589,7 +634,7 @@ export function ModelControlPlane() {
       </div>
 
       {showAdd && (
-      <div className="mb-5 rounded-xl border border-border bg-surface p-4">
+      <div id="provider-add-form" className="mb-5 scroll-mt-4 rounded-xl border border-border bg-surface p-4">
         <div className="mb-3 flex items-center justify-between">
           <h3 className="text-sm font-medium">添加 Provider</h3>
           <button type="button" onClick={() => setShowAdd(false)} className="text-xs text-text-secondary hover:text-text">取消</button>
@@ -814,10 +859,23 @@ export function ModelControlPlane() {
                     <span key={model.id} className="rounded border border-border px-1.5 py-0.5 text-[10px] text-text-secondary">{model.model_id}</span>
                   ))}
                 </div>
-                <div className="mt-3 flex gap-2">
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => startEdit(account)} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-sidebar">配置</button>
                   <button type="button" onClick={() => void handleDiscover(account.id)} disabled={busy} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-sidebar disabled:opacity-50">刷新模型</button>
                   <button type="button" onClick={() => void handleToggle(account)} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-sidebar">{account.enabled ? "停用" : "启用"}</button>
                 </div>
+                {editingId === account.id && (
+                  <div className="mt-3 space-y-2 rounded-lg border border-border bg-sidebar p-2">
+                    <input value={editForm.name} onChange={(event) => setEditForm({ ...editForm, name: event.target.value })} placeholder="账号名称" className="w-full rounded-md border border-border px-2 py-1 text-xs" />
+                    <input value={editForm.baseUrl} onChange={(event) => setEditForm({ ...editForm, baseUrl: event.target.value })} placeholder="Base URL" className="w-full rounded-md border border-border px-2 py-1 text-xs" />
+                    <input value={editForm.apiKey} onChange={(event) => setEditForm({ ...editForm, apiKey: event.target.value })} type="password" placeholder="新 API Key（留空不修改）" className="w-full rounded-md border border-border px-2 py-1 text-xs" />
+                    <input value={editForm.proxyUrl} onChange={(event) => setEditForm({ ...editForm, proxyUrl: event.target.value })} placeholder="代理 URL（可选）" className="w-full rounded-md border border-border px-2 py-1 text-xs" />
+                    <div className="flex gap-2">
+                      <button type="button" disabled={busy} onClick={() => void handleSaveEdit(account)} className="rounded-md bg-text px-2 py-1 text-xs text-white disabled:opacity-50">保存</button>
+                      <button type="button" onClick={() => setEditingId(null)} className="rounded-md border border-border px-2 py-1 text-xs">取消</button>
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })}
