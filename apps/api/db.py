@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from memory import EmbeddingClient, EpisodicMemory, SemanticMemory
+from storage.sqlite import connect as open_sqlite
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
@@ -119,10 +120,7 @@ class ChatStore:
                 conn.execute(statement)
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self._path)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON")
-        return conn
+        return open_sqlite(self._path)
 
     def create_task(self, agent_type: str, agent_id: str | None = None) -> dict:
         task_id = uuid.uuid4().hex

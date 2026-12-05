@@ -12,6 +12,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from model_platform.discovery import ModelDescriptor
+from storage.sqlite import connect as open_sqlite
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS control_provider_accounts (

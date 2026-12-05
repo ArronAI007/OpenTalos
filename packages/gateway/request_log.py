@@ -11,6 +11,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from storage.sqlite import connect as open_sqlite
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS gateway_requests (
   id TEXT PRIMARY KEY,
@@ -373,9 +375,7 @@ class GatewayRequestLog:
             )
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.path)
-        connection.row_factory = sqlite3.Row
-        return connection
+        return open_sqlite(self.path)
 
 
 def _row(row: sqlite3.Row) -> dict[str, Any]:
