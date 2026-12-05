@@ -79,7 +79,6 @@ export default function AgentsPage() {
 
   return (
     <section className="p-6">
-      <h1 className="mb-4 text-xl font-semibold">Agent</h1>
       <AgentQuickStart
         onSelectAgent={(agentId) => {
           setFocusAgentId(agentId);
