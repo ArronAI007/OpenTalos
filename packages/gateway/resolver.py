@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from model_platform.app_settings import AppSettingsStore
 from model_platform.control_plane import ControlPlaneStore
 
 
@@ -28,6 +29,7 @@ class ResolvedModel:
 class ModelResolver:
     def __init__(self, store: ControlPlaneStore) -> None:
         self.store = store
+        self.settings = AppSettingsStore(store)
 
     def resolve(self, requested_model: str) -> ResolvedModel:
         candidates = self.candidates(requested_model)
@@ -51,7 +53,7 @@ class ModelResolver:
             if f"{row['provider']}/{row['account_name']}/{row['model_id']}" == requested
         ]
         if account_matches:
-            return [_resolved(row) for row in account_matches]
+            return [self._resolved(row) for row in account_matches]
 
         provider_matches = [
             row
@@ -59,11 +61,11 @@ class ModelResolver:
             if f"{row['provider']}/{row['model_id']}" == requested
         ]
         if provider_matches:
-            return [_resolved(row) for row in provider_matches]
+            return [self._resolved(row) for row in provider_matches]
 
         bare_matches = [row for row in records if row["model_id"] == requested]
         if bare_matches:
-            return [_resolved(row) for row in bare_matches]
+            return [self._resolved(row) for row in bare_matches]
 
         if "/" in requested:
             provider, model_id = requested.split("/", 1)
@@ -77,7 +79,7 @@ class ModelResolver:
                         backend=chosen["backend"],
                         base_url=chosen["base_url"],
                         api_key=chosen["api_key"],
-                        proxy_url=chosen["proxy_url"],
+                        proxy_url=chosen["proxy_url"] or self.settings.effective_proxy(),
                         model_id=model_id,
                         protocol=chosen["protocol"],
                         context_window=chosen.get("context_window"),
@@ -87,8 +89,11 @@ class ModelResolver:
 
         raise ModelResolutionError(f"no enabled account can serve model {requested!r}")
 
+    def _resolved(self, row: dict) -> ResolvedModel:
+        return _resolved(row, self.settings.effective_proxy())
 
-def _resolved(row: dict) -> ResolvedModel:
+
+def _resolved(row: dict, default_proxy: str | None = None) -> ResolvedModel:
     return ResolvedModel(
         account_id=row["account_id"],
         provider=row["provider"],
@@ -96,7 +101,7 @@ def _resolved(row: dict) -> ResolvedModel:
         backend=row["backend"],
         base_url=row["base_url"],
         api_key=row["api_key"],
-        proxy_url=row["proxy_url"],
+        proxy_url=row["proxy_url"] or default_proxy,
         model_id=row["model_id"],
         protocol=row["protocol"],
         context_window=row.get("context_window"),

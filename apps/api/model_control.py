@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from model_platform.app_settings import AppSettingsStore
 from model_platform.control_plane import (
     ControlPlaneStore,
     ControlPlaneValidationError,
@@ -278,7 +279,9 @@ def create_model_control_router(
 
     @router.post("/quotas/refresh")
     async def refresh_quotas(body: QuotaRefreshBody | None = None) -> dict:
-        reader = ProviderQuotaReader()
+        reader = ProviderQuotaReader(
+            default_proxy=AppSettingsStore(store).effective_proxy()
+        )
         accounts = store.list_accounts()
         if body and body.account_id:
             accounts = [item for item in accounts if item["id"] == body.account_id]

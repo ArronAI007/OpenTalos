@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from gateway.request_log import GatewayRequestLog
+from model_platform.app_settings import AppSettingsStore
 from model_platform.control_plane import ControlPlaneStore
 
 
@@ -120,6 +121,9 @@ async def export_usage_otlp(
     client_kwargs: dict[str, Any] = {"timeout": 15}
     if transport is not None:
         client_kwargs["transport"] = transport
+    proxy = AppSettingsStore(control).effective_proxy()
+    if proxy:
+        client_kwargs["proxy"] = proxy
     async with httpx.AsyncClient(**client_kwargs) as client:
         for offset in range(0, len(rows), batch_size):
             payload = build_otlp_payload(rows[offset : offset + batch_size])

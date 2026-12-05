@@ -400,3 +400,46 @@ async def test_otlp_settings_and_export_route(control_api, monkeypatch) -> None:
     assert exported.status_code == 200
     assert exported.json()["exported"] == 2
     assert exported.json()["since"] == "2026-01-01T00:00:00"
+
+
+async def test_app_settings_patch_export_import_and_reset(control_api) -> None:
+    defaults = (await control_api.get("/api/settings")).json()["settings"]
+    assert defaults["theme"] == "system"
+    assert defaults["proxy"] == ""
+
+    saved = await control_api.patch(
+        "/api/settings",
+        json={
+            "settings": {
+                "theme": "dark",
+                "accent": "#112233",
+                "text_size": "large",
+                "proxy": "http://127.0.0.1:7890",
+                "day_start": 4,
+            }
+        },
+    )
+    assert saved.status_code == 200
+    assert saved.json()["settings"]["theme"] == "dark"
+    assert saved.json()["settings"]["day_start"] == 4
+
+    invalid = await control_api.patch(
+        "/api/settings", json={"settings": {"accent": "red"}}
+    )
+    assert invalid.status_code == 400
+
+    exported = (await control_api.get("/api/settings/export")).json()
+    assert exported["schema"] == "opentalos-app-settings-v1"
+    assert exported["settings"]["proxy"] == "http://127.0.0.1:7890"
+
+    imported = await control_api.post(
+        "/api/settings/import",
+        json={"settings": {**exported["settings"], "theme": "light"}},
+    )
+    assert imported.status_code == 200
+    assert imported.json()["settings"]["theme"] == "light"
+
+    reset = await control_api.post("/api/settings/reset")
+    assert reset.status_code == 200
+    assert reset.json()["settings"]["theme"] == "system"
+    assert reset.json()["settings"]["proxy"] == ""

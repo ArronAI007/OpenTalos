@@ -28,9 +28,11 @@ class ProviderQuotaReader:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = 10.0,
+        default_proxy: str | None = None,
     ) -> None:
         self._transport = transport
         self._timeout = timeout
+        self._default_proxy = default_proxy
 
     async def read(self, account: dict[str, Any]) -> list[QuotaReading]:
         provider = str(account.get("provider") or "").lower()
@@ -42,7 +44,7 @@ class ProviderQuotaReader:
         client_kwargs: dict[str, Any] = {"timeout": self._timeout}
         if self._transport is not None:
             client_kwargs["transport"] = self._transport
-        proxy = account.get("proxy_url")
+        proxy = account.get("proxy_url") or self._default_proxy
         if proxy:
             client_kwargs["proxy"] = proxy
         headers = {

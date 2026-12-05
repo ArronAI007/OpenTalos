@@ -117,3 +117,15 @@ html.dark { color-scheme: dark; }
 }
 .md th { background: var(--color-sidebar); font-weight: 600; }
 .md hr { border: 0; border-top: 1px solid var(--color-border); margin: 1em 0; }
+
+/* 设置 › 通用：字号与减少动画。 */
+html[data-text-size="small"] { font-size: 14px; }
+html[data-text-size="large"] { font-size: 18px; }
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
