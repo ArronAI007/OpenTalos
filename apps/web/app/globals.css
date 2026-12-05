@@ -14,7 +14,7 @@
 body {
   background: var(--color-surface);
   color: var(--color-text);
-  font-family: ui-sans-serif, system-ui, "PingFang SC", "Helvetica Neue", sans-serif;
+  font-family: var(--ui-font, ui-sans-serif, system-ui, "PingFang SC", "Helvetica Neue", sans-serif);
 }
 
 html { color-scheme: light; }
@@ -73,7 +73,7 @@ html.dark { color-scheme: dark; }
   background: var(--color-sidebar);
   border-radius: 4px;
   padding: 0 0.25em;
-  font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: 0.9em var(--code-font, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 .md pre {
   background: var(--color-sidebar);
@@ -128,4 +128,13 @@ html.reduce-motion *::after {
   animation-iteration-count: 1 !important;
   transition-duration: 0.001ms !important;
   scroll-behavior: auto !important;
+}
+
+html.contrast-more {
+  --color-text-secondary: #3f3f3a;
+  --color-border: #b9b9b2;
+}
+html.dark.contrast-more {
+  --color-text-secondary: #d4d4cc;
+  --color-border: #5a5a52;
 }

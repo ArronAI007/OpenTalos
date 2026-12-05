@@ -26,6 +26,48 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "tray_show_cost": True,
     "quota_refresh_mode": "manual",
     "quota_refresh_minutes": 30,
+
+    "contrast": "system",
+    "wallpaper": "",
+    "ui_font": "",
+    "code_font": "",
+    "language": "zh",
+    "loading_bird": True,
+    "tray_click": "panel",
+    "quick_panel_shortcut": "",
+    "panel_artifacts": True,
+    "bar_icon": True,
+    "open_at_login": False,
+    "gateway_paused": False,
+    "quit_ask": True,
+    "restore_agents_on_quit": True,
+    "dock": False,
+    "lightweight": False,
+    "keep_awake": False,
+    "wsl_agents": False,
+    "session_terminal": "",
+    "gpu_rendering": True,
+    "model_ids_as_names": False,
+    "provider_before_model": False,
+    "tray_windows": "",
+    "tray_refresh_minutes": 30,
+    "tray_logos": True,
+    "tray_bird": True,
+    "tray_claude_logo": True,
+    "tray_pace": True,
+    "tray_number": False,
+    "total_currency": "USD",
+    "card_details": "",
+    "in_uncached": False,
+    "timezone": "",
+    "github_token": "",
+    "named_proxies": "[]",
+    "bare_model_ids": False,
+    "image_model": "",
+    "search_model": "",
+    "disabled_models": "",
+    "reply_style": "normal",
+    "sync_provider": "",
     "proxy": "",
     "plugin_proxy": "",
     "update_proxy": "",
@@ -42,6 +84,27 @@ _BOOL_KEYS = {
     "auto_backup",
     "tray_show_usage",
     "tray_show_cost",
+    "loading_bird",
+    "panel_artifacts",
+    "bar_icon",
+    "open_at_login",
+    "gateway_paused",
+    "quit_ask",
+    "restore_agents_on_quit",
+    "dock",
+    "lightweight",
+    "keep_awake",
+    "wsl_agents",
+    "gpu_rendering",
+    "model_ids_as_names",
+    "provider_before_model",
+    "tray_logos",
+    "tray_bird",
+    "tray_claude_logo",
+    "tray_pace",
+    "tray_number",
+    "in_uncached",
+    "bare_model_ids",
 }
 _PROXY_KEYS = {"proxy", "plugin_proxy", "update_proxy"}
 
@@ -125,6 +188,17 @@ def _validate(settings: dict[str, Any]) -> None:
     for key in _BOOL_KEYS:
         if not isinstance(settings.get(key), bool):
             raise ControlPlaneValidationError(f"{key} must be a boolean")
+    if settings.get("contrast") not in {"system", "more", "normal"}:
+        raise ControlPlaneValidationError("contrast must be system, more, or normal")
+    if settings.get("tray_click") not in {"panel", "window"}:
+        raise ControlPlaneValidationError("tray_click must be panel or window")
+    try:
+        tray_minutes = int(settings.get("tray_refresh_minutes", 30))
+    except (TypeError, ValueError) as error:
+        raise ControlPlaneValidationError("tray_refresh_minutes must be >= 1") from error
+    if not 1 <= tray_minutes <= 1440:
+        raise ControlPlaneValidationError("tray_refresh_minutes must be 1-1440")
+    settings["tray_refresh_minutes"] = tray_minutes
     for key in _PROXY_KEYS:
         _validate_proxy(str(settings.get(key) or ""), key)
 

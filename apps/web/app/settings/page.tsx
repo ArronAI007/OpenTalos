@@ -95,6 +95,47 @@ const EMPTY_SETTINGS: AppSettings = {
   tray_show_cost: true,
   quota_refresh_mode: "manual",
   quota_refresh_minutes: 30,
+  contrast: "system",
+  wallpaper: "",
+  ui_font: "",
+  code_font: "",
+  language: "zh",
+  loading_bird: true,
+  tray_click: "panel",
+  quick_panel_shortcut: "",
+  panel_artifacts: true,
+  bar_icon: true,
+  open_at_login: false,
+  gateway_paused: false,
+  quit_ask: true,
+  restore_agents_on_quit: true,
+  dock: false,
+  lightweight: false,
+  keep_awake: false,
+  wsl_agents: false,
+  session_terminal: "",
+  gpu_rendering: true,
+  model_ids_as_names: false,
+  provider_before_model: false,
+  tray_windows: "",
+  tray_refresh_minutes: 30,
+  tray_logos: true,
+  tray_bird: true,
+  tray_claude_logo: true,
+  tray_pace: true,
+  tray_number: false,
+  total_currency: "USD",
+  card_details: "",
+  in_uncached: false,
+  timezone: "",
+  github_token: "",
+  named_proxies: "[]",
+  bare_model_ids: false,
+  image_model: "",
+  search_model: "",
+  disabled_models: "",
+  reply_style: "normal",
+  sync_provider: "",
   proxy: "",
   plugin_proxy: "",
   update_proxy: "",
@@ -546,6 +587,31 @@ export default function SettingsPage() {
             <InfoRow label="桌面外壳" value="pywebview + pystray" />
             <InfoRow label="网关地址" value={GATEWAY_URL.replace(/^https?:\/\//, "")} />
           </SettingsCard>
+
+          <SettingsCard title="桌面与高级" description="对齐 Magpie 的常规设置；桌面专属项会保存为偏好。">
+            <SettingRow label="对比度"><select value={draft.contrast} onChange={(event) => patch("contrast", event.target.value as AppSettings["contrast"])} className={inputCls}><option value="system">跟随系统</option><option value="more">增强</option><option value="normal">标准</option></select></SettingRow>
+            <SettingRow label="背景图片 URL"><input value={draft.wallpaper} onChange={(event) => patch("wallpaper", event.target.value)} placeholder="https://..." className={inputCls} /></SettingRow>
+            <SettingRow label="界面字体"><input value={draft.ui_font} onChange={(event) => patch("ui_font", event.target.value)} placeholder="系统默认" className={inputCls} /></SettingRow>
+            <SettingRow label="代码字体"><input value={draft.code_font} onChange={(event) => patch("code_font", event.target.value)} placeholder="系统等宽" className={inputCls} /></SettingRow>
+            <SettingRow label="界面语言"><select value={draft.language} onChange={(event) => patch("language", event.target.value as AppSettings["language"])} className={inputCls}><option value="zh">中文</option><option value="en">English</option></select></SettingRow>
+            <ToggleRow label="显示 Loading 动画" checked={draft.loading_bird} onChange={(value) => patch("loading_bird", value)} />
+            <SettingRow label="点击托盘图标"><select value={draft.tray_click} onChange={(event) => patch("tray_click", event.target.value as AppSettings["tray_click"])} className={inputCls}><option value="panel">打开 Quick Panel</option><option value="window">打开主窗口</option></select></SettingRow>
+            <SettingRow label="Quick Panel 快捷键"><input value={draft.quick_panel_shortcut} onChange={(event) => patch("quick_panel_shortcut", event.target.value)} placeholder="例如 Cmd+Shift+M" className={inputCls} /></SettingRow>
+            <ToggleRow label="Panel 显示 Artifacts" checked={draft.panel_artifacts} onChange={(value) => patch("panel_artifacts", value)} />
+            <ToggleRow label="显示菜单栏图标" checked={draft.bar_icon} onChange={(value) => patch("bar_icon", value)} />
+            <ToggleRow label="开机启动" checked={draft.open_at_login} onChange={(value) => patch("open_at_login", value)} />
+            <ToggleRow label="暂停 Gateway" description="暂停后 Agent 使用自己的配置。" checked={draft.gateway_paused} onChange={(value) => patch("gateway_paused", value)} />
+            <ToggleRow label="退出前询问" checked={draft.quit_ask} onChange={(value) => patch("quit_ask", value)} />
+            <ToggleRow label="退出时恢复 Agent 配置" checked={draft.restore_agents_on_quit} onChange={(value) => patch("restore_agents_on_quit", value)} />
+            <ToggleRow label="显示在 Dock" checked={draft.dock} onChange={(value) => patch("dock", value)} />
+            <ToggleRow label="轻量模式" checked={draft.lightweight} onChange={(value) => patch("lightweight", value)} />
+            <ToggleRow label="运行时保持唤醒" checked={draft.keep_awake} onChange={(value) => patch("keep_awake", value)} />
+            <ToggleRow label="检测 WSL 中的 Agent" checked={draft.wsl_agents} onChange={(value) => patch("wsl_agents", value)} />
+            <SettingRow label="Session 终端"><input value={draft.session_terminal} onChange={(event) => patch("session_terminal", event.target.value)} placeholder="系统默认终端" className={inputCls} /></SettingRow>
+            <ToggleRow label="GPU 渲染" checked={draft.gpu_rendering} onChange={(value) => patch("gpu_rendering", value)} />
+            <ToggleRow label="模型 ID 作为名称" checked={draft.model_ids_as_names} onChange={(value) => patch("model_ids_as_names", value)} />
+            <ToggleRow label="名称前显示 Provider" checked={draft.provider_before_model} onChange={(value) => patch("provider_before_model", value)} />
+          </SettingsCard>
         </div>
       )}
 
@@ -588,6 +654,21 @@ export default function SettingsPage() {
                 <input type="number" min={1} max={1440} value={draft.quota_refresh_minutes} onChange={(event) => patch("quota_refresh_minutes", Number(event.target.value))} className={`${inputCls} w-24`} />
               </SettingRow>
               <p className="text-xs text-text-secondary">自动刷新在 API 进程内运行；仅手动时可在供应商账号卡片点“刷新余额”。</p>
+            </SettingsCard>
+
+            <SettingsCard title="菜单栏与高级" description="对齐 Magpie 的额度显示和高级选项。">
+              <SettingRow label="菜单栏窗口"><input value={draft.tray_windows} onChange={(event) => patch("tray_windows", event.target.value)} placeholder="例如 5小时, 本周" className={inputCls} /></SettingRow>
+              <SettingRow label="菜单栏刷新间隔"><input type="number" min={1} max={1440} value={draft.tray_refresh_minutes} onChange={(event) => patch("tray_refresh_minutes", Number(event.target.value))} className={inputCls} /></SettingRow>
+              <ToggleRow label="菜单栏显示 Logo" checked={draft.tray_logos} onChange={(value) => patch("tray_logos", value)} />
+              <ToggleRow label="菜单栏显示 Magpie 图标" checked={draft.tray_bird} onChange={(value) => patch("tray_bird", value)} />
+              <ToggleRow label="菜单栏显示 Claude Logo" checked={draft.tray_claude_logo} onChange={(value) => patch("tray_claude_logo", value)} />
+              <ToggleRow label="菜单栏显示 Pace" checked={draft.tray_pace} onChange={(value) => patch("tray_pace", value)} />
+              <ToggleRow label="菜单栏显示金额" checked={draft.tray_show_cost} onChange={(value) => patch("tray_show_cost", value)} />
+              <ToggleRow label="菜单栏显示数字" checked={draft.tray_number} onChange={(value) => patch("tray_number", value)} />
+              <SettingRow label="汇总币种"><input value={draft.total_currency} onChange={(event) => patch("total_currency", event.target.value.toUpperCase())} maxLength={3} className={inputCls} /></SettingRow>
+              <SettingRow label="额度卡详情"><input value={draft.card_details} onChange={(event) => patch("card_details", event.target.value)} placeholder="pace, cost, reset" className={inputCls} /></SettingRow>
+              <ToggleRow label="In 不计缓存" checked={draft.in_uncached} onChange={(value) => patch("in_uncached", value)} />
+              <SettingRow label="时区"><input value={draft.timezone} onChange={(event) => patch("timezone", event.target.value)} placeholder="Asia/Shanghai" className={inputCls} /></SettingRow>
             </SettingsCard>
           </div>
 
@@ -694,6 +775,13 @@ export default function SettingsPage() {
             <LinkRow label="Gateway" value="端口、Token、局域网访问" href="/gateway" />
             <LinkRow label="安全与共享" value="局域网分享、密钥和权限" href="/security" />
           </SettingsCard>
+          <SettingsCard title="高级网络" description="对齐 Magpie 的 Network 高级项。">
+            <SettingRow label="GitHub Token"><input value={draft.github_token} onChange={(event) => patch("github_token", event.target.value)} type="password" placeholder="提高 GitHub API 限额" className={inputCls} /></SettingRow>
+            <SettingRow label="命名代理 JSON"><textarea value={draft.named_proxies} onChange={(event) => patch("named_proxies", event.target.value)} rows={3} placeholder='[{"name":"work","url":"http://..."}]' className={inputCls} /></SettingRow>
+            <ToggleRow label="模型 ID 不带 Provider" checked={draft.bare_model_ids} onChange={(value) => patch("bare_model_ids", value)} />
+            <LinkRow label="Gateway 端口/局域网" value="端口、Token、CORS、mTLS" href="/gateway" />
+            <LinkRow label="安全与共享" value="LAN、Passkey、访问控制" href="/security" />
+          </SettingsCard>
         </div>
       )}
 
@@ -723,6 +811,14 @@ export default function SettingsPage() {
             <LinkRow label="资源库" value="技能、MCP、记忆、插件和备份" href="/resources" />
             <LinkRow label="运行记录" value="执行 trace 和耗时诊断" href="/runs" />
             <LinkRow label="Agent 评估" value="评测用例和通过率" href="/eval" />
+          </SettingsCard>
+          <SettingsCard title="模型高级" description="对齐 Magpie 的图片、搜索、回复和禁用模型设置。">
+            <SettingRow label="图片模型"><input value={draft.image_model} onChange={(event) => patch("image_model", event.target.value)} placeholder="provider/model" className={inputCls} /></SettingRow>
+            <SettingRow label="Web 搜索模型"><input value={draft.search_model} onChange={(event) => patch("search_model", event.target.value)} placeholder="provider/model" className={inputCls} /></SettingRow>
+            <SettingRow label="禁用模型"><input value={draft.disabled_models} onChange={(event) => patch("disabled_models", event.target.value)} placeholder="逗号分隔，例如 *embedding*, gpt-3*" className={inputCls} /></SettingRow>
+            <SettingRow label="回复风格"><select value={draft.reply_style} onChange={(event) => patch("reply_style", event.target.value)} className={inputCls}><option value="normal">标准</option><option value="concise">简洁</option><option value="detailed">详细</option></select></SettingRow>
+            <LinkRow label="模型快速检查" value="在供应商页刷新模型并测试" href="/providers" />
+            <LinkRow label="路由与回复" value="路由组、意图、模型选择" href="/routing" />
           </SettingsCard>
         </div>
       )}
@@ -868,6 +964,12 @@ export default function SettingsPage() {
             <LinkRow label="供应商" value="Provider 账号和模型配置" href="/providers" />
             <LinkRow label="Agent" value="外部 Agent 配置事务和恢复" href="/agents" />
           </SettingsCard>
+          <SettingsCard title="同步服务" description="对齐 Magpie 的 WebDAV / S3 / 加密 GitHub 同步。">
+            <SettingRow label="同步方式"><select value={draft.sync_provider} onChange={(event) => patch("sync_provider", event.target.value)} className={inputCls}><option value="">未启用</option><option value="webdav">WebDAV</option><option value="s3">S3 兼容</option><option value="github">加密 GitHub</option></select></SettingRow>
+            <LinkRow label="备份归档" value="导出/导入 Agent 与资源备份" href="/resources" />
+            <LinkRow label="设置备份" value="当前页导出/导入设置 JSON" href="/settings" />
+            <p className="text-xs text-text-secondary">同步服务当前保存偏好；远端连接配置将在后续版本接入。</p>
+          </SettingsCard>
         </div>
       )}
 
@@ -949,6 +1051,23 @@ function applyAppearance(settings: AppSettings) {
   root.classList.toggle("reduce-motion", settings.reduce_motion);
   root.classList.toggle("colorblind", settings.colorblind);
   root.dataset.textSize = settings.text_size;
+  root.dataset.contrast = settings.contrast;
+  root.classList.toggle("contrast-more", settings.contrast === "more");
+  if (settings.ui_font) {
+    root.style.setProperty("--ui-font", settings.ui_font);
+  } else {
+    root.style.removeProperty("--ui-font");
+  }
+  if (settings.code_font) {
+    root.style.setProperty("--code-font", settings.code_font);
+  } else {
+    root.style.removeProperty("--code-font");
+  }
+  document.body.style.backgroundImage = settings.wallpaper
+    ? `url("${settings.wallpaper.replaceAll('"', '')}")`
+    : "";
+  document.body.style.backgroundSize = settings.wallpaper ? "cover" : "";
+  document.body.style.backgroundAttachment = settings.wallpaper ? "fixed" : "";
   if (settings.accent) {
     root.style.setProperty("--color-accent", settings.accent);
   } else {
