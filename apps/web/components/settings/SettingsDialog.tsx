@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 
 import SettingsPage from "@/app/settings/page";
 import { XIcon } from "@/components/ui/icons";
@@ -21,9 +22,9 @@ export function SettingsDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-3 sm:p-6"
       onClick={onClose}
@@ -33,7 +34,7 @@ export function SettingsDialog({
         role="dialog"
         aria-modal="true"
         aria-label="设置"
-        className="relative max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-xl border border-border bg-surface pt-10 shadow-2xl"
+        className="relative max-h-[92vh] w-[min(1200px,96vw)] overflow-y-auto rounded-xl border border-border bg-surface pt-10 shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         <button
@@ -46,6 +47,7 @@ export function SettingsDialog({
         </button>
         <SettingsPage />
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
