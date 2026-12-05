@@ -68,3 +68,37 @@ def test_agent_run_lifecycle(tmp_path: Path) -> None:
     assert finished["status"] == "completed"
     assert finished["exit_code"] == 0
     assert finished["metadata"] == {"v": 1}
+
+
+def test_usage_projection_accumulates_valid_requests(tmp_path: Path) -> None:
+    store = SessionStore(tmp_path / "runtime.db")
+    session = store.create_session("task-1")
+    store.record_usage(
+        session["id"],
+        model="mock-model",
+        input_tokens=100,
+        output_tokens=20,
+        cached_tokens=5,
+        reasoning_tokens=2,
+        cost_usd=0.01,
+    )
+    store.record_usage(
+        session["id"],
+        model="mock-model",
+        input_tokens=50,
+        output_tokens=10,
+        cost_usd=0.005,
+    )
+    usage = store.usage_summary(session["id"])
+    assert usage["currency"] == "USD"
+    assert usage["totals"] == {
+        "input_tokens": 150,
+        "output_tokens": 30,
+        "cached_tokens": 5,
+        "reasoning_tokens": 2,
+        "total_tokens": 180,
+        "cost_usd": 0.015,
+        "cost_currency": "USD",
+        "requests": 2,
+    }
+    assert usage["breakdown"][0]["model"] == "mock-model"

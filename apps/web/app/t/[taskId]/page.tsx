@@ -14,6 +14,7 @@ import {
   useModelConfig,
 } from "@/lib/use-model-config";
 import { ModelConfigNotice } from "@/components/chat/ModelConfigNotice";
+import { SessionMonitor } from "@/components/sessions/SessionMonitor";
 
 export default function TaskPage({ params }: { params: Promise<{ taskId: string }> }) {
   const { taskId } = use(params);
@@ -108,6 +109,7 @@ function TaskChat({ taskId }: { taskId: string }) {
           {modelError}
         </p>
       )}
+      <SessionMonitor taskId={taskId} />
       <MessageList
         messages={messages}
         taskId={taskId}

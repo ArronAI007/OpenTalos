@@ -127,6 +127,8 @@ class _LiveRun:
     """
 
     task_id: str
+    session_id: str | None = None
+    turn_id: str | None = None
     events: list[dict[str, Any]] = field(default_factory=list)
     condition: asyncio.Condition = field(default_factory=asyncio.Condition)
     stop_event: asyncio.Event = field(default_factory=asyncio.Event)
@@ -167,6 +169,7 @@ class ChatRuntime:
         bash_requires_approval: bool = False,
     ) -> None:
         self._store = store
+        self._session_store = None
         self._model_client = model_client  # None → 首次需要时按控制面/Gateway 构造
         self._model_control_store: ControlPlaneStore | None = None
         # 控制面默认模型存在时，Chat 通过本地 Gateway 调用，和 Codex/Pi 共用同一本账。
@@ -641,7 +644,36 @@ class ChatRuntime:
             if run.done and run.finished_at is not None and now - run.finished_at > self._run_ttl_seconds:
                 self._runs.pop(task_id, None)
 
+    def bind_session_store(self, session_store: Any) -> None:
+        self._session_store = session_store
+
+    async def _mirror_session_event(self, run: _LiveRun, event: dict[str, Any]) -> None:
+        if self._session_store is None or run.session_id is None:
+            return
+        mapping = {
+            "tool_call": ("tool.started", {"name": event.get("name"), "call_id": event.get("call_id")}),
+            "tool_result": ("tool.finished", {"name": event.get("name"), "call_id": event.get("call_id"), "ok": event.get("ok")}),
+            "approval_required": ("approval.requested", {"approval_id": event.get("approval_id"), "name": event.get("name")}),
+            "approval_resolved": ("approval.resolved", {"approval_id": event.get("approval_id"), "approved": event.get("approved")}),
+            "done": ("usage.updated", {"usage": event.get("usage")}),
+        }
+        target = mapping.get(str(event.get("type")))
+        if target is None:
+            return
+        event_type, payload = target
+        try:
+            await asyncio.to_thread(
+                self._session_store.events.append,
+                run.session_id,
+                event_type,
+                payload,
+                turn_id=run.turn_id,
+            )
+        except Exception:  # noqa: BLE001 - monitoring must not break the turn
+            pass
+
     async def _append(self, run: _LiveRun, event: dict[str, Any]) -> None:
+        await self._mirror_session_event(run, event)
         async with run.condition:
             run.events.append(event)
             run.condition.notify_all()
@@ -664,6 +696,21 @@ class ChatRuntime:
         # arespond 里 record_message 的 user 只出现一次（避免 transcript 重复）。
         agent = await self._get_agent(task)
         run = _LiveRun(task_id=task_id)
+        if self._session_store is not None:
+            session = await asyncio.to_thread(
+                self._session_store.ensure_for_task,
+                task_id,
+                agent_id=task.get("agent_id"),
+            )
+            if session["status"] == "idle":
+                session = await asyncio.to_thread(
+                    self._session_store.start_session, session["id"]
+                )
+            turn = await asyncio.to_thread(
+                self._session_store.start_turn, session["id"]
+            )
+            run.session_id = session["id"]
+            run.turn_id = turn["id"]
         # 取舍：user 消息先落库，agent transcript 要到 arespond 末尾才补录。若在两步之间
         # 中断，DB 多出这条 user 行而缓存 agent 的 transcript 缺失；下一轮缓存命中不重放，
         # 上下文短暂缺这一句，直到 evict/重启后从 DB 重放恢复。接受此取舍。
@@ -861,6 +908,42 @@ class ChatRuntime:
                 suggest_task.cancel()
             if title_task is not None and not title_task.done():
                 title_task.cancel()
+            if self._session_store is not None and run.session_id is not None:
+                try:
+                    if turn_usage["total_tokens"] or "cost" in turn_usage:
+                        await asyncio.to_thread(
+                            self._session_store.record_usage,
+                            run.session_id,
+                            model=str(getattr(agent.model_client, "model_name", "") or ""),
+                            input_tokens=int(turn_usage.get("prompt_tokens", 0)),
+                            output_tokens=int(turn_usage.get("completion_tokens", 0)),
+                            cost_usd=float(turn_usage.get("cost", 0.0)),
+                        )
+                    if run.turn_id is not None:
+                        await asyncio.to_thread(
+                            self._session_store.finish_turn,
+                            run.session_id,
+                            run.turn_id,
+                            status="cancelled" if status == "stopped" else "failed" if error else "completed",
+                            error=error,
+                        )
+                    if status == "stopped":
+                        await asyncio.to_thread(
+                            self._session_store.transition, run.session_id, "cancelled"
+                        )
+                    elif error is not None:
+                        await asyncio.to_thread(
+                            self._session_store.transition,
+                            run.session_id,
+                            "failed",
+                            error=error,
+                        )
+                    else:
+                        await asyncio.to_thread(
+                            self._session_store.transition, run.session_id, "idle"
+                        )
+                except Exception:  # noqa: BLE001 - monitoring must not break the turn
+                    pass
             metrics.inc("opentalos_turns_total", labels={"status": status})
             metrics.observe("opentalos_turn_duration_seconds", time.monotonic() - turn_started)
             await self._finish(run)

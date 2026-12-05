@@ -1687,3 +1687,26 @@ async def test_concurrent_post_in_start_window_is_rejected_not_silently_dropped(
 
     user_rows = [row for row in store.list_messages(task["id"]) if row["kind"] == "user"]
     assert [row["content"] for row in user_rows] == ["first"]
+
+
+def test_runtime_records_turn_in_session_ledger(store, scripted_client, tmp_path) -> None:
+    from agent_runtime.sessions import SessionStore
+
+    client = scripted_client(tool_completions=[
+        ToolCompletion(text="已记录", requested_tools=[], model_id="mock-model"),
+    ])
+    runtime = _runtime(store, client, tmp_path)
+    sessions = SessionStore(store.path)
+    runtime.bind_session_store(sessions)
+    task = store.create_task("react")
+
+    asyncio.run(_collect(runtime, task["id"], "记录这一轮"))
+
+    session = sessions.get_by_task(task["id"])
+    assert session is not None
+    assert session["status"] == "idle"
+    assert session["current_turn_id"]
+    event_types = [event["type"] for event in sessions.events.list_after(session["id"])]
+    assert event_types[:2] == ["session.started", "turn.started"]
+    assert "turn.completed" in event_types
+    assert event_types[-1] == "session.status_changed"

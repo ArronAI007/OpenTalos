@@ -57,19 +57,19 @@
 
 ### Tests for User Story 1
 
-- [ ] T020 [P] [US1] 为状态投影和事件顺序写集成测试，文件 `tests/agent_runtime/test_session_projection.py`
-- [ ] T021 [P] [US1] 为 Session 路由错误码/校验写契约测试，文件 `tests/apps/api/test_session_routes.py`
-- [ ] T022 [P] [US1] 为 Session 监控组件写 Vitest 测试，文件 `apps/web/components/sessions/SessionMonitor.test.tsx`
+- [x] T020 [P] [US1] 为状态投影和事件顺序写集成测试，文件 `tests/agent_runtime/test_session_projection.py`
+- [x] T021 [P] [US1] 为 Session 路由错误码/校验写契约测试，文件 `tests/apps/api/test_session_routes.py`
+- [x] T022 [P] [US1] 为 Session 监控组件写 Vitest 测试，文件 `apps/web/components/sessions/SessionMonitor.test.tsx`
 
 ### Implementation for User Story 1
 
-- [ ] T023 [US1] 实现 Session 状态投影查询与事件 payload 序列化，文件 `packages/agent_runtime/sessions.py`
-- [ ] T024 [US1] 在 API 中暴露 GET Session、事件回放、列表、取消，文件 `apps/api/session_routes.py`
-- [ ] T025 [US1] 实现前端 Session API 与 SSE 客户端，文件 `apps/web/lib/session-api.ts`
-- [ ] T026 [US1] 实现 SessionMonitor 状态/时间线/审批/错误 UI，文件 `apps/web/components/sessions/SessionMonitor.tsx`
-- [ ] T027 [US1] 在任务页接入 SessionMonitor，文件 `apps/web/app/t/[id]/page.tsx`
-- [ ] T028 [US1] 在任务执行入口创建 Session/Turn 并写入 started 事件，文件 `apps/api/main.py`
-- [ ] T029 [US1] 在工具执行入口写入 tool.started/tool.finished 事件，文件 `packages/tool/`（按现有工具执行层定位）
+- [x] T023 [US1] 实现 Session 状态投影查询与事件 payload 序列化，文件 `packages/agent_runtime/sessions.py`
+- [x] T024 [US1] 在 API 中暴露 GET Session、事件回放、列表、取消，文件 `apps/api/session_routes.py`
+- [x] T025 [US1] 实现前端 Session API 与 SSE 客户端，文件 `apps/web/lib/session-api.ts`
+- [x] T026 [US1] 实现 SessionMonitor 状态/时间线/审批/错误 UI，文件 `apps/web/components/sessions/SessionMonitor.tsx`
+- [x] T027 [US1] 在任务页接入 SessionMonitor，文件 `apps/web/app/t/[id]/page.tsx`
+- [x] T028 [US1] 在任务执行入口创建 Session/Turn 并写入 started 事件，文件 `apps/api/main.py`
+- [x] T029 [US1] 在工具执行入口写入 tool.started/tool.finished 事件，文件 `packages/tool/`（按现有工具执行层定位）
 
 **Checkpoint**: US1 可独立演示和测试。
 
@@ -83,17 +83,17 @@
 
 ### Tests for User Story 2
 
-- [ ] T030 [P] [US2] 为 Session 用量聚合与幂等写失败测试，文件 `tests/agent_runtime/test_usage.py`
+- [x] T030 [P] [US2] 为 Session 用量聚合与幂等写失败测试，文件 `tests/agent_runtime/test_usage.py`
 - [ ] T031 [P] [US2] 为 Gateway 重试/计费标记写失败测试，文件 `tests/gateway/test_request_correlation.py`
-- [ ] T032 [P] [US2] 为 Session usage API 写契约测试，文件 `tests/apps/api/test_session_usage.py`
+- [x] T032 [P] [US2] 为 Session usage API 写契约测试，文件 `tests/apps/api/test_session_usage.py`
 
 ### Implementation for User Story 2
 
-- [ ] T033 [US2] 实现用量记录与 SessionUsage 投影，文件 `packages/agent_runtime/usage.py`
+- [x] T033 [US2] 实现用量记录与 SessionUsage 投影，文件 `packages/agent_runtime/usage.py`
 - [ ] T034 [US2] 扩展 `gateway_requests` 关联/attempt/billable 字段，文件 `packages/gateway/request_log.py`
 - [ ] T035 [US2] Gateway complete/stream 完成后写入关联与用量事件，文件 `packages/gateway/service.py`
 - [ ] T036 [US2] 实现 `/api/sessions/{id}/usage`，文件 `apps/api/session_routes.py`
-- [ ] T037 [US2] 前端 SessionMonitor 展示 Token/成本与 Provider 拆分，文件 `apps/web/components/sessions/SessionMonitor.tsx`
+- [x] T037 [US2] 前端 SessionMonitor 展示 Token/成本与 Provider 拆分，文件 `apps/web/components/sessions/SessionMonitor.tsx`
 
 **Checkpoint**: US1 + US2 可用，形成 MVP 账本。
 

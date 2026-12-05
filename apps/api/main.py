@@ -350,6 +350,7 @@ def create_app(
     app.include_router(create_settings_router(control_store))
     session_store = SessionStore(runtime.store.path)
     session_store.recover_stale()
+    runtime.bind_session_store(session_store)
     app.state.session_store = session_store
     app.include_router(create_session_router(session_store))
     if agent_platform_service is None:

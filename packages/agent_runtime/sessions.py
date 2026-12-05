@@ -28,7 +28,14 @@ TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 _RUN_STATUSES = frozenset({"starting", "running", "completed", "failed", "cancelled"})
 _ALLOWED = {
     "idle": {"running", "failed", "cancelled"},
-    "running": {"waiting_approval", "tool_running", "completed", "failed", "cancelled"},
+    "running": {
+        "idle",
+        "waiting_approval",
+        "tool_running",
+        "completed",
+        "failed",
+        "cancelled",
+    },
     "waiting_approval": {"running", "failed", "cancelled"},
     "tool_running": {"running", "failed", "cancelled"},
     "completed": set(),
@@ -412,6 +419,60 @@ class SessionStore:
             )
             recovered.append(session)
         return recovered
+
+    def record_usage(
+        self,
+        session_id: str,
+        *,
+        provider: str = "session",
+        model: str = "",
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+        cached_tokens: int = 0,
+        reasoning_tokens: int = 0,
+        cost_usd: float = 0.0,
+        cost_currency: str = "USD",
+        requests: int = 1,
+    ) -> None:
+        total_tokens = int(input_tokens) + int(output_tokens)
+        now = _now()
+        connection = self._connect()
+        try:
+            connection.execute(
+                "INSERT INTO session_usage"
+                " (id, session_id, provider, model, input_tokens, output_tokens,"
+                " cached_tokens, reasoning_tokens, total_tokens, cost_usd,"
+                " cost_currency, requests, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(session_id, provider, model) DO UPDATE SET"
+                " input_tokens = input_tokens + excluded.input_tokens,"
+                " output_tokens = output_tokens + excluded.output_tokens,"
+                " cached_tokens = cached_tokens + excluded.cached_tokens,"
+                " reasoning_tokens = reasoning_tokens + excluded.reasoning_tokens,"
+                " total_tokens = total_tokens + excluded.total_tokens,"
+                " cost_usd = cost_usd + excluded.cost_usd,"
+                " cost_currency = excluded.cost_currency,"
+                " requests = requests + excluded.requests,"
+                " updated_at = excluded.updated_at",
+                (
+                    uuid.uuid4().hex,
+                    session_id,
+                    provider,
+                    model,
+                    int(input_tokens),
+                    int(output_tokens),
+                    int(cached_tokens),
+                    int(reasoning_tokens),
+                    total_tokens,
+                    float(cost_usd),
+                    cost_currency,
+                    int(requests),
+                    now,
+                ),
+            )
+            connection.commit()
+        finally:
+            connection.close()
 
     def usage_summary(self, session_id: str) -> dict[str, Any]:
         connection = self._connect()
