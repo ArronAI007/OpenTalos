@@ -97,6 +97,8 @@ export interface QuotaSnapshot {
 export interface UsageBucket {
   input_tokens: number;
   output_tokens: number;
+  cached_tokens: number;
+  reasoning_tokens: number;
   total_tokens: number;
   cost_usd: number;
   requests: number;
@@ -377,6 +379,10 @@ export async function recordQuotaSnapshot(input: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
+}
+
+export function usageCsvUrl(): string {
+  return `${API_URL}/api/model-control/usage.csv`;
 }
 
 export async function fetchUsageSummary(): Promise<UsageSummary> {

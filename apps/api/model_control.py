@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from model_platform.control_plane import (
@@ -248,6 +249,17 @@ def create_model_control_router(
         except ControlPlaneValidationError as error:
             raise HTTPException(400, str(error)) from error
 
+    @router.get("/usage.csv", response_class=PlainTextResponse)
+    async def usage_csv() -> PlainTextResponse:
+        return PlainTextResponse(
+            usage_log.export_csv(),
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="opentalos-usage.csv"'},
+        )
+
+    @router.get("/usage")
+    async def usage() -> dict:
+        return usage_log.usage_summary()
     @router.get("/usage")
     async def usage() -> dict:
         return usage_log.usage_summary()

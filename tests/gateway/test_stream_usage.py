@@ -32,6 +32,8 @@ def test_tracker_reads_openai_chat_usage() -> None:
         "prompt_tokens": 12,
         "completion_tokens": 7,
         "total_tokens": 19,
+        "cached_tokens": 0,
+        "reasoning_tokens": 0,
     }
 
 
@@ -52,6 +54,8 @@ def test_tracker_reads_anthropic_usage() -> None:
         "prompt_tokens": 20,
         "completion_tokens": 9,
         "total_tokens": 29,
+        "cached_tokens": 0,
+        "reasoning_tokens": 0,
     }
 
 
@@ -169,3 +173,24 @@ async def test_non_streaming_request_records_cost(gateway, monkeypatch) -> None:
 
     entry = gateway.request_log.list(limit=1)[0]
     assert entry["cost_usd"] == 7.0  # 3 * 1 + 2 * 2
+
+
+def test_tracker_reads_cache_and_reasoning_details() -> None:
+    tracker = StreamUsageTracker()
+    tracker.feed(
+        _sse(
+            {
+                "usage": {
+                    "prompt_tokens": 50,
+                    "completion_tokens": 20,
+                    "total_tokens": 70,
+                    "prompt_tokens_details": {"cached_tokens": 30},
+                    "completion_tokens_details": {"reasoning_tokens": 12},
+                }
+            }
+        )
+    )
+    tracker.finish()
+    usage = tracker.usage()
+    assert usage["cached_tokens"] == 30
+    assert usage["reasoning_tokens"] == 12

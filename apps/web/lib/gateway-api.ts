@@ -9,6 +9,8 @@ export interface GatewayHealth {
 export interface GatewayUsageBucket {
   input_tokens: number;
   output_tokens: number;
+  cached_tokens: number;
+  reasoning_tokens: number;
   total_tokens: number;
   cost_usd: number;
   requests: number;

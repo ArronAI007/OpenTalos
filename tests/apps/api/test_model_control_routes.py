@@ -245,3 +245,8 @@ async def test_control_plane_quota_and_usage_routes(control_api) -> None:
     usage = await control_api.get("/api/model-control/usage")
     assert usage.status_code == 200
     assert usage.json()["total_tokens"] == 0
+
+    csv_response = await control_api.get("/api/model-control/usage.csv")
+    assert csv_response.status_code == 200
+    assert "text/csv" in csv_response.headers["content-type"]
+    assert "cached_tokens" in csv_response.text

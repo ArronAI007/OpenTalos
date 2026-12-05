@@ -167,6 +167,7 @@ class GatewayService:
                     _routing_trace(decision, attempts, resolved),
                 )
                 usage = response.get("usage") or {}
+                cached_tokens, reasoning_tokens = _usage_details(usage)
                 self.request_log.finish(
                     logged["id"],
                     status="ok",
@@ -177,6 +178,8 @@ class GatewayService:
                     duration_ms=int((time.monotonic() - started) * 1000),
                     input_tokens=int(usage.get("prompt_tokens") or 0),
                     output_tokens=int(usage.get("completion_tokens") or 0),
+                    cached_tokens=cached_tokens,
+                    reasoning_tokens=reasoning_tokens,
                     cost_usd=estimate_cost(resolved.model_id, usage),
                 )
                 return response
@@ -334,6 +337,8 @@ class GatewayService:
                     duration_ms=int((time.monotonic() - started) * 1000),
                     input_tokens=usage["prompt_tokens"],
                     output_tokens=usage["completion_tokens"],
+                    cached_tokens=usage.get("cached_tokens", 0),
+                    reasoning_tokens=usage.get("reasoning_tokens", 0),
                     cost_usd=estimate_cost(resolved.model_id, usage),
                     error=error_text,
                 )
@@ -373,6 +378,18 @@ class GatewayService:
             f"{scope}:{session_key}",
             f"{resolved.account_id}:{resolved.model_id}",
         )
+
+
+def _usage_details(usage: dict[str, Any]) -> tuple[int, int]:
+    prompt_details = usage.get("prompt_tokens_details")
+    completion_details = usage.get("completion_tokens_details")
+    cached = usage.get("cached_tokens") or usage.get("cache_read_input_tokens") or usage.get("cache_read_tokens")
+    if isinstance(prompt_details, dict):
+        cached = cached or prompt_details.get("cached_tokens")
+    reasoning = usage.get("reasoning_tokens") or usage.get("thinking_tokens")
+    if isinstance(completion_details, dict):
+        reasoning = reasoning or completion_details.get("reasoning_tokens")
+    return max(0, int(cached or 0)), max(0, int(reasoning or 0))
 
 
 def _attempt(resolved, error: Exception | None = None) -> dict[str, Any]:

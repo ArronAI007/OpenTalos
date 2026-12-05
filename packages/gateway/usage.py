@@ -30,6 +30,8 @@ class StreamUsageTracker:
         self.input_tokens = 0
         self.output_tokens = 0
         self.total_tokens = 0
+        self.cached_tokens = 0
+        self.reasoning_tokens = 0
         self._buffer = ""
 
     def feed(self, chunk: str) -> None:
@@ -49,6 +51,8 @@ class StreamUsageTracker:
             "prompt_tokens": self.input_tokens,
             "completion_tokens": self.output_tokens,
             "total_tokens": total,
+            "cached_tokens": self.cached_tokens,
+            "reasoning_tokens": self.reasoning_tokens,
         }
 
     def _feed_block(self, block: str) -> None:
@@ -103,8 +107,27 @@ class StreamUsageTracker:
             usage.get("total_tokens")
             or usage.get("totalTokenCount")
         )
+        details = usage.get("prompt_tokens_details")
+        cached_tokens = _int(
+            usage.get("cached_tokens")
+            or usage.get("cache_read_input_tokens")
+            or usage.get("cache_read_tokens")
+            or (details.get("cached_tokens") if isinstance(details, dict) else 0)
+        )
+        completion_details = usage.get("completion_tokens_details")
+        reasoning_tokens = _int(
+            usage.get("reasoning_tokens")
+            or usage.get("thinking_tokens")
+            or (
+                completion_details.get("reasoning_tokens")
+                if isinstance(completion_details, dict)
+                else 0
+            )
+        )
         self.input_tokens = max(self.input_tokens, input_tokens)
         self.output_tokens = max(self.output_tokens, output_tokens)
+        self.cached_tokens = max(self.cached_tokens, cached_tokens)
+        self.reasoning_tokens = max(self.reasoning_tokens, reasoning_tokens)
         self.total_tokens = max(
             self.total_tokens,
             total_tokens,

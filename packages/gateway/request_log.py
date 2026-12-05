@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import csv
 import datetime
+import io
 import json
 import sqlite3
 import uuid
@@ -26,6 +28,8 @@ CREATE TABLE IF NOT EXISTS gateway_requests (
   duration_ms INTEGER,
   input_tokens INTEGER NOT NULL DEFAULT 0,
   output_tokens INTEGER NOT NULL DEFAULT 0,
+  cached_tokens INTEGER NOT NULL DEFAULT 0,
+  reasoning_tokens INTEGER NOT NULL DEFAULT 0,
   cost_usd REAL,
   error TEXT,
   routing_trace TEXT
@@ -48,6 +52,14 @@ class GatewayRequestLog:
                 connection.execute("ALTER TABLE gateway_requests ADD COLUMN client_name TEXT")
             if "cost_usd" not in columns:
                 connection.execute("ALTER TABLE gateway_requests ADD COLUMN cost_usd REAL")
+            if "cached_tokens" not in columns:
+                connection.execute(
+                    "ALTER TABLE gateway_requests ADD COLUMN cached_tokens INTEGER NOT NULL DEFAULT 0"
+                )
+            if "reasoning_tokens" not in columns:
+                connection.execute(
+                    "ALTER TABLE gateway_requests ADD COLUMN reasoning_tokens INTEGER NOT NULL DEFAULT 0"
+                )
 
     def start(
         self,
@@ -79,6 +91,8 @@ class GatewayRequestLog:
         duration_ms: int | None = None,
         input_tokens: int = 0,
         output_tokens: int = 0,
+        cached_tokens: int = 0,
+        reasoning_tokens: int = 0,
         cost_usd: float | None = None,
         error: str | None = None,
     ) -> None:
@@ -87,7 +101,8 @@ class GatewayRequestLog:
                 "UPDATE gateway_requests SET finished_at = ?, status = ?,"
                 " model_resolved = ?, provider = ?, account_name = ?,"
                 " http_status = ?, duration_ms = ?, input_tokens = ?,"
-                " output_tokens = ?, cost_usd = ?, error = ? WHERE id = ?",
+                " output_tokens = ?, cached_tokens = ?, reasoning_tokens = ?,"
+                " cost_usd = ?, error = ? WHERE id = ?",
                 (
                     _now(),
                     status,
@@ -98,6 +113,8 @@ class GatewayRequestLog:
                     duration_ms,
                     input_tokens,
                     output_tokens,
+                    cached_tokens,
+                    reasoning_tokens,
                     cost_usd,
                     error,
                     request_id,
@@ -140,6 +157,8 @@ class GatewayRequestLog:
                 "SELECT COUNT(*) AS requests,"
                 " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
                 " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd"
                 " FROM gateway_requests WHERE status = 'ok'"
             ).fetchone()
@@ -148,6 +167,8 @@ class GatewayRequestLog:
                 " SUM(input_tokens) AS input_tokens,"
                 " SUM(output_tokens) AS output_tokens,"
                 " SUM(input_tokens + output_tokens) AS total_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
                 " COUNT(*) AS requests"
                 " FROM gateway_requests"
@@ -160,6 +181,8 @@ class GatewayRequestLog:
                 " SUM(input_tokens) AS input_tokens,"
                 " SUM(output_tokens) AS output_tokens,"
                 " SUM(input_tokens + output_tokens) AS total_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
                 " COUNT(*) AS requests"
                 " FROM gateway_requests"
@@ -172,6 +195,8 @@ class GatewayRequestLog:
                 " SUM(input_tokens) AS input_tokens,"
                 " SUM(output_tokens) AS output_tokens,"
                 " SUM(input_tokens + output_tokens) AS total_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
                 " COUNT(*) AS requests"
                 " FROM gateway_requests"
@@ -183,12 +208,73 @@ class GatewayRequestLog:
             "requests": int(totals["requests"]),
             "input_tokens": int(totals["input_tokens"]),
             "output_tokens": int(totals["output_tokens"]),
+            "cached_tokens": int(totals["cached_tokens"]),
+            "reasoning_tokens": int(totals["reasoning_tokens"]),
             "total_tokens": int(totals["input_tokens"]) + int(totals["output_tokens"]),
             "cost_usd": float(totals["cost_usd"] or 0),
             "accounts": [dict(row) for row in by_account],
             "providers": [dict(row) for row in by_provider],
             "clients": [dict(row) for row in by_client],
         }
+
+    def export_csv(self, *, limit: int = 10000) -> str:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM gateway_requests"
+                " ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                (max(1, min(limit, 10000)),),
+            ).fetchall()
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(
+            [
+                "id",
+                "created_at",
+                "finished_at",
+                "model_requested",
+                "model_resolved",
+                "provider",
+                "account_name",
+                "client_name",
+                "stream",
+                "status",
+                "http_status",
+                "duration_ms",
+                "input_tokens",
+                "output_tokens",
+                "cached_tokens",
+                "reasoning_tokens",
+                "total_tokens",
+                "cost_usd",
+                "error",
+            ]
+        )
+        for row in rows:
+            value = _row(row)
+            writer.writerow(
+                [
+                    value["id"],
+                    value["created_at"],
+                    value["finished_at"],
+                    value["model_requested"],
+                    value["model_resolved"],
+                    value["provider"],
+                    value["account_name"],
+                    value["client_name"],
+                    int(value["stream"]),
+                    value["status"],
+                    value["http_status"],
+                    value["duration_ms"],
+                    value["input_tokens"],
+                    value["output_tokens"],
+                    value["cached_tokens"],
+                    value["reasoning_tokens"],
+                    value["total_tokens"],
+                    value["cost_usd"],
+                    value["error"],
+                ]
+            )
+        return output.getvalue()
 
     def set_routing_trace(self, request_id: str, trace: dict[str, Any]) -> None:
         with self._connect() as connection:
@@ -208,6 +294,8 @@ def _row(row: sqlite3.Row) -> dict[str, Any]:
     value["stream"] = bool(value["stream"])
     value["total_tokens"] = int(value["input_tokens"]) + int(value["output_tokens"])
     value["cost_usd"] = float(value["cost_usd"] or 0)
+    value["cached_tokens"] = int(value.get("cached_tokens") or 0)
+    value["reasoning_tokens"] = int(value.get("reasoning_tokens") or 0)
     trace = value.get("routing_trace")
     value["routing_trace"] = json.loads(trace) if trace else None
     return value
