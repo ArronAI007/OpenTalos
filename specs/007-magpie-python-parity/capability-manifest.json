@@ -8,7 +8,7 @@
     "license": "MIT"
   },
   "open_talos": {
-    "commit": "41766795538c1766c675b4cd34ae56848191c222",
+    "commit": "e5fd8a9979da654c27f1176ecb29c83075c0f16b",
     "captured_at": "2026-12-05"
   },
   "policy": {
@@ -964,7 +964,7 @@
       "id": "usage.custom_pricing",
       "area": "usage",
       "title": "Custom model prices",
-      "status": "gap",
+      "status": "implemented",
       "priority": "P1",
       "milestone": "M5",
       "acceptance": [
@@ -972,6 +972,13 @@
       ],
       "source_refs": [
         "README.md#usage-and-cost"
+      ],
+      "open_talos_refs": [
+        "packages/model_platform/control_plane.py",
+        "apps/api/model_control.py",
+        "packages/gateway/service.py",
+        "apps/web/components/providers/ModelControlPlane.tsx",
+        "tests/apps/api/test_model_control_routes.py"
       ]
     },
     {
@@ -1009,7 +1016,7 @@
       "id": "usage.quota_history",
       "area": "usage",
       "title": "Quota history",
-      "status": "gap",
+      "status": "implemented",
       "priority": "P2",
       "milestone": "M5",
       "acceptance": [
@@ -1017,6 +1024,11 @@
       ],
       "source_refs": [
         "README.md#usage-and-cost"
+      ],
+      "open_talos_refs": [
+        "packages/model_platform/control_plane.py",
+        "apps/api/model_control.py",
+        "apps/web/app/usage/page.tsx"
       ]
     },
     {
@@ -1068,7 +1080,7 @@
       "id": "usage.bills",
       "area": "usage",
       "title": "Account and key bills",
-      "status": "gap",
+      "status": "partial",
       "priority": "P2",
       "milestone": "M5",
       "acceptance": [
@@ -1076,6 +1088,10 @@
       ],
       "source_refs": [
         "README.md#usage-and-cost"
+      ],
+      "open_talos_refs": [
+        "packages/gateway/request_log.py",
+        "apps/web/app/usage/page.tsx"
       ]
     },
     {
@@ -1096,7 +1112,7 @@
       "id": "usage.csv",
       "area": "usage",
       "title": "Usage CSV export",
-      "status": "partial",
+      "status": "implemented",
       "priority": "P2",
       "milestone": "M5",
       "acceptance": [
