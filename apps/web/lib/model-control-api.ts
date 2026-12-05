@@ -94,6 +94,20 @@ export interface QuotaSnapshot {
   read_at: string;
 }
 
+export interface ModelPrice {
+  model_id: string;
+  input_per_mtok: number;
+  output_per_mtok: number;
+  cached_per_mtok: number | null;
+  reasoning_per_mtok: number | null;
+  updated_at: string;
+}
+
+export interface ModelPriceList {
+  prices: ModelPrice[];
+  currency: string;
+}
+
 export interface UsageBucket {
   input_tokens: number;
   output_tokens: number;
@@ -105,6 +119,7 @@ export interface UsageBucket {
 }
 
 export interface UsageSummary extends UsageBucket {
+  currency: string;
   accounts: Array<UsageBucket & { provider: string; account_name: string }>;
   providers: Array<UsageBucket & { provider: string }>;
   clients: Array<UsageBucket & { client_name: string }>;
@@ -366,6 +381,22 @@ export async function listQuotaSnapshots(accountId?: string): Promise<QuotaSnaps
   ).then((data) => data.quotas);
 }
 
+export async function listQuotaHistory(options?: {
+  accountId?: string;
+  windowName?: string;
+  limit?: number;
+}): Promise<QuotaSnapshot[]> {
+  const params = new URLSearchParams();
+  if (options?.accountId) params.set("account_id", options.accountId);
+  if (options?.windowName) params.set("window_name", options.windowName);
+  if (options?.limit) params.set("limit", String(options.limit));
+  const suffix = params.size ? `?${params.toString()}` : "";
+  return fetchJson<{ quotas: QuotaSnapshot[] }>(
+    `${API_URL}/api/model-control/quotas/history${suffix}`,
+    { cache: "no-store" }
+  ).then((data) => data.quotas);
+}
+
 export async function recordQuotaSnapshot(input: {
   account_id: string;
   window_name: string;
@@ -379,6 +410,46 @@ export async function recordQuotaSnapshot(input: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
+}
+
+export async function listModelPrices(): Promise<ModelPriceList> {
+  return fetchJson<ModelPriceList>(`${API_URL}/api/model-control/prices`, {
+    cache: "no-store",
+  });
+}
+
+export async function saveModelPrice(input: {
+  model_id: string;
+  input_per_mtok: number;
+  output_per_mtok: number;
+  cached_per_mtok?: number | null;
+  reasoning_per_mtok?: number | null;
+}): Promise<ModelPrice> {
+  return fetchJson<ModelPrice>(`${API_URL}/api/model-control/prices`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteModelPrice(modelId: string): Promise<void> {
+  const response = await fetch(
+    `${API_URL}/api/model-control/prices?model_id=${encodeURIComponent(modelId)}`,
+    { method: "DELETE" }
+  );
+  if (!response.ok) throw new Error(`API ${response.status} ${response.statusText}`);
+}
+
+export async function setPriceCurrency(currency: string): Promise<string> {
+  const payload = await fetchJson<{ currency: string }>(
+    `${API_URL}/api/model-control/prices/currency`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ currency }),
+    }
+  );
+  return payload.currency;
 }
 
 export function usageCsvUrl(): string {

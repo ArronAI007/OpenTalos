@@ -17,6 +17,7 @@ export interface GatewayUsageBucket {
 }
 
 export interface GatewayUsageSummary extends GatewayUsageBucket {
+  currency: string;
   accounts: Array<GatewayUsageBucket & { provider: string; account_name: string }>;
   providers: Array<GatewayUsageBucket & { provider: string }>;
   clients: Array<GatewayUsageBucket & { client_name: string }>;

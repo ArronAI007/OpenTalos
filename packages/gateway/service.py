@@ -75,6 +75,32 @@ class GatewayService:
         self.privacy = privacy
         self.middleware = middleware or GatewayMiddlewarePipeline()
 
+    def _cost_for(self, model_id: str, usage: dict[str, Any]) -> tuple[float | None, str]:
+        price = self.store.get_model_price(model_id)
+        currency = self.store.get_price_currency()
+        if price is None:
+            return estimate_cost(model_id, usage), currency
+        input_tokens = max(0, int(usage.get("prompt_tokens") or 0))
+        output_tokens = max(0, int(usage.get("completion_tokens") or 0))
+        cached = min(input_tokens, max(0, int(usage.get("cached_tokens") or 0)))
+        reasoning = min(output_tokens, max(0, int(usage.get("reasoning_tokens") or 0)))
+        input_rate = float(price["input_per_mtok"])
+        output_rate = float(price["output_per_mtok"])
+        cached_rate = price.get("cached_per_mtok")
+        reasoning_rate = price.get("reasoning_per_mtok")
+        cost = (
+            (input_tokens - cached) * input_rate
+            + cached * float(cached_rate if cached_rate is not None else input_rate)
+            + (output_tokens - reasoning) * output_rate
+            + reasoning * float(reasoning_rate if reasoning_rate is not None else output_rate)
+        ) / 1_000_000
+        return cost, currency
+
+    def usage_summary(self) -> dict[str, Any]:
+        summary = self.request_log.usage_summary()
+        summary["currency"] = self.store.get_price_currency()
+        return summary
+
     def models(self) -> list[dict[str, Any]]:
         models: dict[str, dict[str, Any]] = {}
         for model in self.store.list_models():
@@ -168,6 +194,7 @@ class GatewayService:
                 )
                 usage = response.get("usage") or {}
                 cached_tokens, reasoning_tokens = _usage_details(usage)
+                cost, currency = self._cost_for(resolved.model_id, usage)
                 self.request_log.finish(
                     logged["id"],
                     status="ok",
@@ -180,7 +207,8 @@ class GatewayService:
                     output_tokens=int(usage.get("completion_tokens") or 0),
                     cached_tokens=cached_tokens,
                     reasoning_tokens=reasoning_tokens,
-                    cost_usd=estimate_cost(resolved.model_id, usage),
+                    cost_usd=cost,
+                    cost_currency=currency,
                 )
                 return response
             if last_error is not None:
@@ -327,6 +355,7 @@ class GatewayService:
             finally:
                 usage_tracker.finish()
                 usage = usage_tracker.usage()
+                cost, currency = self._cost_for(resolved.model_id, usage)
                 self.request_log.finish(
                     logged["id"],
                     status=status,
@@ -339,7 +368,8 @@ class GatewayService:
                     output_tokens=usage["completion_tokens"],
                     cached_tokens=usage.get("cached_tokens", 0),
                     reasoning_tokens=usage.get("reasoning_tokens", 0),
-                    cost_usd=estimate_cost(resolved.model_id, usage),
+                    cost_usd=cost,
+                    cost_currency=currency,
                     error=error_text,
                 )
 
@@ -358,9 +388,6 @@ class GatewayService:
 
     def list_requests(self, limit: int = 50) -> list[dict[str, Any]]:
         return self.request_log.list(limit=limit)
-
-    def usage_summary(self) -> dict[str, Any]:
-        return self.request_log.usage_summary()
 
     def _upstream(self, backend: str) -> Upstream:
         upstream = self.upstreams.get(backend)

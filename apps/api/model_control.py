@@ -80,6 +80,20 @@ class QuotaSnapshotBody(BaseModel):
     reset_at: str | None = None
 
 
+class ModelPriceBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model_id: str = Field(min_length=1)
+    input_per_mtok: float = Field(ge=0)
+    output_per_mtok: float = Field(ge=0)
+    cached_per_mtok: float | None = Field(default=None, ge=0)
+    reasoning_per_mtok: float | None = Field(default=None, ge=0)
+
+
+class PriceCurrencyBody(BaseModel):
+    currency: str = Field(min_length=3, max_length=3)
+
+
 class SetDefaultModelBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -235,6 +249,20 @@ def create_model_control_router(
     async def list_quotas(account_id: str | None = None) -> dict:
         return {"quotas": store.latest_quota_snapshots(account_id)}
 
+    @router.get("/quotas/history")
+    async def quota_history(
+        account_id: str | None = None,
+        window_name: str | None = None,
+        limit: int = 200,
+    ) -> dict:
+        return {
+            "quotas": store.list_quota_history(
+                account_id=account_id,
+                window_name=window_name,
+                limit=limit,
+            )
+        }
+
     @router.post("/quotas", status_code=201)
     async def record_quota(body: QuotaSnapshotBody) -> dict:
         try:
@@ -250,18 +278,62 @@ def create_model_control_router(
             raise HTTPException(400, str(error)) from error
 
     @router.get("/usage.csv", response_class=PlainTextResponse)
-    async def usage_csv() -> PlainTextResponse:
+    async def usage_csv(
+        start: str | None = None,
+        end: str | None = None,
+        provider: str | None = None,
+        account_name: str | None = None,
+        client_name: str | None = None,
+    ) -> PlainTextResponse:
         return PlainTextResponse(
-            usage_log.export_csv(),
+            usage_log.export_csv(
+                start=start,
+                end=end,
+                provider=provider,
+                account_name=account_name,
+                client_name=client_name,
+            ),
             media_type="text/csv",
             headers={"Content-Disposition": 'attachment; filename="opentalos-usage.csv"'},
         )
 
+    @router.get("/prices")
+    async def list_prices() -> dict:
+        return {
+            "prices": store.list_model_prices(),
+            "currency": store.get_price_currency(),
+        }
+
+    @router.put("/prices")
+    async def save_price(body: ModelPriceBody) -> dict:
+        try:
+            price = store.set_model_price(
+                body.model_id,
+                input_per_mtok=body.input_per_mtok,
+                output_per_mtok=body.output_per_mtok,
+                cached_per_mtok=body.cached_per_mtok,
+                reasoning_per_mtok=body.reasoning_per_mtok,
+            )
+        except ControlPlaneValidationError as error:
+            raise HTTPException(400, str(error)) from error
+        return price
+
+    @router.delete("/prices", status_code=204)
+    async def delete_price(model_id: str) -> None:
+        if not store.delete_model_price(model_id):
+            raise HTTPException(404, "model price not found")
+
+    @router.put("/prices/currency")
+    async def save_price_currency(body: PriceCurrencyBody) -> dict:
+        try:
+            return {"currency": store.set_price_currency(body.currency)}
+        except ControlPlaneValidationError as error:
+            raise HTTPException(400, str(error)) from error
+
     @router.get("/usage")
     async def usage() -> dict:
-        return usage_log.usage_summary()
-    @router.get("/usage")
-    async def usage() -> dict:
-        return usage_log.usage_summary()
+        summary = usage_log.usage_summary()
+        summary["currency"] = store.get_price_currency()
+        return summary
 
     return router

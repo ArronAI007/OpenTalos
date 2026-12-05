@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import {
   fetchUsageSummary,
   listProviderAccounts,
+  listQuotaHistory,
   listQuotaSnapshots,
   usageCsvUrl,
   type ProviderAccount,
@@ -25,6 +26,7 @@ export default function UsagePage() {
   const [controlUsage, setControlUsage] = useState<UsageSummary | null>(null);
   const [gatewayUsage, setGatewayUsage] = useState<GatewayUsageSummary | null>(null);
   const [quotas, setQuotas] = useState<QuotaSnapshot[]>([]);
+  const [quotaHistory, setQuotaHistory] = useState<QuotaSnapshot[]>([]);
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,11 +36,13 @@ export default function UsagePage() {
       fetchGatewayUsage(),
       listQuotaSnapshots(),
       listProviderAccounts(),
-    ]).then(([control, gateway, nextQuotas, nextAccounts]) => {
+      listQuotaHistory({ limit: 50 }),
+    ]).then(([control, gateway, nextQuotas, nextAccounts, nextHistory]) => {
       if (control.status === "fulfilled") setControlUsage(control.value);
       if (gateway.status === "fulfilled") setGatewayUsage(gateway.value);
       if (nextQuotas.status === "fulfilled") setQuotas(nextQuotas.value);
       if (nextAccounts.status === "fulfilled") setAccounts(nextAccounts.value);
+      if (nextHistory.status === "fulfilled") setQuotaHistory(nextHistory.value);
       if (control.status === "rejected" && gateway.status === "rejected") {
         setError("无法加载用量数据");
       }
@@ -47,6 +51,8 @@ export default function UsagePage() {
 
   const usage = gatewayUsage ?? controlUsage;
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
+  const formatMoney = (value: number) =>
+    `${usage?.currency ?? "USD"} ${value.toFixed(4)}`;
 
   return (
     <section className="p-6">
@@ -89,7 +95,7 @@ export default function UsagePage() {
         />
         <MetricCard
           label="估算成本"
-          value={`$${(usage?.cost_usd ?? 0).toFixed(4)}`}
+          value={formatMoney(usage?.cost_usd ?? 0)}
           detail="按 Gateway 账本统计"
         />
       </div>
@@ -119,7 +125,7 @@ export default function UsagePage() {
                   <span className="tabular-nums">
                     {formatNumber(account.total_tokens)}
                     <span className="ml-2 text-xs text-text-secondary">
-                      ${(account.cost_usd ?? 0).toFixed(4)}
+                      {formatMoney(account.cost_usd ?? 0)}
                     </span>
                   </span>
                 </div>
@@ -146,7 +152,7 @@ export default function UsagePage() {
                   <span className="tabular-nums">
                     {formatNumber(client.total_tokens)}
                     <span className="ml-2 text-xs text-text-secondary">
-                      ${(client.cost_usd ?? 0).toFixed(4)}
+                      {formatMoney(client.cost_usd ?? 0)}
                     </span>
                   </span>
                 </div>
@@ -184,6 +190,42 @@ export default function UsagePage() {
                     </td>
                     <td className="px-3 py-2 font-mono text-xs text-text-secondary">
                       {quota.reset_at ?? "—"}
+                    </td>
+                    <td className="px-4 py-2 font-mono text-xs text-text-secondary">
+                      {quota.read_at}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-6">
+        <h2 className="mb-2 text-sm font-medium">配额历史</h2>
+        {quotaHistory.length === 0 ? (
+          <p className="text-sm text-text-secondary">还没有历史快照。</p>
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-border bg-surface">
+            <table className="w-full min-w-[620px] text-sm">
+              <thead>
+                <tr className="border-b border-border text-left text-xs text-text-secondary">
+                  <th className="px-4 py-2 font-medium">账号</th>
+                  <th className="px-3 py-2 font-medium">窗口</th>
+                  <th className="px-3 py-2 font-medium">剩余</th>
+                  <th className="px-4 py-2 font-medium">读取时间</th>
+                </tr>
+              </thead>
+              <tbody>
+                {quotaHistory.map((quota) => (
+                  <tr key={quota.id} className="border-b border-border last:border-0">
+                    <td className="px-4 py-2">
+                      {accountNames.get(quota.account_id) ?? quota.account_id}
+                    </td>
+                    <td className="px-3 py-2 text-text-secondary">{quota.window_name}</td>
+                    <td className="px-3 py-2 tabular-nums">
+                      {quota.remaining} / {quota.limit_value} {quota.unit}
                     </td>
                     <td className="px-4 py-2 font-mono text-xs text-text-secondary">
                       {quota.read_at}

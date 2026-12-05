@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import re
 import sqlite3
 import uuid
 from pathlib import Path
@@ -78,6 +79,14 @@ CREATE TABLE IF NOT EXISTS quota_snapshots (
   reset_at TEXT,
   read_at TEXT NOT NULL,
   FOREIGN KEY(account_id) REFERENCES control_provider_accounts(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS control_model_prices (
+  model_id TEXT PRIMARY KEY,
+  input_per_mtok REAL NOT NULL DEFAULT 0,
+  output_per_mtok REAL NOT NULL DEFAULT 0,
+  cached_per_mtok REAL,
+  reasoning_per_mtok REAL,
+  updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS routing_state (
   key TEXT PRIMARY KEY,
@@ -241,6 +250,85 @@ class ControlPlaneStore:
                 "DELETE FROM control_provider_accounts WHERE id = ?", (account_id,)
             )
             return cursor.rowcount > 0
+
+    def list_model_prices(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM control_model_prices ORDER BY model_id"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_model_price(self, model_id: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM control_model_prices WHERE model_id = ?", (model_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def set_model_price(
+        self,
+        model_id: str,
+        *,
+        input_per_mtok: float,
+        output_per_mtok: float,
+        cached_per_mtok: float | None = None,
+        reasoning_per_mtok: float | None = None,
+    ) -> dict[str, Any]:
+        clean = model_id.strip()
+        if not clean:
+            raise ControlPlaneValidationError("model_id is required")
+        for label, value in (
+            ("input_per_mtok", input_per_mtok),
+            ("output_per_mtok", output_per_mtok),
+            ("cached_per_mtok", cached_per_mtok),
+            ("reasoning_per_mtok", reasoning_per_mtok),
+        ):
+            if value is not None and value < 0:
+                raise ControlPlaneValidationError(f"{label} must be non-negative")
+        now = _now()
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO control_model_prices"
+                " (model_id, input_per_mtok, output_per_mtok, cached_per_mtok,"
+                " reasoning_per_mtok, updated_at) VALUES (?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(model_id) DO UPDATE SET"
+                " input_per_mtok = excluded.input_per_mtok,"
+                " output_per_mtok = excluded.output_per_mtok,"
+                " cached_per_mtok = excluded.cached_per_mtok,"
+                " reasoning_per_mtok = excluded.reasoning_per_mtok,"
+                " updated_at = excluded.updated_at",
+                (clean, input_per_mtok, output_per_mtok, cached_per_mtok, reasoning_per_mtok, now),
+            )
+        price = self.get_model_price(clean)
+        if price is None:
+            raise RuntimeError("saved model price could not be read")
+        return price
+
+    def delete_model_price(self, model_id: str) -> bool:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "DELETE FROM control_model_prices WHERE model_id = ?", (model_id,)
+            )
+            return cursor.rowcount > 0
+
+    def get_price_currency(self) -> str:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT value FROM control_settings WHERE key = 'price_currency'"
+            ).fetchone()
+        return str(row["value"]) if row else "USD"
+
+    def set_price_currency(self, currency: str) -> str:
+        clean = currency.strip().upper()
+        if not re.fullmatch(r"[A-Z]{3}", clean):
+            raise ControlPlaneValidationError("currency must be a three-letter code")
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO control_settings (key, value) VALUES ('price_currency', ?)"
+                " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (clean,),
+            )
+        return clean
 
     def replace_models(
         self,
@@ -688,6 +776,31 @@ class ControlPlaneStore:
                 " AND latest.read_at = q.read_at"
                 f" {where}"
                 " ORDER BY q.account_id, q.window_name",
+                values,
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_quota_history(
+        self,
+        *,
+        account_id: str | None = None,
+        window_name: str | None = None,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        values: list[Any] = []
+        if account_id:
+            clauses.append("account_id = ?")
+            values.append(account_id)
+        if window_name:
+            clauses.append("window_name = ?")
+            values.append(window_name)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        values.append(max(1, min(limit, 1000)))
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM quota_snapshots"
+                f"{where} ORDER BY read_at DESC, rowid DESC LIMIT ?",
                 values,
             ).fetchall()
         return [dict(row) for row in rows]

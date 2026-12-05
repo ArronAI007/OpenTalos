@@ -194,3 +194,27 @@ def test_tracker_reads_cache_and_reasoning_details() -> None:
     usage = tracker.usage()
     assert usage["cached_tokens"] == 30
     assert usage["reasoning_tokens"] == 12
+
+
+async def test_custom_model_price_overrides_environment_prices(gateway, monkeypatch) -> None:
+    monkeypatch.setenv(
+        "MODEL_PRICES",
+        json.dumps({"mock-model": {"input": 9_000_000, "output": 9_000_000}}),
+    )
+    gateway.store.set_model_price(
+        "mock-model",
+        input_per_mtok=1_000_000,
+        output_per_mtok=2_000_000,
+    )
+    gateway.store.set_price_currency("CNY")
+
+    response = await gateway.complete(
+        {"model": "mock/mock-model", "messages": [{"role": "user", "content": "hi"}]},
+        client="127.0.0.1",
+        client_name="opentalos-chat",
+        protocol="openai-chat",
+    )
+    assert response["usage"]["total_tokens"] == 5
+    entry = gateway.request_log.list(limit=1)[0]
+    assert entry["cost_usd"] == 7.0
+    assert entry["cost_currency"] == "CNY"

@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS gateway_requests (
   cached_tokens INTEGER NOT NULL DEFAULT 0,
   reasoning_tokens INTEGER NOT NULL DEFAULT 0,
   cost_usd REAL,
+  cost_currency TEXT NOT NULL DEFAULT 'USD',
   error TEXT,
   routing_trace TEXT
 );
@@ -59,6 +60,10 @@ class GatewayRequestLog:
             if "reasoning_tokens" not in columns:
                 connection.execute(
                     "ALTER TABLE gateway_requests ADD COLUMN reasoning_tokens INTEGER NOT NULL DEFAULT 0"
+                )
+            if "cost_currency" not in columns:
+                connection.execute(
+                    "ALTER TABLE gateway_requests ADD COLUMN cost_currency TEXT NOT NULL DEFAULT 'USD'"
                 )
 
     def start(
@@ -94,6 +99,7 @@ class GatewayRequestLog:
         cached_tokens: int = 0,
         reasoning_tokens: int = 0,
         cost_usd: float | None = None,
+        cost_currency: str | None = None,
         error: str | None = None,
     ) -> None:
         with self._connect() as connection:
@@ -102,7 +108,8 @@ class GatewayRequestLog:
                 " model_resolved = ?, provider = ?, account_name = ?,"
                 " http_status = ?, duration_ms = ?, input_tokens = ?,"
                 " output_tokens = ?, cached_tokens = ?, reasoning_tokens = ?,"
-                " cost_usd = ?, error = ? WHERE id = ?",
+                " cost_usd = ?, cost_currency = COALESCE(?, cost_currency),"
+                " error = ? WHERE id = ?",
                 (
                     _now(),
                     status,
@@ -116,6 +123,7 @@ class GatewayRequestLog:
                     cached_tokens,
                     reasoning_tokens,
                     cost_usd,
+                    cost_currency,
                     error,
                     request_id,
                 ),
@@ -217,12 +225,40 @@ class GatewayRequestLog:
             "clients": [dict(row) for row in by_client],
         }
 
-    def export_csv(self, *, limit: int = 10000) -> str:
+    def export_csv(
+        self,
+        *,
+        limit: int = 10000,
+        start: str | None = None,
+        end: str | None = None,
+        provider: str | None = None,
+        account_name: str | None = None,
+        client_name: str | None = None,
+    ) -> str:
+        clauses: list[str] = []
+        values: list[Any] = []
+        for column, value in (
+            ("provider", provider),
+            ("account_name", account_name),
+            ("client_name", client_name),
+        ):
+            if value:
+                clauses.append(f"{column} = ?")
+                values.append(value)
+        if start:
+            clauses.append("created_at >= ?")
+            values.append(start)
+        if end:
+            clauses.append("created_at <= ?")
+            values.append(end)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        values.append(max(1, min(limit, 10000)))
         with self._connect() as connection:
             rows = connection.execute(
                 "SELECT * FROM gateway_requests"
+                f"{where}"
                 " ORDER BY created_at DESC, rowid DESC LIMIT ?",
-                (max(1, min(limit, 10000)),),
+                values,
             ).fetchall()
         output = io.StringIO()
         writer = csv.writer(output)
@@ -246,6 +282,7 @@ class GatewayRequestLog:
                 "reasoning_tokens",
                 "total_tokens",
                 "cost_usd",
+                "cost_currency",
                 "error",
             ]
         )
@@ -271,6 +308,7 @@ class GatewayRequestLog:
                     value["reasoning_tokens"],
                     value["total_tokens"],
                     value["cost_usd"],
+                    value["cost_currency"],
                     value["error"],
                 ]
             )

@@ -6,6 +6,7 @@ import {
   createProviderAccount,
   createRoutingGroup,
   deleteControlPlaneProfile,
+  deleteModelPrice,
   deleteProviderAccount,
   deleteRoutingGroup,
   discoverProviderModels,
@@ -13,6 +14,7 @@ import {
   importLegacyProviderConfigs,
   listControlPlaneModels,
   listControlPlaneProfiles,
+  listModelPrices,
   listDefaultModels,
   listModelControlPresets,
   listProviderAccounts,
@@ -22,11 +24,14 @@ import {
   parseRoutingTargets,
   recordQuotaSnapshot,
   saveControlPlaneProfile,
+  saveModelPrice,
   setDefaultModel,
+  setPriceCurrency,
   updateProviderAccount,
   type ControlPlaneProfile,
   type DefaultModels,
   type ModelDescriptor,
+  type ModelPrice,
   type ProviderAccount,
   type ProviderPreset,
   type QuotaSnapshot,
@@ -63,6 +68,13 @@ export function ModelControlPlane() {
   const [profiles, setProfiles] = useState<ControlPlaneProfile[]>([]);
   const [groups, setGroups] = useState<RoutingGroup[]>([]);
   const [quotas, setQuotas] = useState<QuotaSnapshot[]>([]);
+  const [prices, setPrices] = useState<ModelPrice[]>([]);
+  const [priceCurrency, setPriceCurrencyState] = useState("USD");
+  const [priceModel, setPriceModel] = useState("");
+  const [priceInput, setPriceInput] = useState("");
+  const [priceOutput, setPriceOutput] = useState("");
+  const [priceCached, setPriceCached] = useState("");
+  const [priceReasoning, setPriceReasoning] = useState("");
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [defaults, setDefaults] = useState<DefaultModels | null>(null);
   const [models, setModels] = useState<Record<string, ModelDescriptor[]>>({});
@@ -105,6 +117,7 @@ export function ModelControlPlane() {
       listQuotaSnapshots(),
       fetchUsageSummary(),
       listDefaultModels(),
+      listModelPrices(),
     ])
       .then(async ([
         nextPresets,
@@ -114,6 +127,7 @@ export function ModelControlPlane() {
         nextQuotas,
         nextUsage,
         nextDefaults,
+        nextPrices,
       ]) => {
         setPresets(nextPresets);
         setAccounts(nextAccounts);
@@ -122,6 +136,8 @@ export function ModelControlPlane() {
         setQuotas(nextQuotas);
         setUsage(nextUsage);
         setDefaults(nextDefaults);
+        setPrices(nextPrices.prices);
+        setPriceCurrencyState(nextPrices.currency);
         const entries = await Promise.all(
           nextAccounts.map(async (account) => [
             account.id,
@@ -324,6 +340,55 @@ export function ModelControlPlane() {
       setError(err instanceof Error ? err.message : "记录配额失败");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleSavePrice = async () => {
+    if (!priceModel.trim() || !priceInput || !priceOutput) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const saved = await saveModelPrice({
+        model_id: priceModel.trim(),
+        input_per_mtok: Number(priceInput),
+        output_per_mtok: Number(priceOutput),
+        cached_per_mtok: priceCached ? Number(priceCached) : null,
+        reasoning_per_mtok: priceReasoning ? Number(priceReasoning) : null,
+      });
+      setPrices((current) => [
+        saved,
+        ...current.filter((price) => price.model_id !== saved.model_id),
+      ]);
+      setPriceModel("");
+      setPriceInput("");
+      setPriceOutput("");
+      setPriceCached("");
+      setPriceReasoning("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存模型价格失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeletePrice = async (modelId: string) => {
+    try {
+      await deleteModelPrice(modelId);
+      setPrices((current) => current.filter((price) => price.model_id !== modelId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "删除模型价格失败");
+    }
+  };
+
+  const handlePriceCurrency = async (currency: string) => {
+    if (!/^[A-Za-z]{3}$/.test(currency)) {
+      setError("币种必须是三个字母，例如 USD 或 CNY");
+      return;
+    }
+    try {
+      setPriceCurrencyState(await setPriceCurrency(currency));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存币种失败");
     }
   };
 
@@ -711,6 +776,96 @@ export function ModelControlPlane() {
                 </span>
               );
             })}
+          </div>
+        )}
+      </div>
+
+      <div className="mt-6 border-t border-border pt-5">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-medium">模型价格与币种</h3>
+          <label className="flex items-center gap-2 text-xs text-text-secondary">
+            币种
+            <input
+              defaultValue={priceCurrency}
+              onBlur={(event) => void handlePriceCurrency(event.target.value)}
+              className="w-20 rounded-lg border border-border px-2 py-1 text-xs"
+              maxLength={3}
+            />
+          </label>
+        </div>
+        <p className="mb-3 text-xs text-text-secondary">
+          每百万 token 的价格。Gateway 与用量页按这里的价格和币种计算。
+        </p>
+        <div className="grid gap-2 md:grid-cols-5">
+          <input
+            value={priceModel}
+            onChange={(event) => setPriceModel(event.target.value)}
+            placeholder="模型 ID"
+            className="rounded-lg border border-border px-3 py-1.5 text-sm md:col-span-2"
+          />
+          <input
+            value={priceInput}
+            onChange={(event) => setPriceInput(event.target.value)}
+            type="number"
+            min="0"
+            step="0.0001"
+            placeholder="输入 / Mtok"
+            className="rounded-lg border border-border px-3 py-1.5 text-sm"
+          />
+          <input
+            value={priceOutput}
+            onChange={(event) => setPriceOutput(event.target.value)}
+            type="number"
+            min="0"
+            step="0.0001"
+            placeholder="输出 / Mtok"
+            className="rounded-lg border border-border px-3 py-1.5 text-sm"
+          />
+          <button
+            type="button"
+            onClick={() => void handleSavePrice()}
+            disabled={busy || !priceModel.trim() || !priceInput || !priceOutput}
+            className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-50"
+          >
+            保存价格
+          </button>
+          <input
+            value={priceCached}
+            onChange={(event) => setPriceCached(event.target.value)}
+            type="number"
+            min="0"
+            step="0.0001"
+            placeholder="缓存读取 / Mtok（可选）"
+            className="rounded-lg border border-border px-3 py-1.5 text-sm md:col-span-2"
+          />
+          <input
+            value={priceReasoning}
+            onChange={(event) => setPriceReasoning(event.target.value)}
+            type="number"
+            min="0"
+            step="0.0001"
+            placeholder="推理 token / Mtok（可选）"
+            className="rounded-lg border border-border px-3 py-1.5 text-sm md:col-span-2"
+          />
+        </div>
+        {prices.length > 0 && (
+          <div className="mt-3 divide-y divide-border border-y border-border text-xs">
+            {prices.map((price) => (
+              <div key={price.model_id} className="flex flex-wrap items-center gap-2 py-2">
+                <span className="min-w-0 flex-1 truncate font-mono">{price.model_id}</span>
+                <span className="text-text-secondary">
+                  输入 {price.input_per_mtok} · 输出 {price.output_per_mtok}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`删除模型价格 ${price.model_id}`}
+                  onClick={() => void handleDeletePrice(price.model_id)}
+                  className="p-1 text-text-secondary hover:text-red-500"
+                >
+                  <TrashIcon width={13} height={13} />
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </div>

@@ -250,3 +250,37 @@ async def test_control_plane_quota_and_usage_routes(control_api) -> None:
     assert csv_response.status_code == 200
     assert "text/csv" in csv_response.headers["content-type"]
     assert "cached_tokens" in csv_response.text
+
+
+async def test_control_plane_model_prices_and_currency(control_api) -> None:
+    saved = await control_api.put(
+        "/api/model-control/prices",
+        json={
+            "model_id": "mock-model",
+            "input_per_mtok": 1.5,
+            "output_per_mtok": 6,
+            "cached_per_mtok": 0.3,
+            "reasoning_per_mtok": 8,
+        },
+    )
+    assert saved.status_code == 200
+    assert saved.json()["input_per_mtok"] == 1.5
+
+    currency = await control_api.put(
+        "/api/model-control/prices/currency", json={"currency": "CNY"}
+    )
+    assert currency.status_code == 200
+    assert currency.json()["currency"] == "CNY"
+
+    prices = await control_api.get("/api/model-control/prices")
+    assert prices.status_code == 200
+    assert prices.json()["currency"] == "CNY"
+    assert prices.json()["prices"][0]["model_id"] == "mock-model"
+
+    usage = await control_api.get("/api/model-control/usage")
+    assert usage.json()["currency"] == "CNY"
+
+    deleted = await control_api.delete(
+        "/api/model-control/prices", params={"model_id": "mock-model"}
+    )
+    assert deleted.status_code == 204
