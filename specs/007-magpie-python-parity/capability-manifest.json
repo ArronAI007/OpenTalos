@@ -8,7 +8,7 @@
     "license": "MIT"
   },
   "open_talos": {
-    "commit": "e5fd8a9979da654c27f1176ecb29c83075c0f16b",
+    "commit": "00ae7c279602777bfa3435b684d3c5f8a90a5dab",
     "captured_at": "2026-12-05"
   },
   "policy": {
@@ -985,7 +985,7 @@
       "id": "usage.quota_balances",
       "area": "usage",
       "title": "Balances and quota",
-      "status": "gap",
+      "status": "partial",
       "priority": "P0",
       "milestone": "M5",
       "acceptance": [
@@ -993,6 +993,12 @@
       ],
       "source_refs": [
         "README.md#usage-and-cost"
+      ],
+      "open_talos_refs": [
+        "packages/model_platform/quota_readers.py",
+        "packages/model_platform/control_plane.py",
+        "apps/api/model_control.py",
+        "apps/web/components/providers/ModelControlPlane.tsx"
       ]
     },
     {
@@ -1035,7 +1041,7 @@
       "id": "usage.alerts",
       "area": "usage",
       "title": "Usage alerts",
-      "status": "gap",
+      "status": "partial",
       "priority": "P1",
       "milestone": "M5",
       "acceptance": [
@@ -1043,6 +1049,13 @@
       ],
       "source_refs": [
         "README.md#usage-and-cost"
+      ],
+      "open_talos_refs": [
+        "packages/model_platform/usage_alerts.py",
+        "packages/model_platform/control_plane.py",
+        "apps/api/model_control.py",
+        "apps/web/app/usage/page.tsx",
+        "apps/api/main.py"
       ]
     },
     {
@@ -1066,7 +1079,7 @@
       "id": "usage.context_breakdown",
       "area": "usage",
       "title": "Context utilization",
-      "status": "gap",
+      "status": "partial",
       "priority": "P2",
       "milestone": "M5",
       "acceptance": [
@@ -1074,6 +1087,11 @@
       ],
       "source_refs": [
         "README.md#usage-and-cost"
+      ],
+      "open_talos_refs": [
+        "packages/gateway/request_log.py",
+        "packages/gateway/service.py",
+        "apps/web/app/usage/page.tsx"
       ]
     },
     {
@@ -1098,7 +1116,7 @@
       "id": "usage.otlp",
       "area": "usage",
       "title": "OTLP export",
-      "status": "gap",
+      "status": "partial",
       "priority": "P2",
       "milestone": "M5",
       "acceptance": [
@@ -1106,6 +1124,11 @@
       ],
       "source_refs": [
         "README.md#usage-and-cost"
+      ],
+      "open_talos_refs": [
+        "packages/model_platform/otlp.py",
+        "apps/web/components/providers/ModelControlPlane.tsx",
+        "apps/api/main.py"
       ]
     },
     {
