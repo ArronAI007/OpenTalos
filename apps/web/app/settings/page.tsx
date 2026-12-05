@@ -8,6 +8,16 @@ import {
   MetricCard,
 } from "@/components/ui/ManagementPage";
 import {
+  ActivityIcon,
+  ArchiveRestoreIcon,
+  ChartBarIcon,
+  InfoIcon,
+  ServerIcon,
+  SettingsIcon,
+  ShieldIcon,
+  SparklesIcon,
+} from "@/components/ui/icons";
+import {
   fetchConfig,
   listCustomAgents,
   type AppConfig,
@@ -59,16 +69,16 @@ type TabId =
   | "backup"
   | "about";
 
-const TABS: Array<{ id: TabId; label: string }> = [
-  { id: "general", label: "通用" },
-  { id: "usage", label: "用量" },
-  { id: "network", label: "网络与共享" },
-  { id: "models", label: "模型" },
-  { id: "privacy", label: "隐私" },
-  { id: "observability", label: "可观测性" },
-  { id: "backup", label: "同步与备份" },
-  { id: "about", label: "关于" },
-];
+const TABS = [
+  { id: "general", label: "常规", icon: SettingsIcon },
+  { id: "usage", label: "额度", icon: ChartBarIcon },
+  { id: "network", label: "网络与共享", icon: ServerIcon },
+  { id: "models", label: "模型", icon: SparklesIcon },
+  { id: "privacy", label: "隐私", icon: ShieldIcon },
+  { id: "observability", label: "可观测性", icon: ActivityIcon },
+  { id: "backup", label: "同步与备份", icon: ArchiveRestoreIcon },
+  { id: "about", label: "关于", icon: InfoIcon },
+] satisfies Array<{ id: TabId; label: string; icon: typeof SettingsIcon }>;
 
 const EMPTY_SETTINGS: AppSettings = {
   theme: "system",
@@ -350,26 +360,38 @@ export default function SettingsPage() {
         <MetricCard label="自建 Agent" value={agentCount} detail="OpenTalos ReAct Agent" />
       </div>
 
-      <div className="mb-5 flex flex-wrap gap-1 rounded-lg border border-border bg-surface p-1">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            className={`rounded-md px-3 py-1.5 text-sm ${
-              activeTab === tab.id
-                ? "bg-accent font-medium text-white"
-                : "text-text-secondary hover:bg-sidebar hover:text-text"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
       {error && <p className="mb-3 text-sm text-red-500">{error}</p>}
       {message && <p className="mb-3 text-sm text-emerald-600">{message}</p>}
 
+      <div className="grid gap-6 lg:grid-cols-[190px_minmax(0,1fr)]">
+        <aside className="lg:sticky lg:top-4 lg:self-start">
+          <nav
+            aria-label="设置分类"
+            className="flex gap-1 overflow-x-auto rounded-lg border border-border bg-surface p-1 lg:flex-col lg:overflow-visible"
+          >
+            {TABS.map((tab) => {
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  aria-current={activeTab === tab.id ? "page" : undefined}
+                  className={`flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-left text-sm ${
+                    activeTab === tab.id
+                      ? "bg-sidebar font-medium text-text"
+                      : "text-text-secondary hover:bg-sidebar hover:text-text"
+                  }`}
+                >
+                  <Icon width={16} height={16} />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
+
+        <div className="min-w-0 space-y-5">
       {activeTab === "general" && (
         <div className="grid gap-5 lg:grid-cols-2">
           <SettingsCard title="外观" description="主题、强调色、字号和动效。">
@@ -859,6 +881,8 @@ export default function SettingsPage() {
           </SettingsCard>
         </div>
       )}
+        </div>
+      </div>
     </section>
   );
 }
