@@ -190,6 +190,17 @@ class GatewayRequestLog:
             ).fetchall()
         return [_row(row) for row in rows]
 
+    def list_by_session(
+        self, session_id: str, *, limit: int = 200
+    ) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM gateway_requests WHERE session_id = ?"
+                " ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                (session_id, max(1, min(limit, 1000))),
+            ).fetchall()
+        return [_row(row) for row in rows]
+
     def usage_totals(self, *, start: str | None = None) -> dict[str, Any]:
         where = " WHERE status = 'ok'"
         values: list[Any] = []

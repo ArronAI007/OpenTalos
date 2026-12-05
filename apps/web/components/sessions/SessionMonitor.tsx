@@ -5,9 +5,12 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronDownIcon, ChevronRightIcon } from "@/components/ui/icons";
 import {
   cancelSession,
+  getSessionCapabilities,
   listTaskSessions,
   streamSessionEvents,
+  updateSessionCapability,
   type AgentSession,
+  type CapabilityPolicy,
   type SessionEvent,
   type SessionStatus,
 } from "@/lib/session-api";
@@ -57,6 +60,7 @@ const EVENT_LABELS: Record<string, string> = {
 export function SessionMonitor({ taskId }: { taskId: string }) {
   const [session, setSession] = useState<AgentSession | null>(null);
   const [events, setEvents] = useState<SessionEvent[]>([]);
+  const [capabilities, setCapabilities] = useState<CapabilityPolicy[]>([]);
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -111,6 +115,35 @@ export function SessionMonitor({ taskId }: { taskId: string }) {
     return () => controller.abort();
   }, [session?.id]);
 
+  useEffect(() => {
+    if (!session?.id) return;
+    let cancelled = false;
+    getSessionCapabilities(session.id)
+      .then((items) => {
+        if (!cancelled) setCapabilities(items);
+      })
+      .catch(() => {
+        if (!cancelled) setCapabilities([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.id]);
+
+  const toggleCapability = async (item: CapabilityPolicy) => {
+    if (!session) return;
+    try {
+      setCapabilities(
+        await updateSessionCapability(session.id, {
+          id: item.id,
+          enabled: !item.enabled,
+        })
+      );
+    } catch {
+      setError("能力策略更新失败");
+    }
+  };
+
   const visibleEvents = useMemo(() => events.slice(-30).reverse(), [events]);
   if (!session) return null;
 
@@ -160,6 +193,30 @@ export function SessionMonitor({ taskId }: { taskId: string }) {
               <Metric label="缓存" value={formatNumber(totals.cached_tokens)} />
               <Metric label="推理" value={formatNumber(totals.reasoning_tokens)} />
             </div>
+            {capabilities.length > 0 && (
+              <div className="mt-3 border-t border-border pt-3">
+                <p className="mb-2 text-xs font-medium">能力开关</p>
+                <div className="grid gap-1 sm:grid-cols-2">
+                  {capabilities.map((item) => (
+                    <label
+                      key={item.id}
+                      className="flex items-center gap-2 rounded px-1 py-1 text-xs hover:bg-sidebar"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={item.enabled}
+                        disabled={["completed", "failed", "cancelled"].includes(
+                          session.status
+                        )}
+                        onChange={() => void toggleCapability(item)}
+                      />
+                      <span className="font-mono">{item.id}</span>
+                      <span className="text-text-secondary">{item.risk ?? ""}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
             {session.error && (
               <p className="mt-2 text-xs text-red-500">{session.error}</p>
             )}

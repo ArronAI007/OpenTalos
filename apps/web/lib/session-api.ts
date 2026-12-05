@@ -123,3 +123,84 @@ export async function streamSessionEvents(
     }
   }
 }
+
+export interface CapabilityPolicy {
+  id: string;
+  kind: string;
+  risk: string;
+  enabled: boolean;
+  approval: "never" | "always" | "session";
+  sandbox: "none" | "workspace" | "required" | "inherit";
+  source: "default" | "user" | "agent";
+}
+
+export interface GatewayRequestRow {
+  id: string;
+  model_requested: string;
+  model_resolved: string | null;
+  provider: string | null;
+  account_name: string | null;
+  status: string;
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens: number;
+  reasoning_tokens: number;
+  total_tokens: number;
+  cost_usd: number;
+  cost_currency: string;
+  attempt: number;
+  billable: number;
+  created_at: string;
+}
+
+export async function listSessions(options?: {
+  taskId?: string;
+  limit?: number;
+}): Promise<AgentSession[]> {
+  const params = new URLSearchParams();
+  if (options?.taskId) params.set("task_id", options.taskId);
+  params.set("limit", String(options?.limit ?? 50));
+  const response = await fetch(`${API_URL}/api/sessions?${params.toString()}`, {
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error(`API ${response.status}`);
+  return ((await response.json()) as { sessions: AgentSession[] }).sessions;
+}
+
+export async function getSessionCapabilities(
+  sessionId: string
+): Promise<CapabilityPolicy[]> {
+  const response = await fetch(
+    `${API_URL}/api/sessions/${encodeURIComponent(sessionId)}/capabilities`,
+    { cache: "no-store" }
+  );
+  if (!response.ok) throw new Error(`API ${response.status}`);
+  return ((await response.json()) as { capabilities: CapabilityPolicy[] }).capabilities;
+}
+
+export async function updateSessionCapability(
+  sessionId: string,
+  capability: { id: string; enabled: boolean }
+): Promise<CapabilityPolicy[]> {
+  const response = await fetch(
+    `${API_URL}/api/sessions/${encodeURIComponent(sessionId)}/capabilities`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ capabilities: [capability] }),
+    }
+  );
+  if (!response.ok) throw new Error(`API ${response.status}`);
+  return ((await response.json()) as { capabilities: CapabilityPolicy[] }).capabilities;
+}
+
+export async function listSessionRequests(
+  sessionId: string
+): Promise<GatewayRequestRow[]> {
+  const response = await fetch(
+    `${API_URL}/api/sessions/${encodeURIComponent(sessionId)}/requests`,
+    { cache: "no-store" }
+  );
+  if (!response.ok) throw new Error(`API ${response.status}`);
+  return ((await response.json()) as { requests: GatewayRequestRow[] }).requests;
+}

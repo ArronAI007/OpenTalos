@@ -37,6 +37,7 @@ from gateway.upstream import (
     OpenAICompatibleUpstream,
     OpenAIResponsesUpstream,
 )
+from agent_runtime.sessions import SessionStore
 from model_platform.control_plane import ControlPlaneStore
 from privacy.engine import (
     PrivacyBlockedError,
@@ -71,6 +72,7 @@ class GatewayService:
         }
         self.upstreams.update(upstreams or {})
         self.request_log = request_log or GatewayRequestLog(store.path)
+        self.session_store = SessionStore(store.path)
         self.routing = RoutingEngine(store, request_log=self.request_log)
         self.privacy = privacy
         self.middleware = middleware or GatewayMiddlewarePipeline()
@@ -95,6 +97,32 @@ class GatewayService:
             + reasoning * float(reasoning_rate if reasoning_rate is not None else output_rate)
         ) / 1_000_000
         return cost, currency
+
+    def _record_session_usage(
+        self,
+        correlation: dict[str, str],
+        resolved: Any,
+        usage: dict[str, Any],
+        cost: float | None,
+        currency: str,
+    ) -> None:
+        session_id = correlation.get("session_id")
+        if not session_id:
+            return
+        try:
+            self.session_store.record_usage(
+                session_id,
+                provider=resolved.provider,
+                model=resolved.model_id,
+                input_tokens=int(usage.get("prompt_tokens") or 0),
+                output_tokens=int(usage.get("completion_tokens") or 0),
+                cached_tokens=int(usage.get("cached_tokens") or 0),
+                reasoning_tokens=int(usage.get("reasoning_tokens") or 0),
+                cost_usd=float(cost or 0.0),
+                cost_currency=currency,
+            )
+        except Exception:  # noqa: BLE001 - accounting must not break responses
+            pass
 
     def usage_summary(self) -> dict[str, Any]:
         summary = self.request_log.usage_summary()
@@ -217,6 +245,9 @@ class GatewayService:
                     context_window=resolved.context_window,
                     cost_usd=cost,
                     cost_currency=currency,
+                )
+                self._record_session_usage(
+                    correlation, resolved, usage, cost, currency
                 )
                 return response
             if last_error is not None:
@@ -392,6 +423,10 @@ class GatewayService:
                     cost_currency=currency,
                     error=error_text,
                 )
+                if status == "ok":
+                    self._record_session_usage(
+                        correlation, resolved, usage, cost, currency
+                    )
 
         body = upstream_body()
         if self.middleware.middleware:

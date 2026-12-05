@@ -979,15 +979,6 @@ class ChatRuntime:
                 title_task.cancel()
             if self._session_store is not None and run.session_id is not None:
                 try:
-                    if turn_usage["total_tokens"] or "cost" in turn_usage:
-                        await asyncio.to_thread(
-                            self._session_store.record_usage,
-                            run.session_id,
-                            model=str(getattr(agent.model_client, "model_name", "") or ""),
-                            input_tokens=int(turn_usage.get("prompt_tokens", 0)),
-                            output_tokens=int(turn_usage.get("completion_tokens", 0)),
-                            cost_usd=float(turn_usage.get("cost", 0.0)),
-                        )
                     if run.turn_id is not None:
                         await asyncio.to_thread(
                             self._session_store.finish_turn,

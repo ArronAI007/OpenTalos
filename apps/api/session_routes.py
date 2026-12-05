@@ -10,6 +10,8 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from agent_runtime.supervisor import ExternalAgentSupervisor, SupervisorError
+from gateway.request_log import GatewayRequestLog
 from agent_runtime.sessions import (
     SessionNotFoundError,
     SessionStore,
@@ -31,6 +33,12 @@ class AgentRunEventBody(BaseModel):
     payload: dict[str, object] = Field(default_factory=dict)
 
 
+class AgentRunStartBody(BaseModel):
+    command: list[str] = Field(min_length=1)
+    cwd: str | None = None
+    env: dict[str, str] | None = None
+
+
 class AgentRunFinishBody(BaseModel):
     status: str = "completed"
     exit_code: int | None = None
@@ -39,6 +47,7 @@ class AgentRunFinishBody(BaseModel):
 
 def create_session_router(store: SessionStore) -> APIRouter:
     router = APIRouter(prefix="/api/sessions", tags=["sessions"])
+    supervisor = ExternalAgentSupervisor(store)
 
     def require_session(session_id: str) -> dict:
         session = store.get_session(session_id)
@@ -120,6 +129,14 @@ def create_session_router(store: SessionStore) -> APIRouter:
             },
         )
 
+    @router.get("/{session_id}/requests")
+    async def session_requests(session_id: str) -> dict:
+        require_session(session_id)
+        return {
+            "requests": GatewayRequestLog(store.path).list_by_session(session_id)
+        }
+
+    @router.get("/{session_id}/usage")
     @router.get("/{session_id}/usage")
     async def session_usage(session_id: str) -> dict:
         require_session(session_id)
@@ -163,6 +180,29 @@ def create_session_router(store: SessionStore) -> APIRouter:
         )
         return {"event": event}
 
+    @router.post("/{session_id}/agent-runs/{run_id}/start")
+    async def start_agent_run(
+        session_id: str, run_id: str, body: AgentRunStartBody
+    ) -> dict:
+        try:
+            return supervisor.start(
+                session_id,
+                run_id,
+                command=body.command,
+                cwd=body.cwd,
+                env=body.env,
+            )
+        except SupervisorError as error:
+            raise HTTPException(400, str(error)) from error
+
+    @router.post("/{session_id}/agent-runs/{run_id}/stop")
+    async def stop_agent_run(session_id: str, run_id: str) -> dict:
+        run = store.get_agent_run(run_id)
+        if run is None or run["session_id"] != session_id:
+            raise HTTPException(404, "agent run not found")
+        return {"stopped": supervisor.stop(run_id)}
+
+    @router.post("/{session_id}/agent-runs/{run_id}/finish")
     @router.post("/{session_id}/agent-runs/{run_id}/finish")
     async def finish_agent_run(
         session_id: str, run_id: str, body: AgentRunFinishBody

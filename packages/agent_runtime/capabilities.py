@@ -70,6 +70,8 @@ class CapabilityStore:
             result.append(
                 {
                     "id": definition["id"],
+                    "kind": definition["kind"],
+                    "risk": definition["risk"],
                     "enabled": bool(item["enabled"]) if item else definition["default_enabled"],
                     "approval": item["approval"] if item else definition["default_approval"],
                     "sandbox": item["sandbox"] if item else definition["sandbox"],

@@ -4,18 +4,25 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import { listTaskSessions, streamSessionEvents } from "@/lib/session-api";
+import {
+  getSessionCapabilities,
+  listTaskSessions,
+  streamSessionEvents,
+} from "@/lib/session-api";
 import { SessionMonitor } from "./SessionMonitor";
 
 vi.mock("@/lib/session-api", () => ({
   listTaskSessions: vi.fn(),
   streamSessionEvents: vi.fn(),
+  getSessionCapabilities: vi.fn(),
+  updateSessionCapability: vi.fn(),
   cancelSession: vi.fn(),
 }));
 
 beforeEach(() => {
   vi.mocked(listTaskSessions).mockReset();
   vi.mocked(streamSessionEvents).mockReset();
+  vi.mocked(getSessionCapabilities).mockReset();
 });
 
 test("shows live session status and expands usage details", async () => {
@@ -47,6 +54,17 @@ test("shows live session status and expands usage details", async () => {
       },
     },
   ]);
+  vi.mocked(getSessionCapabilities).mockResolvedValue([
+    {
+      id: "shell",
+      kind: "tool",
+      risk: "high",
+      enabled: false,
+      approval: "never",
+      sandbox: "required",
+      source: "user",
+    },
+  ]);
   vi.mocked(streamSessionEvents).mockImplementation(
     async (_id, _after, onEvent) => {
       onEvent({
@@ -70,5 +88,5 @@ test("shows live session status and expands usage details", async () => {
   await userEvent.click(screen.getByRole("button", { name: /Session/ }));
   expect(screen.getByText("输入")).toBeInTheDocument();
   expect(await screen.findByText("工具开始")).toBeInTheDocument();
-  expect(screen.getByText(/shell/)).toBeInTheDocument();
+  expect(screen.getAllByText(/shell/).length).toBeGreaterThan(0);
 });

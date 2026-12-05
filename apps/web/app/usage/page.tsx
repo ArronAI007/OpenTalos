@@ -25,6 +25,12 @@ import {
   type GatewayUsageSummary,
 } from "@/lib/gateway-api";
 import {
+  listSessionRequests,
+  listSessions,
+  type AgentSession,
+  type GatewayRequestRow,
+} from "@/lib/session-api";
+import {
   ManagementPageHeader,
   MetricCard,
 } from "@/components/ui/ManagementPage";
@@ -38,6 +44,9 @@ export default function UsagePage() {
   const [alertSettings, setAlertSettings] = useState<AlertSettings | null>(null);
   const [alerts, setAlerts] = useState<UsageAlert[]>([]);
   const [alertBusy, setAlertBusy] = useState(false);
+  const [sessions, setSessions] = useState<AgentSession[]>([]);
+  const [expandedSession, setExpandedSession] = useState<string | null>(null);
+  const [sessionRequests, setSessionRequests] = useState<GatewayRequestRow[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -74,6 +83,26 @@ export default function UsagePage() {
     }
     );
   }, []);
+
+  useEffect(() => {
+    listSessions({ limit: 50 })
+      .then(setSessions)
+      .catch(() => setSessions([]));
+  }, []);
+
+  const showSessionRequests = async (sessionId: string) => {
+    if (expandedSession === sessionId) {
+      setExpandedSession(null);
+      return;
+    }
+    setExpandedSession(sessionId);
+    setSessionRequests([]);
+    try {
+      setSessionRequests(await listSessionRequests(sessionId));
+    } catch {
+      setSessionRequests([]);
+    }
+  };
 
   const handleCheckAlerts = async () => {
     setAlertBusy(true);
@@ -314,6 +343,88 @@ export default function UsagePage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-6">
+        <h2 className="mb-2 text-sm font-medium">Session 用量</h2>
+        {sessions.length === 0 ? (
+          <p className="text-sm text-text-secondary">还没有 Session 记录。</p>
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-border bg-surface">
+            <table className="w-full min-w-[760px] text-sm">
+              <thead>
+                <tr className="border-b border-border text-left text-xs text-text-secondary">
+                  <th className="px-4 py-2 font-medium">Session</th>
+                  <th className="px-3 py-2 font-medium">任务</th>
+                  <th className="px-3 py-2 font-medium">状态</th>
+                  <th className="px-3 py-2 font-medium">Token</th>
+                  <th className="px-3 py-2 font-medium">成本</th>
+                  <th className="px-4 py-2 font-medium">请求</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sessions.map((item) => (
+                  <tr key={item.id} className="border-b border-border last:border-0">
+                    <td className="px-4 py-2 font-mono text-xs">{item.id.slice(0, 12)}</td>
+                    <td className="px-3 py-2">
+                      <Link href={`/t/${item.task_id}`} className="hover:underline">
+                        {item.task_id.slice(0, 12)}
+                      </Link>
+                    </td>
+                    <td className="px-3 py-2 text-text-secondary">{item.status}</td>
+                    <td className="px-3 py-2 tabular-nums">
+                      {formatNumber(item.usage.totals.total_tokens)}
+                    </td>
+                    <td className="px-3 py-2 tabular-nums">
+                      {formatMoney(item.usage.totals.cost_usd)}
+                    </td>
+                    <td className="px-4 py-2">
+                      <button
+                        type="button"
+                        onClick={() => void showSessionRequests(item.id)}
+                        className="rounded border border-border px-2 py-1 text-xs hover:bg-sidebar"
+                      >
+                        {expandedSession === item.id ? "收起" : "查看"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {expandedSession && (
+          <div className="mt-2 overflow-x-auto rounded-lg border border-border bg-sidebar">
+            {sessionRequests.length === 0 ? (
+              <p className="px-4 py-4 text-xs text-text-secondary">没有关联的 Gateway 请求。</p>
+            ) : (
+              <table className="w-full min-w-[720px] text-xs">
+                <thead>
+                  <tr className="border-b border-border text-left text-text-secondary">
+                    <th className="px-4 py-2 font-medium">请求</th>
+                    <th className="px-3 py-2 font-medium">模型</th>
+                    <th className="px-3 py-2 font-medium">Token</th>
+                    <th className="px-3 py-2 font-medium">成本</th>
+                    <th className="px-4 py-2 font-medium">状态</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sessionRequests.map((request) => (
+                    <tr key={request.id} className="border-b border-border last:border-0">
+                      <td className="px-4 py-2 font-mono">{request.id.slice(0, 10)}</td>
+                      <td className="px-3 py-2">{request.model_resolved ?? request.model_requested}</td>
+                      <td className="px-3 py-2 tabular-nums">{formatNumber(request.total_tokens)}</td>
+                      <td className="px-3 py-2 tabular-nums">
+                        {formatMoney(request.cost_usd)}
+                      </td>
+                      <td className="px-4 py-2">{request.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
         )}
       </div>

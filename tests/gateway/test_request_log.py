@@ -101,3 +101,29 @@ def test_request_correlation_and_billing_fields(tmp_path) -> None:
     csv_text = log.export_csv()
     assert "session_id" in csv_text
     assert "billable" in csv_text
+
+
+def test_gateway_records_billable_usage_into_session(tmp_path) -> None:
+    from types import SimpleNamespace
+
+    from agent_runtime.sessions import SessionStore
+    from gateway.service import GatewayService
+    from model_platform.control_plane import ControlPlaneStore
+
+    path = tmp_path / "gateway.db"
+    control = ControlPlaneStore(path)
+    sessions = SessionStore(path)
+    session = sessions.create_session("task-1")
+    service = GatewayService(control)
+    resolved = SimpleNamespace(provider="deepseek", model_id="deepseek-flash")
+    service._record_session_usage(
+        {"session_id": session["id"]},
+        resolved,
+        {"prompt_tokens": 100, "completion_tokens": 20, "cached_tokens": 5},
+        0.01,
+        "USD",
+    )
+    usage = sessions.usage_summary(session["id"])
+    assert usage["totals"]["total_tokens"] == 120
+    assert usage["totals"]["cost_usd"] == 0.01
+    assert usage["breakdown"][0]["provider"] == "deepseek"

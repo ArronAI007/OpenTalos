@@ -188,3 +188,54 @@ async def test_external_agent_run_lifecycle(session_api) -> None:
         json={"type": "external.stdout", "payload": {}},
     )
     assert missing.status_code == 404
+
+
+async def test_external_agent_supervisor_streams_and_converges(session_api) -> None:
+    import asyncio
+    import sys
+
+    client, store = session_api
+    session = store.create_session("task-1")
+    run = (
+        await client.post(
+            f"/api/sessions/{session['id']}/agent-runs",
+            json={"agent_id": "python", "kind": "external"},
+        )
+    ).json()["run"]
+
+    started = await client.post(
+        f"/api/sessions/{session['id']}/agent-runs/{run['id']}/start",
+        json={"command": [sys.executable, "-c", "print('hello')"]},
+    )
+    assert started.status_code == 200
+    assert started.json()["pid"] > 0
+
+    for _ in range(100):
+        current = store.get_agent_run(run["id"])
+        if current["status"] in {"completed", "failed"}:
+            break
+        await asyncio.sleep(0.05)
+    assert current["status"] == "completed"
+    assert current["exit_code"] == 0
+    events = store.events.list_after(session["id"])
+    types = [event["type"] for event in events]
+    assert "external.stdout" in types
+    assert "external.exited" in types
+
+
+async def test_session_requests_drilldown(session_api) -> None:
+    from gateway.request_log import GatewayRequestLog
+
+    client, store = session_api
+    session = store.create_session("task-1")
+    log = GatewayRequestLog(store.path)
+    row = log.start(
+        model_requested="mock",
+        stream=False,
+        client="opentalos-chat",
+        session_id=session["id"],
+    )
+    log.finish(row["id"], status="ok", model_resolved="mock", provider="mock")
+    response = await client.get(f"/api/sessions/{session['id']}/requests")
+    assert response.status_code == 200
+    assert response.json()["requests"][0]["id"] == row["id"]

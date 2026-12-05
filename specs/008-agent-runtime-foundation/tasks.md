@@ -91,7 +91,7 @@
 
 - [x] T033 [US2] 实现用量记录与 SessionUsage 投影，文件 `packages/agent_runtime/usage.py`
 - [x] T034 [US2] 扩展 `gateway_requests` 关联/attempt/billable 字段，文件 `packages/gateway/request_log.py`
-- [ ] T035 [US2] Gateway complete/stream 完成后写入关联与用量事件，文件 `packages/gateway/service.py`
+- [x] T035 [US2] Gateway complete/stream 完成后写入关联与用量事件，文件 `packages/gateway/service.py`
 - [x] T036 [US2] 实现 `/api/sessions/{id}/usage`，文件 `apps/api/session_routes.py`
 - [x] T037 [US2] 前端 SessionMonitor 展示 Token/成本与 Provider 拆分，文件 `apps/web/components/sessions/SessionMonitor.tsx`
 
@@ -118,7 +118,7 @@
 - [x] T043 [US3] 实现 CapabilityGate 与 denied/approval 审计事件，文件 `packages/agent_runtime/capabilities.py`
 - [x] T044 [US3] 在统一工具执行入口接入 CapabilityGate，文件 `packages/tool/`（按现有执行层定位）
 - [x] T045 [US3] 实现 `/api/capabilities` 与 `/api/sessions/{id}/capabilities`，文件 `apps/api/capability_routes.py`
-- [ ] T046 [US3] 前端能力面板与开关，文件 `apps/web/components/sessions/CapabilityPanel.tsx`
+- [x] T046 [US3] 前端能力面板与开关，文件 `apps/web/components/sessions/CapabilityPanel.tsx`
 
 **Checkpoint**: P1 能力完成。
 
@@ -132,15 +132,15 @@
 
 ### Tests for User Story 4
 
-- [ ] T047 [P] [US4] 为内部请求头解析/透传写失败测试，文件 `tests/gateway/test_correlation_headers.py`
-- [ ] T048 [P] [US4] 为未携带 Session 的外部请求写失败测试，文件 `tests/gateway/test_standalone_requests.py`
+- [x] T047 [P] [US4] 为内部请求头解析/透传写失败测试，文件 `tests/gateway/test_correlation_headers.py`
+- [x] T048 [P] [US4] 为未携带 Session 的外部请求写失败测试，文件 `tests/gateway/test_standalone_requests.py`
 
 ### Implementation for User Story 4
 
 - [x] T049 [US4] Gateway 读取并校验关联请求头，文件 `apps/gateway/main.py`
 - [x] T050 [US4] OpenAI/Anthropic 内部客户端传递关联头，文件 `packages/ai/`（按现有客户端定位）
 - [x] T051 [US4] 关联字段写入请求账本与 CSV/汇总，文件 `packages/gateway/request_log.py`
-- [ ] T052 [US4] 前端请求明细增加 Session 跳转，文件 `apps/web/app/usage/page.tsx`
+- [x] T052 [US4] 前端请求明细增加 Session 跳转，文件 `apps/web/app/usage/page.tsx`
 
 **Checkpoint**: 关联链路可用。
 
