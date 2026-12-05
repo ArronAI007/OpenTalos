@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import threading
+import time
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +23,7 @@ class DesktopTray:
         self.config = config
         self.controller = controller
         self._status = {"api": False, "gateway": False, "web": False}
+        self._usage = {"total_tokens": 0, "cost_usd": 0.0, "currency": "USD"}
         self._icon = pystray.Icon(
             "opentalos",
             _tray_image(config.resource_root),
@@ -28,6 +33,7 @@ class DesktopTray:
 
     def start(self) -> None:
         self._icon.run_detached()
+        threading.Thread(target=self._usage_loop, daemon=True).start()
 
     def stop(self) -> None:
         self._icon.stop()
@@ -46,6 +52,8 @@ class DesktopTray:
     def _menu(self) -> pystray.Menu:
         return pystray.Menu(
             pystray.MenuItem("Open OpenTalos", self._open, default=True),
+            pystray.MenuItem("Quick panel", self._quick),
+            pystray.MenuItem(self._usage_label, None, enabled=False),
             pystray.MenuItem(self._api_label, None, enabled=False),
             pystray.MenuItem(self._gateway_label, None, enabled=False),
             pystray.MenuItem(self._web_label, None, enabled=False),
@@ -56,6 +64,28 @@ class DesktopTray:
 
     def _open(self, _icon: Any, _item: Any) -> None:
         self.controller.show_main()
+
+    def _quick(self, _icon: Any, _item: Any) -> None:
+        self.controller.show_quick()
+
+    def _usage_loop(self) -> None:
+        while True:
+            try:
+                with urllib.request.urlopen(
+                    f"{self.config.api_url}/api/model-control/usage", timeout=5
+                ) as response:
+                    self._usage = json.loads(response.read().decode("utf-8"))
+                self._icon.update_menu()
+            except Exception:
+                pass
+            time.sleep(30)
+
+    def _usage_label(self, _item: Any) -> str:
+        return (
+            f"Usage: {self._usage.get('total_tokens', 0)} tokens · "
+            f"{self._usage.get('currency', 'USD')} "
+            f"{float(self._usage.get('cost_usd') or 0):.4f}"
+        )
 
     def _restart(self, _icon: Any, _item: Any) -> None:
         self.controller.restart_services()

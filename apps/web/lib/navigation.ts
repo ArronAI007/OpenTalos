@@ -38,6 +38,7 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
     items: [
       { href: "/", label: "对话", icon: "chat" },
       { href: "/agents", label: "Agent", icon: "agent" },
+      { href: "/subscriptions", label: "订阅", icon: "provider" },
       { href: "/conversations", label: "会话", icon: "conversation" },
       { href: "/resources", label: "资源库", icon: "library" },
     ],
@@ -68,6 +69,7 @@ export const SETTINGS_NAV_ITEM = {
 
 export const SETTINGS_MODEL_NAV_ITEMS = [
   { href: "/providers", label: "供应商", icon: "provider" },
+  { href: "/providers/import", label: "Provider 导入", icon: "provider" },
   { href: "/routing", label: "路由", icon: "route" },
   { href: "/routing-groups", label: "路由组", icon: "routeGroups" },
   { href: "/gateway", label: "网关", icon: "gateway" },
@@ -131,10 +133,12 @@ export function navigationItemForPath(pathname: string): {
   if (resource) {
     return { section: "资源库", label: resource.label };
   }
-  const setting = SETTINGS_NAV_ITEMS.find(
-    (item) =>
-      pathname === item.href || pathname.startsWith(`${item.href}/`)
-  );
+  const setting = [...SETTINGS_NAV_ITEMS]
+    .sort((left, right) => right.href.length - left.href.length)
+    .find(
+      (item) =>
+        pathname === item.href || pathname.startsWith(`${item.href}/`)
+    );
   if (setting) {
     return { section: "设置", label: setting.label };
   }

@@ -15,11 +15,17 @@ from model_platform.control_plane import (
     ControlPlaneValidationError,
 )
 from model_platform.discovery import ModelDiscovery
+from model_platform.importers import preview_import
 from model_platform.presets import list_presets
 from model_platform.quota_readers import ProviderQuotaReader
 from model_platform.otlp import export_usage_otlp
 from model_platform.usage_alerts import check_usage_alerts
 from gateway.request_log import GatewayRequestLog
+
+
+class ImportPreviewBody(BaseModel):
+    source: str
+    content: str = Field(min_length=1)
 
 
 class CreateAccountBody(BaseModel):
@@ -112,6 +118,9 @@ class AlertSettingsBody(BaseModel):
     daily_tokens: int | None = Field(default=None, ge=0)
     quota_percent: float | None = Field(default=None, ge=0, le=100)
     webhook_url: str | None = None
+    channels_json: str | None = None
+    reset_reminder: bool | None = None
+    task_done_reminder: bool | None = None
 
 
 class QuotaRefreshBody(BaseModel):
@@ -141,6 +150,50 @@ def create_model_control_router(
     async def presets() -> dict:
         return {"presets": [preset.to_dict() for preset in list_presets()]}
 
+    @router.post("/import/preview")
+    async def import_preview(body: ImportPreviewBody) -> dict:
+        try:
+            items = preview_import(body.source, body.content)
+        except (ValueError, OSError) as error:
+            raise HTTPException(400, str(error)) from error
+        return {
+            "providers": [
+                {
+                    **item,
+                    "api_key": item["api_key"][:4] + "****" if item["api_key"] else "",
+                }
+                for item in items
+            ],
+            "count": len(items),
+        }
+
+    @router.post("/import/apply", status_code=201)
+    async def import_apply(body: ImportPreviewBody) -> dict:
+        try:
+            items = preview_import(body.source, body.content)
+        except (ValueError, OSError) as error:
+            raise HTTPException(400, str(error)) from error
+        created = []
+        skipped = []
+        for item in items:
+            if not item.get("api_key"):
+                skipped.append({"name": item["name"], "reason": "missing API key"})
+                continue
+            try:
+                created.append(
+                    store.create_account(
+                        provider=item["provider"],
+                        name=item["name"],
+                        backend=item["backend"],
+                        api_key=item["api_key"],
+                        base_url=item["base_url"],
+                    )
+                )
+            except ControlPlaneValidationError as error:
+                skipped.append({"name": item["name"], "reason": str(error)})
+        return {"created": created, "skipped": skipped}
+
+    @router.get("/accounts")
     @router.get("/accounts")
     async def list_accounts() -> dict:
         return {"accounts": store.list_accounts()}
@@ -386,6 +439,15 @@ def create_model_control_router(
             parsed = urlparse(body.webhook_url)
             if parsed.scheme not in {"http", "https"} or not parsed.netloc:
                 raise HTTPException(400, "webhook_url must be an http(s) URL")
+        if body.channels_json:
+            try:
+                import json
+
+                channels = json.loads(body.channels_json)
+                if not isinstance(channels, dict):
+                    raise ValueError
+            except ValueError as error:
+                raise HTTPException(400, "channels_json must be a JSON object") from error
         return {
             "settings": store.update_alert_settings(
                 **body.model_dump(exclude_unset=True)

@@ -130,6 +130,19 @@ class SessionEventStore:
             connection.close()
         return [_event_row(row) for row in rows]
 
+    def recent_completed_sessions(self, since: str, limit: int = 100) -> list[dict[str, Any]]:
+        connection = self._connect()
+        try:
+            rows = connection.execute(
+                "SELECT session_id, MAX(created_at) AS created_at FROM session_events"
+                " WHERE type = 'session.completed' AND created_at >= ?"
+                " GROUP BY session_id ORDER BY created_at DESC LIMIT ?",
+                (since, max(1, min(limit, 500))),
+            ).fetchall()
+        finally:
+            connection.close()
+        return [dict(row) for row in rows]
+
     def latest_sequence(self, session_id: str) -> int:
         connection = self._connect()
         try:

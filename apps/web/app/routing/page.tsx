@@ -36,6 +36,7 @@ export default function RoutingPage() {
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [traces, setTraces] = useState<GatewayRequest[]>([]);
   const [query, setQuery] = useState("");
+  const [expandedTrace, setExpandedTrace] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -59,6 +60,15 @@ export default function RoutingPage() {
         setError(reason instanceof Error ? reason.message : "无法加载路由");
         setAccounts([]);
       });
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      listGatewayRequests(30)
+        .then(setTraces)
+        .catch(() => undefined);
+    }, 5000);
+    return () => window.clearInterval(timer);
   }, []);
 
   const needle = query.trim().toLowerCase();
@@ -266,6 +276,20 @@ export default function RoutingPage() {
                   <span className="text-xs text-text-secondary">
                     过滤 {typeof filtered === "number" ? filtered : 0}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedTrace(expandedTrace === trace.id ? null : trace.id)
+                    }
+                    className="justify-self-start text-xs text-accent hover:underline"
+                  >
+                    {expandedTrace === trace.id ? "收起" : "详情"}
+                  </button>
+                  {expandedTrace === trace.id && (
+                    <pre className="overflow-x-auto rounded-lg bg-sidebar p-3 text-[10px] sm:col-span-4">
+                      {JSON.stringify(routing, null, 2)}
+                    </pre>
+                  )}
                 </div>
               );
             })

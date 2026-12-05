@@ -493,6 +493,9 @@ export interface AlertSettings {
   daily_tokens: number | null;
   quota_percent: number | null;
   webhook_url: string | null;
+  channels_json: string;
+  reset_reminder: boolean | number;
+  task_done_reminder: boolean | number;
   updated_at: string;
 }
 
@@ -519,6 +522,9 @@ export async function updateAlertSettings(
     daily_tokens: number;
     quota_percent: number;
     webhook_url: string;
+    channels_json: string;
+    reset_reminder: boolean;
+    task_done_reminder: boolean;
   }>
 ): Promise<AlertSettings> {
   return fetchJson<{ settings: AlertSettings }>(

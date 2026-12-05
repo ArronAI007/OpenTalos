@@ -75,6 +75,14 @@ class DesktopController:
         if not self._quitting and self.window is not None:
             self.window.show()
 
+    def show_quick(self) -> None:
+        if self._quitting or self.window is None:
+            return
+        self.window.show()
+        load_url = getattr(self.window, "load_url", None)
+        if callable(load_url):
+            load_url(f"{self.config.web_url}/quick")
+
     def on_closing(self) -> bool:
         if self._quitting or self.tray is None:
             return True

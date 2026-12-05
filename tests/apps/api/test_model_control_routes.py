@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import httpx
@@ -454,3 +455,48 @@ async def test_proxy_test_accepts_direct_without_external_network(control_api) -
     body = response.json()
     assert body["proxy"] == "direct"
     assert body["ok"] is False
+
+
+async def test_provider_import_preview_and_apply(control_api) -> None:
+    content = json.dumps(
+        {
+            "providers": [
+                {
+                    "name": "Imported",
+                    "provider": "openrouter",
+                    "base_url": "https://openrouter.ai/api/v1",
+                    "api_key": "sk-imported",
+                }
+            ]
+        }
+    )
+    preview = await control_api.post(
+        "/api/model-control/import/preview",
+        json={"source": "ccswitch", "content": content},
+    )
+    assert preview.status_code == 200
+    assert preview.json()["count"] == 1
+    assert preview.json()["providers"][0]["api_key"].endswith("****")
+
+    applied = await control_api.post(
+        "/api/model-control/import/apply",
+        json={"source": "ccswitch", "content": content},
+    )
+    assert applied.status_code == 201
+    assert applied.json()["created"][0]["name"] == "Imported"
+
+
+async def test_alert_channels_and_reminders_are_persisted(control_api) -> None:
+    response = await control_api.put(
+        "/api/model-control/alerts/settings",
+        json={
+            "channels_json": '{"bark_url":"https://bark.example/x"}',
+            "reset_reminder": True,
+            "task_done_reminder": True,
+        },
+    )
+    assert response.status_code == 200
+    settings = response.json()["settings"]
+    assert settings["reset_reminder"] == 1
+    assert settings["task_done_reminder"] == 1
+    assert "bark_url" in settings["channels_json"]

@@ -433,3 +433,10 @@ export async function startVideo(prompt: string): Promise<MediaJob> {
 export function m7Endpoint(path: string): string {
   return `${M7_API_URL.replace(/\/$/, "")}/api/m7/${path.replace(/^\//, "")}`;
 }
+
+export async function listSubscriptionWarmups(): Promise<WarmupSchedule[]> {
+  return fetchJson<{ warmups: WarmupSchedule[] }>(
+    `${M7_API_URL}/api/m7/subscriptions/warmups`,
+    { cache: "no-store" }
+  ).then((data) => data.warmups);
+}

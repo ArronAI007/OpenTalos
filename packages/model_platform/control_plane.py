@@ -96,6 +96,9 @@ CREATE TABLE IF NOT EXISTS usage_alert_settings (
   daily_tokens INTEGER,
   quota_percent REAL,
   webhook_url TEXT,
+  channels_json TEXT NOT NULL DEFAULT '{}',
+  reset_reminder INTEGER NOT NULL DEFAULT 0,
+  task_done_reminder INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS usage_alerts (
@@ -143,6 +146,17 @@ class ControlPlaneStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.executescript(_SCHEMA)
+            alert_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(usage_alert_settings)")
+            }
+            for column, statement in (
+                ("channels_json", "ALTER TABLE usage_alert_settings ADD COLUMN channels_json TEXT NOT NULL DEFAULT '{}'"),
+                ("reset_reminder", "ALTER TABLE usage_alert_settings ADD COLUMN reset_reminder INTEGER NOT NULL DEFAULT 0"),
+                ("task_done_reminder", "ALTER TABLE usage_alert_settings ADD COLUMN task_done_reminder INTEGER NOT NULL DEFAULT 0"),
+            ):
+                if column not in alert_columns:
+                    connection.execute(statement)
             connection.execute(
                 "INSERT OR IGNORE INTO otlp_settings"
                 " (id, enabled, endpoint, headers_json, batch_size, updated_at)"
@@ -919,6 +933,9 @@ class ControlPlaneStore:
         daily_tokens: int | None = None,
         quota_percent: float | None = None,
         webhook_url: str | None = None,
+        channels_json: str | None = None,
+        reset_reminder: bool | None = None,
+        task_done_reminder: bool | None = None,
     ) -> dict[str, Any]:
         fields: list[str] = []
         values: list[Any] = []
@@ -930,10 +947,17 @@ class ControlPlaneStore:
             ("daily_tokens", daily_tokens),
             ("quota_percent", quota_percent),
             ("webhook_url", webhook_url),
+            ("channels_json", channels_json),
         ):
             if value is not None:
                 fields.append(f"{column} = ?")
                 values.append(value)
+        if reset_reminder is not None:
+            fields.append("reset_reminder = ?")
+            values.append(int(reset_reminder))
+        if task_done_reminder is not None:
+            fields.append("task_done_reminder = ?")
+            values.append(int(task_done_reminder))
         if fields:
             fields.append("updated_at = ?")
             values.append(_now())

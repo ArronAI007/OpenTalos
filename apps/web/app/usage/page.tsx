@@ -140,6 +140,9 @@ export default function UsagePage() {
           daily_tokens: alertSettings.daily_tokens ?? undefined,
           quota_percent: alertSettings.quota_percent ?? undefined,
           webhook_url: alertSettings.webhook_url ?? undefined,
+          channels_json: alertSettings.channels_json || "{}",
+          reset_reminder: Boolean(alertSettings.reset_reminder),
+          task_done_reminder: Boolean(alertSettings.task_done_reminder),
         })
       );
     } catch (err) {
@@ -548,6 +551,35 @@ export default function UsagePage() {
               placeholder="Webhook URL（可选）"
               className="rounded-lg border border-border px-3 py-1.5"
             />
+            <textarea
+              value={alertSettings.channels_json || "{}"}
+              onChange={(event) =>
+                setAlertSettings({ ...alertSettings, channels_json: event.target.value })
+              }
+              placeholder='通知通道 JSON：bark_url、telegram_bot_token、discord_webhook、pushover_token、dingtalk_webhook、serverchan_key'
+              rows={2}
+              className="rounded-lg border border-border px-3 py-1.5 font-mono text-xs md:col-span-5"
+            />
+            <label className="flex items-center gap-2 text-xs text-text-secondary">
+              <input
+                type="checkbox"
+                checked={Boolean(alertSettings.reset_reminder)}
+                onChange={(event) =>
+                  setAlertSettings({ ...alertSettings, reset_reminder: event.target.checked })
+                }
+              />
+              配额重置提醒
+            </label>
+            <label className="flex items-center gap-2 text-xs text-text-secondary">
+              <input
+                type="checkbox"
+                checked={Boolean(alertSettings.task_done_reminder)}
+                onChange={(event) =>
+                  setAlertSettings({ ...alertSettings, task_done_reminder: event.target.checked })
+                }
+              />
+              任务完成提醒
+            </label>
           </div>
         )}
         <div className="mt-3 divide-y divide-border rounded-lg border border-border bg-surface">

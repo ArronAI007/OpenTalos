@@ -18,6 +18,7 @@ describe("Magpie navigation", () => {
     ).toEqual([
       "对话",
       "Agent",
+      "订阅",
       "会话",
       "资源库",
       "DeepResearch",
@@ -47,6 +48,14 @@ describe("Magpie navigation", () => {
     expect(navigationItemForPath("/providers")).toEqual({
       section: "设置",
       label: "供应商",
+    });
+    expect(navigationItemForPath("/providers/import")).toEqual({
+      section: "设置",
+      label: "Provider 导入",
+    });
+    expect(navigationItemForPath("/subscriptions")).toEqual({
+      section: "使用",
+      label: "订阅",
     });
     expect(navigationItemForPath("/skills/date")).toEqual({
       section: "资源库",
