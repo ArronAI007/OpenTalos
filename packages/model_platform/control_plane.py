@@ -88,6 +88,32 @@ CREATE TABLE IF NOT EXISTS control_model_prices (
   reasoning_per_mtok REAL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS usage_alert_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  enabled INTEGER NOT NULL DEFAULT 1,
+  daily_cost REAL,
+  daily_tokens INTEGER,
+  quota_percent REAL,
+  webhook_url TEXT,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS usage_alerts (
+  id TEXT PRIMARY KEY,
+  dedupe_key TEXT NOT NULL UNIQUE,
+  severity TEXT NOT NULL,
+  message TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  acknowledged_at TEXT
+);
+CREATE TABLE IF NOT EXISTS otlp_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  enabled INTEGER NOT NULL DEFAULT 0,
+  endpoint TEXT,
+  headers_json TEXT,
+  batch_size INTEGER NOT NULL DEFAULT 100,
+  last_export_at TEXT,
+  updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS routing_state (
   key TEXT PRIMARY KEY,
   value INTEGER NOT NULL
@@ -116,6 +142,18 @@ class ControlPlaneStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.executescript(_SCHEMA)
+            connection.execute(
+                "INSERT OR IGNORE INTO otlp_settings"
+                " (id, enabled, endpoint, headers_json, batch_size, updated_at)"
+                " VALUES (1, 0, NULL, NULL, 100, ?)",
+                (_now(),),
+            )
+            connection.execute(
+                "INSERT OR IGNORE INTO usage_alert_settings"
+                " (id, enabled, daily_cost, daily_tokens, quota_percent, webhook_url, updated_at)"
+                " VALUES (1, 1, NULL, NULL, NULL, NULL, ?)",
+                (_now(),),
+            )
 
     def create_account(
         self,
@@ -395,7 +433,7 @@ class ControlPlaneStore:
             rows = connection.execute(
                 "SELECT a.id AS account_id, a.provider, a.name AS account_name,"
                 " a.backend, a.base_url, a.api_key, a.proxy_url,"
-                " m.model_id, m.protocol"
+                " m.model_id, m.protocol, m.context_window"
                 " FROM control_provider_accounts a"
                 " JOIN control_models m ON m.account_id = a.id"
                 " WHERE a.enabled = 1"
@@ -804,6 +842,131 @@ class ControlPlaneStore:
                 values,
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def get_otlp_settings(self) -> dict[str, Any]:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM otlp_settings WHERE id = 1"
+            ).fetchone()
+        return dict(row)
+
+    def update_otlp_settings(
+        self,
+        *,
+        enabled: bool | None = None,
+        endpoint: str | None = None,
+        headers_json: str | None = None,
+        batch_size: int | None = None,
+    ) -> dict[str, Any]:
+        fields: list[str] = []
+        values: list[Any] = []
+        if enabled is not None:
+            fields.append("enabled = ?")
+            values.append(int(enabled))
+        for column, value in (
+            ("endpoint", endpoint),
+            ("headers_json", headers_json),
+            ("batch_size", batch_size),
+        ):
+            if value is not None:
+                fields.append(f"{column} = ?")
+                values.append(value)
+        if fields:
+            fields.append("updated_at = ?")
+            values.append(_now())
+            with self._connect() as connection:
+                connection.execute(
+                    f"UPDATE otlp_settings SET {', '.join(fields)} WHERE id = 1",
+                    values,
+                )
+        return self.get_otlp_settings()
+
+    def mark_otlp_exported(self, exported_at: str) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                "UPDATE otlp_settings SET last_export_at = ?, updated_at = ? WHERE id = 1",
+                (exported_at, _now()),
+            )
+
+    def get_alert_settings(self) -> dict[str, Any]:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM usage_alert_settings WHERE id = 1"
+            ).fetchone()
+        return dict(row)
+
+    def update_alert_settings(
+        self,
+        *,
+        enabled: bool | None = None,
+        daily_cost: float | None = None,
+        daily_tokens: int | None = None,
+        quota_percent: float | None = None,
+        webhook_url: str | None = None,
+    ) -> dict[str, Any]:
+        fields: list[str] = []
+        values: list[Any] = []
+        if enabled is not None:
+            fields.append("enabled = ?")
+            values.append(int(enabled))
+        for column, value in (
+            ("daily_cost", daily_cost),
+            ("daily_tokens", daily_tokens),
+            ("quota_percent", quota_percent),
+            ("webhook_url", webhook_url),
+        ):
+            if value is not None:
+                fields.append(f"{column} = ?")
+                values.append(value)
+        if fields:
+            fields.append("updated_at = ?")
+            values.append(_now())
+            with self._connect() as connection:
+                connection.execute(
+                    f"UPDATE usage_alert_settings SET {', '.join(fields)} WHERE id = 1",
+                    values,
+                )
+        return self.get_alert_settings()
+
+    def create_usage_alert(
+        self,
+        *,
+        dedupe_key: str,
+        severity: str,
+        message: str,
+    ) -> dict[str, Any] | None:
+        alert_id = uuid.uuid4().hex
+        now = _now()
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "INSERT OR IGNORE INTO usage_alerts"
+                " (id, dedupe_key, severity, message, created_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (alert_id, dedupe_key, severity, message, now),
+            )
+            if cursor.rowcount == 0:
+                return None
+            row = connection.execute(
+                "SELECT * FROM usage_alerts WHERE id = ?", (alert_id,)
+            ).fetchone()
+        return dict(row)
+
+    def list_usage_alerts(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM usage_alerts ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                (max(1, min(limit, 500)),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def acknowledge_usage_alert(self, alert_id: str) -> bool:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "UPDATE usage_alerts SET acknowledged_at = ?"
+                " WHERE id = ? AND acknowledged_at IS NULL",
+                (_now(), alert_id),
+            )
+        return cursor.rowcount > 0
 
     def next_routing_counter(self, key: str) -> int:
         with self._connect() as connection:

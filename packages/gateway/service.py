@@ -207,6 +207,7 @@ class GatewayService:
                     output_tokens=int(usage.get("completion_tokens") or 0),
                     cached_tokens=cached_tokens,
                     reasoning_tokens=reasoning_tokens,
+                    context_window=resolved.context_window,
                     cost_usd=cost,
                     cost_currency=currency,
                 )
@@ -368,6 +369,7 @@ class GatewayService:
                     output_tokens=usage["completion_tokens"],
                     cached_tokens=usage.get("cached_tokens", 0),
                     reasoning_tokens=usage.get("reasoning_tokens", 0),
+                    context_window=resolved.context_window,
                     cost_usd=cost,
                     cost_currency=currency,
                     error=error_text,

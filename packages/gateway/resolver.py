@@ -22,6 +22,7 @@ class ResolvedModel:
     proxy_url: str | None
     model_id: str
     protocol: str
+    context_window: int | None = None
 
 
 class ModelResolver:
@@ -79,6 +80,7 @@ class ModelResolver:
                         proxy_url=chosen["proxy_url"],
                         model_id=model_id,
                         protocol=chosen["protocol"],
+                        context_window=chosen.get("context_window"),
                     )
                     for chosen in provider_accounts
                 ]
@@ -97,4 +99,5 @@ def _resolved(row: dict) -> ResolvedModel:
         proxy_url=row["proxy_url"],
         model_id=row["model_id"],
         protocol=row["protocol"],
+        context_window=row.get("context_window"),
     )

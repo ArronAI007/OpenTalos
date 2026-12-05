@@ -54,6 +54,9 @@ from evaluation import (  # noqa: E402
 from runtime import ChatRuntime  # noqa: E402
 from model_control import create_model_control_router  # noqa: E402
 from model_platform.control_plane import ControlPlaneStore  # noqa: E402
+from model_platform.otlp import export_usage_otlp  # noqa: E402
+from model_platform.usage_alerts import check_usage_alerts  # noqa: E402
+from gateway.request_log import GatewayRequestLog  # noqa: E402
 from model_platform.discovery import ModelDiscovery  # noqa: E402
 from local_session_routes import create_local_session_router  # noqa: E402
 from plugin_platform.store import PluginStore  # noqa: E402
@@ -202,6 +205,36 @@ _FLAG_FIELDS = ("pinned", "starred", "archived")
 _SESSION_ID_PATTERN = re.compile(r"^run-\d{8}-\d{6}-[0-9a-f]{4}$")
 
 
+async def _usage_alert_loop(control: ControlPlaneStore) -> None:
+    interval = max(
+        30.0,
+        float(os.environ.get("OPENTALOS_ALERT_INTERVAL_SECONDS", "300")),
+    )
+    usage = GatewayRequestLog(control.path)
+    while True:
+        try:
+            await check_usage_alerts(control, usage)
+        except Exception:
+            pass
+        await asyncio.sleep(interval)
+
+
+async def _otlp_loop(control: ControlPlaneStore) -> None:
+    interval = max(
+        30.0,
+        float(os.environ.get("OPENTALOS_OTLP_INTERVAL_SECONDS", "300")),
+    )
+    usage = GatewayRequestLog(control.path)
+    while True:
+        try:
+            settings = control.get_otlp_settings()
+            if settings.get("enabled") and settings.get("endpoint"):
+                await export_usage_otlp(control, usage)
+        except Exception:
+            pass
+        await asyncio.sleep(interval)
+
+
 async def _warmup_loop(subscriptions: SubscriptionInventory) -> None:
     interval = max(
         5.0,
@@ -278,8 +311,14 @@ def create_app(
     @asynccontextmanager
     async def _lifespan(app: FastAPI):
         warmup_task = None
+        alert_task = None
+        otlp_task = None
         if os.environ.get("OPENTALOS_WARMUP_SCHEDULER", "1") == "1":
             warmup_task = asyncio.create_task(_warmup_loop(subscriptions))
+        if os.environ.get("OPENTALOS_ALERT_SCHEDULER", "1") == "1":
+            alert_task = asyncio.create_task(_usage_alert_loop(control_store))
+        if os.environ.get("OPENTALOS_OTLP_SCHEDULER", "1") == "1":
+            otlp_task = asyncio.create_task(_otlp_loop(control_store))
         try:
             yield
         finally:
@@ -287,6 +326,14 @@ def create_app(
                 warmup_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await warmup_task
+            if alert_task is not None:
+                alert_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await alert_task
+            if otlp_task is not None:
+                otlp_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await otlp_task
             # 进程关闭时释放 runtime 懒构造的模型客户端（httpx 连接池）。
             await app.state.runtime.aclose()
 

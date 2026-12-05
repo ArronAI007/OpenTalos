@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS gateway_requests (
   output_tokens INTEGER NOT NULL DEFAULT 0,
   cached_tokens INTEGER NOT NULL DEFAULT 0,
   reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+  context_window INTEGER,
   cost_usd REAL,
   cost_currency TEXT NOT NULL DEFAULT 'USD',
   error TEXT,
@@ -65,6 +66,10 @@ class GatewayRequestLog:
                 connection.execute(
                     "ALTER TABLE gateway_requests ADD COLUMN cost_currency TEXT NOT NULL DEFAULT 'USD'"
                 )
+            if "context_window" not in columns:
+                connection.execute(
+                    "ALTER TABLE gateway_requests ADD COLUMN context_window INTEGER"
+                )
 
     def start(
         self,
@@ -98,6 +103,7 @@ class GatewayRequestLog:
         output_tokens: int = 0,
         cached_tokens: int = 0,
         reasoning_tokens: int = 0,
+        context_window: int | None = None,
         cost_usd: float | None = None,
         cost_currency: str | None = None,
         error: str | None = None,
@@ -108,7 +114,7 @@ class GatewayRequestLog:
                 " model_resolved = ?, provider = ?, account_name = ?,"
                 " http_status = ?, duration_ms = ?, input_tokens = ?,"
                 " output_tokens = ?, cached_tokens = ?, reasoning_tokens = ?,"
-                " cost_usd = ?, cost_currency = COALESCE(?, cost_currency),"
+                " context_window = ?, cost_usd = ?, cost_currency = COALESCE(?, cost_currency),"
                 " error = ? WHERE id = ?",
                 (
                     _now(),
@@ -122,6 +128,7 @@ class GatewayRequestLog:
                     output_tokens,
                     cached_tokens,
                     reasoning_tokens,
+                    context_window,
                     cost_usd,
                     cost_currency,
                     error,
@@ -142,6 +149,35 @@ class GatewayRequestLog:
                 "SELECT * FROM gateway_requests"
                 " ORDER BY created_at DESC, rowid DESC LIMIT ?",
                 (max(1, min(limit, 200)),),
+            ).fetchall()
+        return [_row(row) for row in rows]
+
+    def usage_totals(self, *, start: str | None = None) -> dict[str, Any]:
+        where = " WHERE status = 'ok'"
+        values: list[Any] = []
+        if start:
+            where += " AND created_at >= ?"
+            values.append(start)
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT COUNT(*) AS requests,"
+                " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd"
+                f" FROM gateway_requests{where}",
+                values,
+            ).fetchone()
+        return {
+            "requests": int(row["requests"]),
+            "total_tokens": int(row["total_tokens"]),
+            "cost_usd": float(row["cost_usd"] or 0),
+        }
+
+    def list_since(self, since: str, *, limit: int = 1000) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM gateway_requests WHERE created_at > ?"
+                " ORDER BY created_at ASC, rowid ASC LIMIT ?",
+                (since, max(1, min(limit, 5000))),
             ).fetchall()
         return [_row(row) for row in rows]
 
@@ -198,6 +234,18 @@ class GatewayRequestLog:
                 " GROUP BY provider"
                 " ORDER BY total_tokens DESC"
             ).fetchall()
+            by_context = connection.execute(
+                "SELECT model_resolved, provider, account_name,"
+                " COUNT(*) AS requests,"
+                " AVG(input_tokens) AS avg_input_tokens,"
+                " MAX(input_tokens) AS max_input_tokens,"
+                " MAX(context_window) AS context_window"
+                " FROM gateway_requests"
+                " WHERE status = 'ok' AND model_resolved IS NOT NULL"
+                " AND context_window IS NOT NULL AND context_window > 0"
+                " GROUP BY model_resolved, provider, account_name"
+                " ORDER BY requests DESC"
+            ).fetchall()
             by_client = connection.execute(
                 "SELECT COALESCE(client_name, 'unknown') AS client_name,"
                 " SUM(input_tokens) AS input_tokens,"
@@ -223,6 +271,7 @@ class GatewayRequestLog:
             "accounts": [dict(row) for row in by_account],
             "providers": [dict(row) for row in by_provider],
             "clients": [dict(row) for row in by_client],
+            "contexts": [dict(row) for row in by_context],
         }
 
     def export_csv(
@@ -280,6 +329,7 @@ class GatewayRequestLog:
                 "output_tokens",
                 "cached_tokens",
                 "reasoning_tokens",
+                "context_window",
                 "total_tokens",
                 "cost_usd",
                 "cost_currency",
@@ -306,6 +356,7 @@ class GatewayRequestLog:
                     value["output_tokens"],
                     value["cached_tokens"],
                     value["reasoning_tokens"],
+                    value["context_window"],
                     value["total_tokens"],
                     value["cost_usd"],
                     value["cost_currency"],

@@ -21,6 +21,15 @@ export interface GatewayUsageSummary extends GatewayUsageBucket {
   accounts: Array<GatewayUsageBucket & { provider: string; account_name: string }>;
   providers: Array<GatewayUsageBucket & { provider: string }>;
   clients: Array<GatewayUsageBucket & { client_name: string }>;
+  contexts: Array<{
+    model_resolved: string;
+    provider: string | null;
+    account_name: string | null;
+    requests: number;
+    avg_input_tokens: number;
+    max_input_tokens: number;
+    context_window: number;
+  }>;
 }
 
 export interface GatewayRequest {

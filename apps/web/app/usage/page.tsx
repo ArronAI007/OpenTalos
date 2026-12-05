@@ -4,13 +4,20 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import {
+  acknowledgeUsageAlert,
+  checkUsageAlerts,
   fetchUsageSummary,
+  getAlertSettings,
+  listUsageAlerts,
+  updateAlertSettings,
   listProviderAccounts,
   listQuotaHistory,
   listQuotaSnapshots,
   usageCsvUrl,
+  type AlertSettings,
   type ProviderAccount,
   type QuotaSnapshot,
+  type UsageAlert,
   type UsageSummary,
 } from "@/lib/model-control-api";
 import {
@@ -28,6 +35,9 @@ export default function UsagePage() {
   const [quotas, setQuotas] = useState<QuotaSnapshot[]>([]);
   const [quotaHistory, setQuotaHistory] = useState<QuotaSnapshot[]>([]);
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
+  const [alertSettings, setAlertSettings] = useState<AlertSettings | null>(null);
+  const [alerts, setAlerts] = useState<UsageAlert[]>([]);
+  const [alertBusy, setAlertBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -37,17 +47,78 @@ export default function UsagePage() {
       listQuotaSnapshots(),
       listProviderAccounts(),
       listQuotaHistory({ limit: 50 }),
-    ]).then(([control, gateway, nextQuotas, nextAccounts, nextHistory]) => {
+      getAlertSettings(),
+      listUsageAlerts(50),
+    ]).then(
+      ([
+        control,
+        gateway,
+        nextQuotas,
+        nextAccounts,
+        nextHistory,
+        nextAlertSettings,
+        nextAlerts,
+      ]) => {
       if (control.status === "fulfilled") setControlUsage(control.value);
       if (gateway.status === "fulfilled") setGatewayUsage(gateway.value);
       if (nextQuotas.status === "fulfilled") setQuotas(nextQuotas.value);
       if (nextAccounts.status === "fulfilled") setAccounts(nextAccounts.value);
       if (nextHistory.status === "fulfilled") setQuotaHistory(nextHistory.value);
+      if (nextAlertSettings.status === "fulfilled") {
+        setAlertSettings(nextAlertSettings.value);
+      }
+      if (nextAlerts.status === "fulfilled") setAlerts(nextAlerts.value);
       if (control.status === "rejected" && gateway.status === "rejected") {
         setError("无法加载用量数据");
       }
-    });
+    }
+    );
   }, []);
+
+  const handleCheckAlerts = async () => {
+    setAlertBusy(true);
+    setError(null);
+    try {
+      const result = await checkUsageAlerts();
+      setAlerts(result.alerts);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "检查告警失败");
+    } finally {
+      setAlertBusy(false);
+    }
+  };
+
+  const handleAckAlert = async (alertId: string) => {
+    await acknowledgeUsageAlert(alertId);
+    setAlerts((current) =>
+      current.map((item) =>
+        item.id === alertId
+          ? { ...item, acknowledged_at: new Date().toISOString() }
+          : item
+      )
+    );
+  };
+
+  const handleSaveAlert = async () => {
+    if (!alertSettings) return;
+    setAlertBusy(true);
+    setError(null);
+    try {
+      setAlertSettings(
+        await updateAlertSettings({
+          enabled: alertSettings.enabled,
+          daily_cost: alertSettings.daily_cost ?? undefined,
+          daily_tokens: alertSettings.daily_tokens ?? undefined,
+          quota_percent: alertSettings.quota_percent ?? undefined,
+          webhook_url: alertSettings.webhook_url ?? undefined,
+        })
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存告警设置失败");
+    } finally {
+      setAlertBusy(false);
+    }
+  };
 
   const usage = gatewayUsage ?? controlUsage;
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
@@ -203,6 +274,51 @@ export default function UsagePage() {
       </div>
 
       <div className="mt-6">
+        <h2 className="mb-2 text-sm font-medium">上下文占用</h2>
+        {(usage?.contexts.length ?? 0) === 0 ? (
+          <p className="text-sm text-text-secondary">还没有带上下文窗口的模型调用。</p>
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-border bg-surface">
+            <table className="w-full min-w-[680px] text-sm">
+              <thead>
+                <tr className="border-b border-border text-left text-xs text-text-secondary">
+                  <th className="px-4 py-2 font-medium">模型</th>
+                  <th className="px-3 py-2 font-medium">Provider / 账号</th>
+                  <th className="px-3 py-2 font-medium">请求</th>
+                  <th className="px-3 py-2 font-medium">平均输入</th>
+                  <th className="px-3 py-2 font-medium">上下文窗口</th>
+                  <th className="px-4 py-2 font-medium">平均占用</th>
+                </tr>
+              </thead>
+              <tbody>
+                {usage?.contexts.map((context) => (
+                  <tr
+                    key={`${context.model_resolved}-${context.account_name ?? ""}`}
+                    className="border-b border-border last:border-0"
+                  >
+                    <td className="px-4 py-2 font-mono text-xs">{context.model_resolved}</td>
+                    <td className="px-3 py-2 text-text-secondary">
+                      {context.provider ?? "—"} / {context.account_name ?? "—"}
+                    </td>
+                    <td className="px-3 py-2 tabular-nums">{context.requests}</td>
+                    <td className="px-3 py-2 tabular-nums">
+                      {Math.round(context.avg_input_tokens)}
+                    </td>
+                    <td className="px-3 py-2 tabular-nums">
+                      {formatNumber(context.context_window)}
+                    </td>
+                    <td className="px-4 py-2 tabular-nums">
+                      {((context.avg_input_tokens / context.context_window) * 100).toFixed(1)}%
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-6">
         <h2 className="mb-2 text-sm font-medium">配额历史</h2>
         {quotaHistory.length === 0 ? (
           <p className="text-sm text-text-secondary">还没有历史快照。</p>
@@ -236,6 +352,128 @@ export default function UsagePage() {
             </table>
           </div>
         )}
+      </div>
+
+      <div className="mt-6 border-t border-border pt-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-medium">用量告警</h2>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => void handleSaveAlert()}
+              disabled={alertBusy || !alertSettings}
+              className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-50"
+            >
+              保存设置
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCheckAlerts()}
+              disabled={alertBusy}
+              className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-50"
+            >
+              立即检查
+            </button>
+          </div>
+        </div>
+        {alertSettings && (
+          <div className="grid gap-2 text-sm md:grid-cols-5">
+            <label className="flex items-center gap-2 rounded-lg border border-border px-3 py-1.5">
+              <input
+                type="checkbox"
+                checked={alertSettings.enabled}
+                onChange={(event) =>
+                  setAlertSettings({ ...alertSettings, enabled: event.target.checked })
+                }
+              />
+              启用
+            </label>
+            <input
+              value={alertSettings.daily_cost ?? ""}
+              onChange={(event) =>
+                setAlertSettings({
+                  ...alertSettings,
+                  daily_cost: event.target.value ? Number(event.target.value) : null,
+                })
+              }
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="每日成本阈值"
+              className="rounded-lg border border-border px-3 py-1.5"
+            />
+            <input
+              value={alertSettings.daily_tokens ?? ""}
+              onChange={(event) =>
+                setAlertSettings({
+                  ...alertSettings,
+                  daily_tokens: event.target.value ? Number(event.target.value) : null,
+                })
+              }
+              type="number"
+              min="0"
+              placeholder="每日 token 阈值"
+              className="rounded-lg border border-border px-3 py-1.5"
+            />
+            <input
+              value={alertSettings.quota_percent ?? ""}
+              onChange={(event) =>
+                setAlertSettings({
+                  ...alertSettings,
+                  quota_percent: event.target.value ? Number(event.target.value) : null,
+                })
+              }
+              type="number"
+              min="0"
+              max="100"
+              placeholder="剩余配额 % 阈值"
+              className="rounded-lg border border-border px-3 py-1.5"
+            />
+            <input
+              value={alertSettings.webhook_url ?? ""}
+              onChange={(event) =>
+                setAlertSettings({ ...alertSettings, webhook_url: event.target.value })
+              }
+              placeholder="Webhook URL（可选）"
+              className="rounded-lg border border-border px-3 py-1.5"
+            />
+          </div>
+        )}
+        <div className="mt-3 divide-y divide-border rounded-lg border border-border bg-surface">
+          {alerts.length === 0 ? (
+            <p className="px-4 py-6 text-sm text-text-secondary">还没有告警。</p>
+          ) : (
+            alerts.map((alert) => (
+              <div
+                key={alert.id}
+                className="flex flex-wrap items-center gap-2 px-4 py-2 text-sm"
+              >
+                <span
+                  className={
+                    alert.severity === "critical" ? "text-red-500" : "text-amber-500"
+                  }
+                >
+                  {alert.severity === "critical" ? "严重" : "警告"}
+                </span>
+                <span className="min-w-0 flex-1">{alert.message}</span>
+                <span className="font-mono text-xs text-text-secondary">
+                  {alert.created_at}
+                </span>
+                {alert.acknowledged_at ? (
+                  <span className="text-xs text-text-secondary">已确认</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleAckAlert(alert.id)}
+                    className="rounded border border-border px-2 py-1 text-xs hover:bg-sidebar"
+                  >
+                    确认
+                  </button>
+                )}
+              </div>
+            ))
+          )}
+        </div>
       </div>
     </section>
   );

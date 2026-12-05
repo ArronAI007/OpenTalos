@@ -123,6 +123,15 @@ export interface UsageSummary extends UsageBucket {
   accounts: Array<UsageBucket & { provider: string; account_name: string }>;
   providers: Array<UsageBucket & { provider: string }>;
   clients: Array<UsageBucket & { client_name: string }>;
+  contexts: Array<{
+    model_resolved: string;
+    provider: string | null;
+    account_name: string | null;
+    requests: number;
+    avg_input_tokens: number;
+    max_input_tokens: number;
+    context_window: number;
+  }>;
 }
 
 export interface CreateProviderAccountInput {
@@ -397,6 +406,22 @@ export async function listQuotaHistory(options?: {
   ).then((data) => data.quotas);
 }
 
+export async function refreshProviderQuotas(accountId?: string): Promise<{
+  results: Array<{
+    account_id: string;
+    account_name: string;
+    provider: string;
+    readings: number;
+    error: string | null;
+  }>;
+}> {
+  return fetchJson(`${API_URL}/api/model-control/quotas/refresh`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(accountId ? { account_id: accountId } : {}),
+  });
+}
+
 export async function recordQuotaSnapshot(input: {
   account_id: string;
   window_name: string;
@@ -459,5 +484,117 @@ export function usageCsvUrl(): string {
 export async function fetchUsageSummary(): Promise<UsageSummary> {
   return fetchJson<UsageSummary>(`${API_URL}/api/model-control/usage`, {
     cache: "no-store",
+  });
+}
+
+export interface AlertSettings {
+  enabled: boolean;
+  daily_cost: number | null;
+  daily_tokens: number | null;
+  quota_percent: number | null;
+  webhook_url: string | null;
+  updated_at: string;
+}
+
+export interface UsageAlert {
+  id: string;
+  dedupe_key: string;
+  severity: "warning" | "critical";
+  message: string;
+  created_at: string;
+  acknowledged_at: string | null;
+}
+
+export async function getAlertSettings(): Promise<AlertSettings> {
+  return fetchJson<{ settings: AlertSettings }>(
+    `${API_URL}/api/model-control/alerts/settings`,
+    { cache: "no-store" }
+  ).then((data) => data.settings);
+}
+
+export async function updateAlertSettings(
+  input: Partial<{
+    enabled: boolean;
+    daily_cost: number;
+    daily_tokens: number;
+    quota_percent: number;
+    webhook_url: string;
+  }>
+): Promise<AlertSettings> {
+  return fetchJson<{ settings: AlertSettings }>(
+    `${API_URL}/api/model-control/alerts/settings`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }
+  ).then((data) => data.settings);
+}
+
+export async function listUsageAlerts(limit = 50): Promise<UsageAlert[]> {
+  return fetchJson<{ alerts: UsageAlert[] }>(
+    `${API_URL}/api/model-control/alerts?limit=${limit}`,
+    { cache: "no-store" }
+  ).then((data) => data.alerts);
+}
+
+export async function checkUsageAlerts(): Promise<{
+  created: UsageAlert[];
+  alerts: UsageAlert[];
+}> {
+  return fetchJson(`${API_URL}/api/model-control/alerts/check`, {
+    method: "POST",
+  });
+}
+
+export async function acknowledgeUsageAlert(alertId: string): Promise<void> {
+  await fetchJson(`${API_URL}/api/model-control/alerts/${alertId}/ack`, {
+    method: "POST",
+  });
+}
+
+export interface OtlpSettings {
+  enabled: boolean;
+  endpoint: string | null;
+  headers_json: string | null;
+  batch_size: number;
+  last_export_at: string | null;
+  updated_at: string;
+}
+
+export async function getOtlpSettings(): Promise<OtlpSettings> {
+  return fetchJson<{ settings: OtlpSettings }>(
+    `${API_URL}/api/model-control/otlp/settings`,
+    { cache: "no-store" }
+  ).then((data) => data.settings);
+}
+
+export async function updateOtlpSettings(
+  input: Partial<{
+    enabled: boolean;
+    endpoint: string;
+    headers_json: string;
+    batch_size: number;
+  }>
+): Promise<OtlpSettings> {
+  return fetchJson<{ settings: OtlpSettings }>(
+    `${API_URL}/api/model-control/otlp/settings`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }
+  ).then((data) => data.settings);
+}
+
+export async function exportUsageOtlp(since?: string): Promise<{
+  exported: number;
+  batches: number;
+  since: string;
+}> {
+  return fetchJson(`${API_URL}/api/model-control/otlp/export`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(since ? { since } : {}),
   });
 }

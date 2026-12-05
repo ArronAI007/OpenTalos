@@ -284,3 +284,119 @@ async def test_control_plane_model_prices_and_currency(control_api) -> None:
         "/api/model-control/prices", params={"model_id": "mock-model"}
     )
     assert deleted.status_code == 204
+
+
+async def test_usage_alerts_threshold_and_deduplication(control_api) -> None:
+    account = (
+        await control_api.post(
+            "/api/model-control/accounts",
+            json={
+                "provider": "deepseek",
+                "name": "Alert account",
+                "backend": "openai-compatible",
+                "base_url": "https://api.deepseek.com/v1",
+                "api_key": "sk-alert",
+            },
+        )
+    ).json()
+    await control_api.post(
+        "/api/model-control/quotas",
+        json={
+            "account_id": account["id"],
+            "window_name": "balance:USD",
+            "remaining": 10,
+            "limit_value": 100,
+            "unit": "USD",
+        },
+    )
+    saved = await control_api.put(
+        "/api/model-control/alerts/settings",
+        json={"enabled": True, "quota_percent": 20},
+    )
+    assert saved.status_code == 200
+    assert saved.json()["settings"]["quota_percent"] == 20
+
+    first = (await control_api.post("/api/model-control/alerts/check")).json()
+    assert len(first["created"]) == 1
+    assert first["created"][0]["severity"] == "warning"
+
+    second = (await control_api.post("/api/model-control/alerts/check")).json()
+    assert second["created"] == []
+
+    alert_id = first["created"][0]["id"]
+    ack = await control_api.post(f"/api/model-control/alerts/{alert_id}/ack")
+    assert ack.status_code == 200
+    assert ack.json()["ok"] is True
+    assert (await control_api.get("/api/model-control/alerts")).json()["alerts"][0][
+        "acknowledged_at"
+    ]
+
+
+async def test_quota_refresh_records_reader_results(control_api, monkeypatch) -> None:
+    from model_platform.quota_readers import ProviderQuotaReader, QuotaReading
+
+    account = (
+        await control_api.post(
+            "/api/model-control/accounts",
+            json={
+                "provider": "deepseek",
+                "name": "Quota account",
+                "backend": "openai-compatible",
+                "base_url": "https://api.deepseek.com/v1",
+                "api_key": "sk-quota",
+            },
+        )
+    ).json()
+
+    async def fake_read(_self, _account):
+        return [
+            QuotaReading(
+                window_name="balance:CNY",
+                remaining=42,
+                limit_value=42,
+                unit="CNY",
+            )
+        ]
+
+    monkeypatch.setattr(ProviderQuotaReader, "read", fake_read)
+    response = await control_api.post("/api/model-control/quotas/refresh")
+    assert response.status_code == 200
+    result = response.json()["results"][0]
+    assert result["account_id"] == account["id"]
+    assert result["readings"] == 1
+    quotas = (await control_api.get("/api/model-control/quotas")).json()["quotas"]
+    assert quotas[0]["window_name"] == "balance:CNY"
+    assert quotas[0]["remaining"] == 42
+
+
+async def test_otlp_settings_and_export_route(control_api, monkeypatch) -> None:
+    import model_control
+
+    settings = await control_api.put(
+        "/api/model-control/otlp/settings",
+        json={
+            "enabled": True,
+            "endpoint": "https://collector.example/v1/logs",
+            "headers_json": '{"X-Token":"secret"}',
+            "batch_size": 10,
+        },
+    )
+    assert settings.status_code == 200
+    assert settings.json()["settings"]["batch_size"] == 10
+
+    invalid = await control_api.put(
+        "/api/model-control/otlp/settings",
+        json={"endpoint": "ftp://example.com"},
+    )
+    assert invalid.status_code == 400
+
+    async def fake_export(_store, _usage, *, since=None):
+        return {"exported": 2, "batches": 1, "since": since or "now"}
+
+    monkeypatch.setattr(model_control, "export_usage_otlp", fake_export)
+    exported = await control_api.post(
+        "/api/model-control/otlp/export", json={"since": "2026-01-01T00:00:00"}
+    )
+    assert exported.status_code == 200
+    assert exported.json()["exported"] == 2
+    assert exported.json()["since"] == "2026-01-01T00:00:00"

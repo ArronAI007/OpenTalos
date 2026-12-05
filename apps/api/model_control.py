@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Literal
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import PlainTextResponse
@@ -14,6 +15,9 @@ from model_platform.control_plane import (
 )
 from model_platform.discovery import ModelDiscovery
 from model_platform.presets import list_presets
+from model_platform.quota_readers import ProviderQuotaReader
+from model_platform.otlp import export_usage_otlp
+from model_platform.usage_alerts import check_usage_alerts
 from gateway.request_log import GatewayRequestLog
 
 
@@ -88,6 +92,29 @@ class ModelPriceBody(BaseModel):
     output_per_mtok: float = Field(ge=0)
     cached_per_mtok: float | None = Field(default=None, ge=0)
     reasoning_per_mtok: float | None = Field(default=None, ge=0)
+
+
+class OtlpSettingsBody(BaseModel):
+    enabled: bool | None = None
+    endpoint: str | None = None
+    headers_json: str | None = None
+    batch_size: int | None = Field(default=None, ge=1, le=1000)
+
+
+class OtlpExportBody(BaseModel):
+    since: str | None = None
+
+
+class AlertSettingsBody(BaseModel):
+    enabled: bool | None = None
+    daily_cost: float | None = Field(default=None, ge=0)
+    daily_tokens: int | None = Field(default=None, ge=0)
+    quota_percent: float | None = Field(default=None, ge=0, le=100)
+    webhook_url: str | None = None
+
+
+class QuotaRefreshBody(BaseModel):
+    account_id: str | None = None
 
 
 class PriceCurrencyBody(BaseModel):
@@ -249,6 +276,41 @@ def create_model_control_router(
     async def list_quotas(account_id: str | None = None) -> dict:
         return {"quotas": store.latest_quota_snapshots(account_id)}
 
+    @router.post("/quotas/refresh")
+    async def refresh_quotas(body: QuotaRefreshBody | None = None) -> dict:
+        reader = ProviderQuotaReader()
+        accounts = store.list_accounts()
+        if body and body.account_id:
+            accounts = [item for item in accounts if item["id"] == body.account_id]
+        results = []
+        for account in accounts:
+            secret = store.get_account_secret(account["id"])
+            if secret is None or not secret.get("enabled"):
+                continue
+            item = {
+                "account_id": account["id"],
+                "account_name": account["name"],
+                "provider": account["provider"],
+                "readings": 0,
+                "error": None,
+            }
+            try:
+                readings = await reader.read(secret)
+                for reading in readings:
+                    store.record_quota_snapshot(
+                        account["id"],
+                        window_name=reading.window_name,
+                        remaining=reading.remaining,
+                        limit_value=reading.limit_value,
+                        unit=reading.unit,
+                        reset_at=reading.reset_at,
+                    )
+                item["readings"] = len(readings)
+            except Exception as error:  # provider errors must not break the page
+                item["error"] = str(error)
+            results.append(item)
+        return {"results": results}
+
     @router.get("/quotas/history")
     async def quota_history(
         account_id: str | None = None,
@@ -276,6 +338,71 @@ def create_model_control_router(
             )
         except ControlPlaneValidationError as error:
             raise HTTPException(400, str(error)) from error
+
+    @router.get("/otlp/settings")
+    async def otlp_settings() -> dict:
+        return {"settings": store.get_otlp_settings()}
+
+    @router.put("/otlp/settings")
+    async def update_otlp_settings(body: OtlpSettingsBody) -> dict:
+        if body.endpoint:
+            parsed = urlparse(body.endpoint)
+            if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+                raise HTTPException(400, "endpoint must be an http(s) URL")
+        if body.headers_json:
+            try:
+                import json
+
+                json.loads(body.headers_json)
+            except ValueError as error:
+                raise HTTPException(400, "headers_json must be valid JSON") from error
+        return {
+            "settings": store.update_otlp_settings(
+                **body.model_dump(exclude_unset=True)
+            )
+        }
+
+    @router.post("/otlp/export")
+    async def otlp_export(body: OtlpExportBody | None = None) -> dict:
+        try:
+            return await export_usage_otlp(
+                store,
+                usage_log,
+                since=body.since if body else None,
+            )
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+
+    @router.get("/alerts/settings")
+    async def alert_settings() -> dict:
+        return {"settings": store.get_alert_settings()}
+
+    @router.put("/alerts/settings")
+    async def update_alert_settings(body: AlertSettingsBody) -> dict:
+        if body.webhook_url:
+            parsed = urlparse(body.webhook_url)
+            if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+                raise HTTPException(400, "webhook_url must be an http(s) URL")
+        return {
+            "settings": store.update_alert_settings(
+                **body.model_dump(exclude_unset=True)
+            )
+        }
+
+    @router.get("/alerts")
+    async def list_alerts(limit: int = 50) -> dict:
+        return {"alerts": store.list_usage_alerts(limit=limit)}
+
+    @router.post("/alerts/check")
+    async def check_alerts() -> dict:
+        created = await check_usage_alerts(store, usage_log)
+        return {"created": created, "alerts": store.list_usage_alerts(limit=50)}
+
+    @router.post("/alerts/{alert_id}/ack")
+    async def acknowledge_alert(alert_id: str) -> dict:
+        if not store.acknowledge_usage_alert(alert_id):
+            raise HTTPException(404, "alert not found or already acknowledged")
+        return {"ok": True}
 
     @router.get("/usage.csv", response_class=PlainTextResponse)
     async def usage_csv(

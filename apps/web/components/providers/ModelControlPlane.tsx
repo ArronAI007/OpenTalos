@@ -10,7 +10,9 @@ import {
   deleteProviderAccount,
   deleteRoutingGroup,
   discoverProviderModels,
+  exportUsageOtlp,
   fetchUsageSummary,
+  getOtlpSettings,
   importLegacyProviderConfigs,
   listControlPlaneModels,
   listControlPlaneProfiles,
@@ -19,6 +21,7 @@ import {
   listModelControlPresets,
   listProviderAccounts,
   listQuotaSnapshots,
+  refreshProviderQuotas,
   listRoutingGroups,
   modelControlPresetDefaults,
   parseRoutingTargets,
@@ -27,11 +30,13 @@ import {
   saveModelPrice,
   setDefaultModel,
   setPriceCurrency,
+  updateOtlpSettings,
   updateProviderAccount,
   type ControlPlaneProfile,
   type DefaultModels,
   type ModelDescriptor,
   type ModelPrice,
+  type OtlpSettings,
   type ProviderAccount,
   type ProviderPreset,
   type QuotaSnapshot,
@@ -75,6 +80,9 @@ export function ModelControlPlane() {
   const [priceOutput, setPriceOutput] = useState("");
   const [priceCached, setPriceCached] = useState("");
   const [priceReasoning, setPriceReasoning] = useState("");
+  const [otlp, setOtlp] = useState<OtlpSettings | null>(null);
+  const [otlpBusy, setOtlpBusy] = useState(false);
+  const [otlpMessage, setOtlpMessage] = useState("");
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [defaults, setDefaults] = useState<DefaultModels | null>(null);
   const [models, setModels] = useState<Record<string, ModelDescriptor[]>>({});
@@ -118,6 +126,7 @@ export function ModelControlPlane() {
       fetchUsageSummary(),
       listDefaultModels(),
       listModelPrices(),
+      getOtlpSettings(),
     ])
       .then(async ([
         nextPresets,
@@ -128,6 +137,7 @@ export function ModelControlPlane() {
         nextUsage,
         nextDefaults,
         nextPrices,
+        nextOtlp,
       ]) => {
         setPresets(nextPresets);
         setAccounts(nextAccounts);
@@ -138,6 +148,7 @@ export function ModelControlPlane() {
         setDefaults(nextDefaults);
         setPrices(nextPrices.prices);
         setPriceCurrencyState(nextPrices.currency);
+        setOtlp(nextOtlp);
         const entries = await Promise.all(
           nextAccounts.map(async (account) => [
             account.id,
@@ -311,6 +322,27 @@ export function ModelControlPlane() {
     setGroups((current) => current.filter((group) => group.id !== groupId));
   };
 
+  const handleRefreshQuotas = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await refreshProviderQuotas();
+      const failed = result.results.filter((item) => item.error);
+      if (failed.length) {
+        setError(
+          failed
+            .map((item) => `${item.account_name}: ${item.error}`)
+            .join("；")
+        );
+      }
+      setQuotas(await listQuotaSnapshots());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "自动读取配额失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleRecordQuota = async () => {
     const accountId = quotaAccount || accounts[0]?.id;
     if (!accountId || !quotaWindow.trim() || !quotaRemaining || !quotaLimit) return;
@@ -340,6 +372,44 @@ export function ModelControlPlane() {
       setError(err instanceof Error ? err.message : "记录配额失败");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleSaveOtlp = async () => {
+    if (!otlp) return;
+    setOtlpBusy(true);
+    setError(null);
+    try {
+      setOtlp(
+        await updateOtlpSettings({
+          enabled: otlp.enabled,
+          endpoint: otlp.endpoint ?? "",
+          headers_json: otlp.headers_json ?? "",
+          batch_size: otlp.batch_size,
+        })
+      );
+      setOtlpMessage("OTLP 设置已保存");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存 OTLP 设置失败");
+    } finally {
+      setOtlpBusy(false);
+    }
+  };
+
+  const handleExportOtlp = async () => {
+    setOtlpBusy(true);
+    setError(null);
+    setOtlpMessage("");
+    try {
+      const result = await exportUsageOtlp();
+      setOtlpMessage(
+        `已导出 ${result.exported} 条，${result.batches} 个批次`
+      );
+      setOtlp(await getOtlpSettings());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "OTLP 导出失败");
+    } finally {
+      setOtlpBusy(false);
     }
   };
 
@@ -761,6 +831,14 @@ export function ModelControlPlane() {
           >
             记录配额
           </button>
+          <button
+            type="button"
+            onClick={() => void handleRefreshQuotas()}
+            disabled={busy || !accounts.length}
+            className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-50 md:col-span-2"
+          >
+            自动读取配额/余额
+          </button>
         </div>
         {quotas.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-2">
@@ -868,6 +946,77 @@ export function ModelControlPlane() {
             ))}
           </div>
         )}
+      </div>
+
+      <div className="mt-6 border-t border-border pt-5">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-medium">OTLP 用量导出</h3>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => void handleSaveOtlp()}
+              disabled={otlpBusy || !otlp}
+              className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-50"
+            >
+              保存设置
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExportOtlp()}
+              disabled={otlpBusy || !otlp?.endpoint}
+              className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-50"
+            >
+              立即导出
+            </button>
+          </div>
+        </div>
+        <p className="mb-3 text-xs text-text-secondary">
+          只导出请求元数据、Token、成本和状态；不会导出提示词、响应、错误或凭证。
+        </p>
+        {otlp && (
+          <div className="grid gap-2 md:grid-cols-4">
+            <label className="flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm">
+              <input
+                type="checkbox"
+                checked={otlp.enabled}
+                onChange={(event) =>
+                  setOtlp({ ...otlp, enabled: event.target.checked })
+                }
+              />
+              启用后台导出
+            </label>
+            <input
+              value={otlp.endpoint ?? ""}
+              onChange={(event) => setOtlp({ ...otlp, endpoint: event.target.value })}
+              placeholder="https://collector/v1/logs"
+              className="rounded-lg border border-border px-3 py-1.5 text-sm md:col-span-2"
+            />
+            <input
+              value={otlp.batch_size}
+              onChange={(event) =>
+                setOtlp({ ...otlp, batch_size: Number(event.target.value) })
+              }
+              type="number"
+              min="1"
+              max="1000"
+              placeholder="批量大小"
+              className="rounded-lg border border-border px-3 py-1.5 text-sm"
+            />
+            <textarea
+              value={otlp.headers_json ?? ""}
+              onChange={(event) =>
+                setOtlp({ ...otlp, headers_json: event.target.value })
+              }
+              placeholder='请求头 JSON，例如 {"Authorization":"Bearer ..."}'
+              rows={2}
+              className="rounded-lg border border-border px-3 py-1.5 text-sm md:col-span-3"
+            />
+            <div className="flex items-end text-xs text-text-secondary">
+              {otlp.last_export_at ? `上次导出：${otlp.last_export_at}` : "尚未导出"}
+            </div>
+          </div>
+        )}
+        {otlpMessage && <p className="mt-2 text-xs text-text-secondary">{otlpMessage}</p>}
       </div>
 
       <div className="mt-6">
