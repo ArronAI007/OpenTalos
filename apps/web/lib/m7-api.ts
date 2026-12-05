@@ -440,3 +440,36 @@ export async function listSubscriptionWarmups(): Promise<WarmupSchedule[]> {
     { cache: "no-store" }
   ).then((data) => data.warmups);
 }
+
+export interface SubscriptionOAuthFlow {
+  id: string;
+  provider: string;
+  state: "waiting" | "done" | "failed";
+  url: string | null;
+  code: string | null;
+  error: string | null;
+  user: string | null;
+  paste_callback?: boolean;
+}
+
+export async function startSubscriptionOAuth(provider: string): Promise<SubscriptionOAuthFlow> {
+  return fetchJson(`${M7_API_URL}/api/m7/subscriptions/oauth/start`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ provider }),
+  });
+}
+
+export async function getSubscriptionOAuth(flowId: string): Promise<SubscriptionOAuthFlow> {
+  return fetchJson(`${M7_API_URL}/api/m7/subscriptions/oauth/${encodeURIComponent(flowId)}`, {
+    cache: "no-store",
+  });
+}
+
+export async function completeSubscriptionOAuth(flowId: string, callbackUrl: string): Promise<SubscriptionOAuthFlow> {
+  return fetchJson(`${M7_API_URL}/api/m7/subscriptions/oauth/${encodeURIComponent(flowId)}/complete`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ callback_url: callbackUrl }),
+  });
+}

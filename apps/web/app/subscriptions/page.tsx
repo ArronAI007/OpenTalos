@@ -4,7 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 
 import { ManagementPageHeader, MetricCard } from "@/components/ui/ManagementPage";
 import {
+  completeSubscriptionOAuth,
   discoverSubscriptions,
+  getSubscriptionOAuth,
+  startSubscriptionOAuth,
+  type SubscriptionOAuthFlow,
   listSubscriptions,
   listSubscriptionWarmups,
   refreshSubscription,
@@ -20,6 +24,9 @@ export default function SubscriptionsPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [oauthProvider, setOauthProvider] = useState("codex");
+  const [flow, setFlow] = useState<SubscriptionOAuthFlow | null>(null);
+  const [callback, setCallback] = useState("");
 
   const load = async () => {
     const [nextAccounts, nextWarmups] = await Promise.all([
@@ -35,6 +42,46 @@ export default function SubscriptionsPage() {
       void load().catch(() => setError("无法加载订阅账号池"));
     });
   }, []);
+
+  const flowId = flow?.id;
+  const flowState = flow?.state;
+
+  useEffect(() => {
+    if (!flowId || flowState !== "waiting") return;
+    const timer = window.setInterval(() => {
+      getSubscriptionOAuth(flowId)
+        .then((next) => {
+          setFlow(next);
+          if (next.state === "done") void load();
+        })
+        .catch(() => undefined);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [flowId, flowState]);
+
+  const startOAuth = async () => {
+    setError(null);
+    setMessage(null);
+    try {
+      setFlow(await startSubscriptionOAuth(oauthProvider));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "启动 OAuth 失败");
+    }
+  };
+
+  const completeOAuth = async () => {
+    if (!flow || !callback.trim()) return;
+    try {
+      const next = await completeSubscriptionOAuth(flow.id, callback.trim());
+      setFlow(next);
+      if (next.state === "done") {
+        setCallback("");
+        await load();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "完成 OAuth 失败");
+    }
+  };
 
   const pools = useMemo(() => {
     const map = new Map<string, SubscriptionAccount[]>();
@@ -70,6 +117,36 @@ export default function SubscriptionsPage() {
           </button>
         }
       />
+      <div className="mb-4 rounded-lg border border-border bg-surface p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-sm font-medium">OAuth 登录</h2>
+          <select value={oauthProvider} onChange={(event) => setOauthProvider(event.target.value)} className="rounded-lg border border-border px-3 py-1.5 text-sm">
+            <option value="codex">ChatGPT / Codex</option>
+            <option value="copilot">GitHub Copilot</option>
+            <option value="gemini">Gemini</option>
+            <option value="antigravity">Antigravity</option>
+          </select>
+          <button type="button" onClick={() => void startOAuth()} className="rounded-lg bg-accent px-3 py-1.5 text-sm text-white">开始登录</button>
+          {flow && (
+            <span className="text-xs text-text-secondary">
+              {flow.state === "waiting" ? "等待完成" : flow.state === "done" ? `已登录 ${flow.user ?? ""}` : flow.error ?? "失败"}
+            </span>
+          )}
+        </div>
+        {flow?.url && (
+          <div className="mt-3 text-sm">
+            <a href={flow.url} target="_blank" rel="noreferrer" className="text-accent underline">打开授权页面</a>
+            {flow.code && <span className="ml-3 font-mono">验证码：{flow.code}</span>}
+          </div>
+        )}
+        {flow?.paste_callback && flow.state === "waiting" && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <input value={callback} onChange={(event) => setCallback(event.target.value)} placeholder="粘贴回调 URL" className="min-w-0 flex-1 rounded-lg border border-border px-3 py-1.5 text-sm" />
+            <button type="button" onClick={() => void completeOAuth()} className="rounded-lg border border-border px-3 py-1.5 text-sm">完成</button>
+          </div>
+        )}
+      </div>
+
       <div className="mb-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard label="订阅账号" value={accounts.length} detail={`${pools.length} 个 Provider`} />
         <MetricCard label="已登录" value={accounts.filter((item) => item.signed_in).length} detail="可参与路由" />

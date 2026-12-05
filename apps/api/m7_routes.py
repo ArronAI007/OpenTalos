@@ -16,6 +16,7 @@ from plugin_platform.manifest import PluginValidationError
 from plugin_platform.store import PluginIntegrityError, PluginStore
 from privacy.engine import PrivacyBlockedError, PrivacyEngine, PrivacyUnavailableError
 from privacy.store import PrivacyRule, PrivacyStore
+from subscriptions.oauth import OAuthError, SubscriptionOAuth
 from subscriptions.service import SubscriptionInventory, SubscriptionValidationError
 from websearch.fetch import WebFetchError, WebFetchService
 from websearch.key_rotation import SearchKeyStore
@@ -95,6 +96,14 @@ class SubscriptionImportBody(BaseModel):
     payload: dict
 
 
+class OAuthStartBody(BaseModel):
+    provider: str
+
+
+class OAuthCompleteBody(BaseModel):
+    callback_url: str = Field(min_length=1)
+
+
 class SearchKeyBody(BaseModel):
     provider: str = "tavily"
     name: str = Field(min_length=1)
@@ -145,6 +154,10 @@ def create_m7_router(
     web_fetch: WebFetchService,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/m7", tags=["m7"])
+    oauth = SubscriptionOAuth(
+        subscriptions,
+        subscriptions.store.path.parent / "subscription-credentials",
+    )
 
     @router.get("/privacy/settings")
     async def privacy_settings() -> dict:
@@ -267,10 +280,35 @@ def create_m7_router(
     @router.post("/subscriptions/{account_id}/refresh")
     async def refresh_subscription(account_id: str) -> dict:
         try:
-            return await asyncio.to_thread(subscriptions.refresh, account_id)
-        except ValueError as error:
+            return await oauth.refresh(account_id)
+        except OAuthError:
+            try:
+                return await asyncio.to_thread(subscriptions.refresh, account_id)
+            except ValueError as error:
+                raise HTTPException(404, str(error)) from error
+
+    @router.post("/subscriptions/oauth/start", status_code=201)
+    async def start_subscription_oauth(body: OAuthStartBody) -> dict:
+        try:
+            return await oauth.start(body.provider)
+        except OAuthError as error:
+            raise HTTPException(400, str(error)) from error
+
+    @router.get("/subscriptions/oauth/{flow_id}")
+    async def subscription_oauth_status(flow_id: str) -> dict:
+        try:
+            return oauth.status(flow_id)
+        except OAuthError as error:
             raise HTTPException(404, str(error)) from error
 
+    @router.post("/subscriptions/oauth/{flow_id}/complete")
+    async def complete_subscription_oauth(flow_id: str, body: OAuthCompleteBody) -> dict:
+        try:
+            return await oauth.complete(flow_id, body.callback_url)
+        except OAuthError as error:
+            raise HTTPException(400, str(error)) from error
+
+    @router.post("/subscriptions/export")
     @router.post("/subscriptions/export")
     async def export_subscriptions(body: SubscriptionExportBody) -> dict:
         try:
