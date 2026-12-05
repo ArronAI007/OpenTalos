@@ -175,6 +175,94 @@ class AgentConfigManager:
                 )
         return {"agent_id": agent_id, "restored": restored}
 
+    def _apply_skill_directory(
+        self,
+        definition: AgentDefinition,
+        item: dict[str, Any],
+        target: Path,
+    ) -> dict[str, Any]:
+        files = _library_files(item)
+        skill_content = item.get("content")
+        if isinstance(skill_content, str):
+            files = [(relative, content) for relative, content in files if relative.as_posix() != "SKILL.md"]
+            files.insert(0, (Path("SKILL.md"), skill_content))
+        if target.name != "SKILL.md":
+            raise AgentConfigError("skill resource target must end in SKILL.md")
+        skill_dir = target.parent
+        written: list[tuple[Path, bytes | None, int | None]] = []
+        main_after = b""
+        with self._lock(target):
+            try:
+                for relative, content in files:
+                    path = skill_dir / relative
+                    before = path.read_bytes() if path.exists() else None
+                    mode = path.stat().st_mode if path.exists() else None
+                    self.store.capture_snapshot(definition.id, path)
+                    self.store.record_backup(definition.id, path, before=before, mode=mode)
+                    written.append((path, before, mode))
+                    data = content.encode("utf-8")
+                    _atomic_write(path, data, mode=mode, replace=self._replace)
+                    if relative.as_posix() == "SKILL.md":
+                        main_after = data
+                _verify("text", target, main_after)
+            except Exception as error:
+                for path, before, mode in reversed(written):
+                    with contextlib.suppress(Exception):
+                        _restore_bytes(path, before, mode=mode, replace=self._replace)
+                raise AgentConfigError(f"could not write skill directory: {error}") from error
+            self.store.record_library_binding(item["id"], definition.id, target)
+            transaction = self.store.add_transaction(
+                definition.id,
+                action="library-skills",
+                path=target,
+                before=None,
+                after=main_after or None,
+                status="ok",
+            )
+        return {
+            "status": "ok",
+            "agent_id": definition.id,
+            "item_id": item["id"],
+            "path": str(target),
+            "transaction": transaction,
+        }
+
+    def _remove_skill_directory(
+        self,
+        definition: AgentDefinition,
+        item: dict[str, Any],
+        target: Path,
+    ) -> dict[str, Any]:
+        files = _library_files(item)
+        skill_dir = target.parent
+        with self._lock(target):
+            for relative, _ in reversed(files):
+                path = skill_dir / relative
+                if path.is_file():
+                    self.store.record_backup(
+                        definition.id,
+                        path,
+                        before=path.read_bytes(),
+                        mode=path.stat().st_mode,
+                    )
+                    path.unlink()
+            self.store.remove_library_binding(item["id"], definition.id)
+            self.store.add_transaction(
+                definition.id,
+                action="library-skills-remove",
+                path=target,
+                before=None,
+                after=None,
+                status="ok",
+            )
+        return {
+            "status": "ok",
+            "agent_id": definition.id,
+            "item_id": item["id"],
+            "path": str(target),
+            "removed": True,
+        }
+
     def restore_backup(
         self,
         definition: AgentDefinition,
@@ -223,6 +311,8 @@ class AgentConfigManager:
                 f"{definition.name} has no safe automatic resource adapter"
             )
         target = self._resource_target(definition, item)
+        if item.get("kind") == "skills" and _library_files(item):
+            return self._apply_skill_directory(definition, item, target)
         with self._lock(target):
             before = target.read_bytes() if target.exists() else None
             mode = target.stat().st_mode if target.exists() else None
@@ -286,6 +376,8 @@ class AgentConfigManager:
         if binding is None:
             raise AgentConfigError("library item is not applied to this Agent")
         target = Path(binding["path"])
+        if item.get("kind") == "skills" and _library_files(item):
+            return self._remove_skill_directory(definition, item, target)
         with self._lock(target):
             before = target.read_bytes() if target.exists() else None
             mode = target.stat().st_mode if target.exists() else None
@@ -483,6 +575,26 @@ def _render_config(
             payload["model"] = f"opentalos/{model}"
         return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
     raise AgentConfigError(f"unsupported configuration format: {config_format}")
+
+
+def _library_files(item: dict[str, Any]) -> list[tuple[Path, str]]:
+    metadata = item.get("metadata") or {}
+    raw_files = metadata.get("files") if isinstance(metadata, dict) else None
+    if not isinstance(raw_files, list):
+        return []
+    files: list[tuple[Path, str]] = []
+    for entry in raw_files:
+        if not isinstance(entry, dict):
+            continue
+        raw_path = str(entry.get("path") or "").strip()
+        content = entry.get("content")
+        if not raw_path or not isinstance(content, str):
+            continue
+        relative = Path(raw_path)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise AgentConfigError(f"invalid skill file path: {raw_path}")
+        files.append((relative, content))
+    return files
 
 
 def _render_library_item(

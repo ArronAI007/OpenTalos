@@ -476,3 +476,45 @@ def test_multiple_instruction_items_coexist_and_remove_independently(tmp_path: P
     text = config.read_text(encoding="utf-8")
     assert "Always test." not in text
     assert "Use tabs." in text
+
+
+def test_skill_directory_library_item_writes_and_removes_all_text_files(
+    tmp_path: Path,
+) -> None:
+    store = AgentPlatformStore(tmp_path / "platform.db")
+    manager = AgentConfigManager(store, gateway_url="http://127.0.0.1:3421/v1")
+    skill_target = tmp_path / "skills" / "reviewer" / "SKILL.md"
+    definition = AgentDefinition(
+        id="claude-skill",
+        name="Claude Skill",
+        commands=("claude",),
+        config_paths={"darwin": (str(tmp_path / "settings.json"),)},
+        config_format="claude-settings",
+        compatibility="native",
+        compatibility_path="Native adapter",
+        install_hint="claude",
+        update_plan={},
+        resource_paths={"skills": str(skill_target)},
+        catalog_source="test",
+    )
+    item = store.create_library_item(
+        kind="skills",
+        name="reviewer",
+        content="# Reviewer\n\nReview code.",
+        metadata={
+            "files": [
+                {"path": "SKILL.md", "content": "# Reviewer\n\nReview code."},
+                {"path": "scripts/check.py", "content": "print('check')\n"},
+            ]
+        },
+    )
+
+    manager.apply_library_item(definition, item)
+
+    assert (tmp_path / "skills" / "reviewer" / "SKILL.md").is_file()
+    assert (tmp_path / "skills" / "reviewer" / "scripts" / "check.py").is_file()
+
+    manager.remove_library_item(definition, item["id"])
+
+    assert not (tmp_path / "skills" / "reviewer" / "SKILL.md").exists()
+    assert not (tmp_path / "skills" / "reviewer" / "scripts" / "check.py").exists()

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, type ComponentType } from "react";
 import {
   addMySkill,
   listCustomAgents,
+  getSkillDetail,
   listSkills,
   removeMySkill,
   type CustomAgent,
@@ -100,6 +101,7 @@ const GENERAL_NAV: NavItem[] = [
 const LIBRARY_SECTIONS: Partial<Record<SectionId, AgentLibraryKind>> = {
   instructions: "instructions",
   mcp: "mcp",
+  skills: "skills",
   hooks: "hooks",
   environment: "env",
   subagents: "subagents",
@@ -527,6 +529,28 @@ export default function ResourcesPage() {
               skills={skills.skills}
               query={needle}
               onToggle={toggleSkill}
+              onImport={async (name) => {
+                try {
+                  const detail = await getSkillDetail(name);
+                  const files = detail.files.filter(
+                    (file) => file.content !== null
+                  );
+                  const main = files.find((file) => file.path === "SKILL.md");
+                  const item = await createAgentLibraryItem({
+                    kind: "skills",
+                    name,
+                    content: main?.content ?? detail.description,
+                    metadata: { files },
+                  });
+                  setLibrary((current) => [item, ...current]);
+                } catch (reason) {
+                  setError(
+                    reason instanceof Error
+                      ? reason.message
+                      : "导入技能失败"
+                  );
+                }
+              }}
             />
           )}
 
@@ -1007,10 +1031,12 @@ function SkillsPanel({
   skills,
   query,
   onToggle,
+  onImport,
 }: {
   skills: SkillsResponse["skills"];
   query: string;
   onToggle: (name: string, added: boolean) => Promise<void>;
+  onImport: (name: string) => Promise<void>;
 }) {
   const filtered = skills.filter(
     (skill) =>
@@ -1035,17 +1061,26 @@ function SkillsPanel({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => void onToggle(skill.name, skill.added)}
-            className={`mt-3 rounded-md border px-2 py-1 text-xs ${
-              skill.added
-                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600"
-                : "border-border text-text-secondary hover:bg-sidebar"
-            }`}
-          >
-            {skill.added ? "已添加" : "添加"}
-          </button>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void onToggle(skill.name, skill.added)}
+              className={`rounded-md border px-2 py-1 text-xs ${
+                skill.added
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600"
+                  : "border-border text-text-secondary hover:bg-sidebar"
+              }`}
+            >
+              {skill.added ? "已添加" : "添加"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void onImport(skill.name)}
+              className="rounded-md border border-border px-2 py-1 text-xs text-text-secondary hover:bg-sidebar"
+            >
+              导入资源库
+            </button>
+          </div>
         </div>
       ))}
     </div>
