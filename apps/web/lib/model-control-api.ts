@@ -24,6 +24,15 @@ export interface ProviderAccount {
   model_count: number;
 }
 
+export interface AccountHealth {
+  provider: string;
+  account_name: string;
+  last_used_at: string;
+  requests: number;
+  total_tokens: number;
+  cost_usd: number;
+}
+
 export interface ModelDescriptor {
   id: string;
   account_id: string;
@@ -214,6 +223,13 @@ export async function listModelControlPresets(): Promise<ProviderPreset[]> {
     `${API_URL}/api/model-control/presets`,
     { cache: "no-store" }
   ).then((data) => data.presets);
+}
+
+export async function listAccountHealth(): Promise<AccountHealth[]> {
+  return fetchJson<{ accounts: AccountHealth[] }>(
+    `${API_URL}/api/model-control/accounts/health`,
+    { cache: "no-store" }
+  ).then((data) => data.accounts);
 }
 
 export async function listProviderAccounts(): Promise<ProviderAccount[]> {

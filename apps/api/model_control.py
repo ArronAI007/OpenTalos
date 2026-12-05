@@ -193,7 +193,10 @@ def create_model_control_router(
                 skipped.append({"name": item["name"], "reason": str(error)})
         return {"created": created, "skipped": skipped}
 
-    @router.get("/accounts")
+    @router.get("/accounts/health")
+    async def account_health() -> dict:
+        return {"accounts": usage_log.account_health()}
+
     @router.get("/accounts")
     async def list_accounts() -> dict:
         return {"accounts": store.list_accounts()}

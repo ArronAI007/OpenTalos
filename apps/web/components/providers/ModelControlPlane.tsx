@@ -17,6 +17,7 @@ import {
   importLegacyProviderConfigs,
   listControlPlaneModels,
   listControlPlaneProfiles,
+  listAccountHealth,
   listModelPrices,
   listDefaultModels,
   listModelControlPresets,
@@ -33,6 +34,7 @@ import {
   setPriceCurrency,
   updateOtlpSettings,
   updateProviderAccount,
+  type AccountHealth,
   type ControlPlaneProfile,
   type DefaultModels,
   type ModelDescriptor,
@@ -45,7 +47,9 @@ import {
   type RoutingMode,
   type UsageSummary,
 } from "@/lib/model-control-api";
+import { listSubscriptions, type SubscriptionAccount } from "@/lib/m7-api";
 import { TrashIcon } from "@/components/ui/icons";
+import { ProviderIcon } from "./ProviderIcon";
 
 interface AccountForm {
   provider: string;
@@ -74,6 +78,8 @@ export function ModelControlPlane() {
   const [profiles, setProfiles] = useState<ControlPlaneProfile[]>([]);
   const [groups, setGroups] = useState<RoutingGroup[]>([]);
   const [quotas, setQuotas] = useState<QuotaSnapshot[]>([]);
+  const [health, setHealth] = useState<AccountHealth[]>([]);
+  const [subscriptions, setSubscriptions] = useState<SubscriptionAccount[]>([]);
   const [prices, setPrices] = useState<ModelPrice[]>([]);
   const [priceCurrency, setPriceCurrencyState] = useState("USD");
   const [priceModel, setPriceModel] = useState("");
@@ -130,6 +136,8 @@ export function ModelControlPlane() {
       listDefaultModels(),
       listModelPrices(),
       getOtlpSettings(),
+      listAccountHealth(),
+      listSubscriptions(),
     ])
       .then(async ([
         nextPresets,
@@ -141,6 +149,8 @@ export function ModelControlPlane() {
         nextDefaults,
         nextPrices,
         nextOtlp,
+        nextHealth,
+        nextSubscriptions,
       ]) => {
         setPresets(nextPresets);
         setAccounts(nextAccounts);
@@ -152,6 +162,8 @@ export function ModelControlPlane() {
         setPrices(nextPrices.prices);
         setPriceCurrencyState(nextPrices.currency);
         setOtlp(nextOtlp);
+        setHealth(nextHealth);
+        setSubscriptions(nextSubscriptions);
         const entries = await Promise.all(
           nextAccounts.map(async (account) => [
             account.id,
@@ -563,7 +575,10 @@ export function ModelControlPlane() {
                         : "border-border hover:bg-sidebar"
                     }`}
                   >
-                    <span className="truncate font-medium">{preset.label}</span>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <ProviderIcon provider={preset.id} size={22} />
+                      <span className="truncate font-medium">{preset.label}</span>
+                    </span>
                     <span className="ml-2 shrink-0 text-[10px] text-text-secondary">{preset.category}</span>
                   </button>
                 ))}
@@ -675,91 +690,101 @@ export function ModelControlPlane() {
         </div>
       </div>
 
-      <div className="space-y-2">
-        {accounts.length === 0 ? (
-          <p className="text-sm text-text-secondary">还没有控制面账号。</p>
-        ) : (
-          accounts.map((account) => (
-            <div
-              key={account.id}
-              className="rounded-lg border border-border px-3 py-3 text-sm"
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{account.name}</span>
-                <span className="text-xs text-text-secondary">
-                  {account.provider} · {account.api_key_masked} · {account.model_count} models
-                </span>
-                <span className={account.enabled ? "text-xs text-green-600" : "text-xs text-text-secondary"}>
-                  {account.enabled ? "enabled" : "disabled"}
-                </span>
-                <span className="flex-1" />
-                <button
-                  type="button"
-                  onClick={() => void handleDiscover(account.id)}
-                  disabled={busy}
-                  className="rounded-md border border-border px-2 py-1 text-xs hover:bg-sidebar disabled:opacity-50"
-                >
-                  刷新模型
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleToggle(account)}
-                  className="rounded-md border border-border px-2 py-1 text-xs hover:bg-sidebar"
-                >
-                  {account.enabled ? "停用" : "启用"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleDelete(account.id)}
-                  aria-label={`删除账号：${account.name}`}
-                  className="text-text-secondary hover:text-red-500"
-                >
-                  <TrashIcon width={14} height={14} />
-                </button>
-              </div>
-              {(account.base_url || account.proxy_url) && (
-                <div className="mt-1 text-xs text-text-secondary">
-                  {account.base_url ?? "default endpoint"}
-                  {account.proxy_url ? ` · proxy ${account.proxy_url}` : ""}
-                </div>
-              )}
-              {(models[account.id] ?? []).length > 0 && (
-                <div className="mt-2 space-y-1">
-                  <p className="text-[11px] text-text-secondary">模型目录</p>
-                  <div className="flex flex-wrap gap-1">
-                    {(models[account.id] ?? []).slice(0, 12).map((model) => {
-                      const isChatDefault =
-                        defaults?.chat?.account_id === account.id &&
-                        defaults.chat.model_id === model.model_id;
-                      const isEmbeddingDefault =
-                        defaults?.embedding?.account_id === account.id &&
-                        defaults.embedding.model_id === model.model_id;
-                      return (
-                        <div
-                          key={model.id}
-                          className="inline-flex items-center gap-1 rounded border border-border bg-sidebar px-1.5 py-0.5 text-[11px] text-text-secondary"
-                        >
-                          <span title={model.protocol}>{model.model_id}</span>
-                          {isChatDefault && (
-                            <span className="rounded bg-surface px-1 font-medium text-text">
-                              {defaults?.chat?.selection === "manual" ? "聊天默认" : "自动选择"}
-                            </span>
-                          )}
-                          {isEmbeddingDefault && (
-                            <span className="rounded bg-surface px-1 font-medium text-text">
-                              Embedding 默认
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          ))
-        )}
+      <div className="mb-3 flex items-center justify-between">
+        <h3 className="text-sm font-medium">订阅账号</h3>
+        <Link href="/subscriptions" className="text-xs text-accent hover:underline">
+          管理订阅池
+        </Link>
       </div>
+      {subscriptions.length === 0 ? (
+        <p className="mb-5 text-sm text-text-secondary">还没有订阅账号。</p>
+      ) : (
+        <div className="mb-6 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          {subscriptions.map((account) => (
+            <div key={account.id} className="rounded-xl border border-border bg-surface p-3">
+              <div className="flex items-start gap-3">
+                <ProviderIcon provider={account.provider} size={34} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{account.name}</p>
+                  <p className="text-xs text-text-secondary">{account.provider}</p>
+                </div>
+                <span className={account.signed_in ? "text-xs text-emerald-600" : "text-xs text-text-secondary"}>
+                  {account.signed_in ? "已登录" : "未登录"}
+                </span>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-1 text-[11px] text-text-secondary">
+                <span className="rounded-full bg-sidebar px-2 py-0.5">订阅</span>
+                <span className="rounded-full bg-sidebar px-2 py-0.5">{account.models.length} 模型</span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1">
+                {account.models.slice(0, 5).map((model) => (
+                  <span key={model} className="rounded border border-border px-1.5 py-0.5 text-[10px] text-text-secondary">{model}</span>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="mb-3 flex items-center justify-between">
+        <div>
+          <h3 className="text-sm font-medium">API Key 账号</h3>
+          <p className="text-xs text-text-secondary">{accounts.length} 个账号 · {accounts.filter((item) => item.enabled).length} 个启用</p>
+        </div>
+      </div>
+      {accounts.length === 0 ? (
+        <p className="text-sm text-text-secondary">还没有 API Key 账号。</p>
+      ) : (
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          {accounts.map((account) => {
+            const healthRow = health.find(
+              (item) => item.provider === account.provider && item.account_name === account.name
+            );
+            const recent = Boolean(healthRow);
+            const accountQuotas = quotas.filter((item) => item.account_id === account.id);
+            const exhausted = accountQuotas.some((item) => item.remaining <= 0);
+            const defaultModel =
+              defaults?.chat?.account_id === account.id ? defaults.chat.model_id : null;
+            return (
+              <div key={account.id} className="rounded-xl border border-border bg-surface p-3">
+                <div className="flex items-start gap-3">
+                  <ProviderIcon provider={account.provider} size={34} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{account.name}</p>
+                    <p className="truncate text-xs text-text-secondary">{account.provider} · {account.api_key_masked}</p>
+                  </div>
+                  <button type="button" onClick={() => void handleDelete(account.id)} aria-label={`删除账号：${account.name}`} className="text-text-secondary hover:text-red-500">
+                    <TrashIcon width={14} height={14} />
+                  </button>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1 text-[11px]">
+                  <span className="rounded-full bg-sidebar px-2 py-0.5 text-text-secondary">{account.model_count} 模型</span>
+                  {!account.enabled && <span className="rounded-full bg-red-50 px-2 py-0.5 text-red-600">已停用</span>}
+                  {exhausted && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-700">已耗尽</span>}
+                  <span className={`rounded-full px-2 py-0.5 ${recent ? "bg-emerald-50 text-emerald-700" : "bg-sidebar text-text-secondary"}`}>
+                    {recent ? "最近使用" : "未使用"}
+                  </span>
+                </div>
+                <p className="mt-2 truncate text-xs text-text-secondary">
+                  默认模型：{defaultModel ?? "自动选择"}
+                </p>
+                <p className="mt-0.5 truncate text-xs text-text-secondary">
+                  余额：{accountQuotas.length ? `${accountQuotas[0].remaining}/${accountQuotas[0].limit_value} ${accountQuotas[0].unit}` : "未记录"}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {(models[account.id] ?? []).slice(0, 6).map((model) => (
+                    <span key={model.id} className="rounded border border-border px-1.5 py-0.5 text-[10px] text-text-secondary">{model.model_id}</span>
+                  ))}
+                </div>
+                <div className="mt-3 flex gap-2">
+                  <button type="button" onClick={() => void handleDiscover(account.id)} disabled={busy} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-sidebar disabled:opacity-50">刷新模型</button>
+                  <button type="button" onClick={() => void handleToggle(account)} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-sidebar">{account.enabled ? "停用" : "启用"}</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       <details className="mt-6 border-t border-border pt-4">
         <summary className="cursor-pointer text-sm font-medium">高级设置：路由、配额、价格、OTLP、快照</summary>

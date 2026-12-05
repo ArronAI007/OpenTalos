@@ -289,6 +289,21 @@ class GatewayRequestLog:
             for row in rows
         }
 
+    def account_health(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT provider, account_name, MAX(created_at) AS last_used_at,"
+                " COUNT(*) AS requests,"
+                " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd"
+                " FROM gateway_requests"
+                " WHERE status = 'ok' AND provider IS NOT NULL"
+                " AND account_name IS NOT NULL"
+                " GROUP BY provider, account_name"
+                " ORDER BY last_used_at DESC"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def usage_summary(self) -> dict[str, Any]:
         with self._connect() as connection:
             totals = connection.execute(

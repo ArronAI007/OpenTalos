@@ -146,3 +146,21 @@ def test_failed_attempts_are_recorded_but_not_billable(tmp_path) -> None:
     assert attempt["status"] == "error"
     log.finish(parent["id"], status="ok", billable=1)
     assert log.get(parent["id"])["billable"] == 1
+
+
+def test_account_health_aggregates_last_use(tmp_path) -> None:
+    log = GatewayRequestLog(tmp_path / "gateway.db")
+    row = log.start(model_requested="m", stream=False, client="local")
+    log.finish(
+        row["id"],
+        status="ok",
+        provider="deepseek",
+        account_name="DeepSeek",
+        input_tokens=10,
+        output_tokens=2,
+    )
+    health = log.account_health()
+    assert health[0]["provider"] == "deepseek"
+    assert health[0]["account_name"] == "DeepSeek"
+    assert health[0]["total_tokens"] == 12
+    assert health[0]["last_used_at"]
