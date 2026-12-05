@@ -239,3 +239,32 @@ async def test_session_requests_drilldown(session_api) -> None:
     response = await client.get(f"/api/sessions/{session['id']}/requests")
     assert response.status_code == 200
     assert response.json()["requests"][0]["id"] == row["id"]
+
+
+async def test_external_agent_probe_and_config_transaction(session_api, tmp_path: Path) -> None:
+    import sys
+
+    client, _store = session_api
+    adapters = await client.get("/api/external-agents/adapters")
+    assert adapters.status_code == 200
+    assert any(item["id"] == "codex" for item in adapters.json()["adapters"])
+
+    probe = await client.post(
+        "/api/external-agents/probe",
+        json={
+            "agent_id": "codex",
+            "command": [sys.executable, "-c", "print('1.2.3')"],
+        },
+    )
+    assert probe.status_code == 200
+    assert probe.json()["compatible"] is True
+
+    path = tmp_path / "codex.toml"
+    path.write_text("old", encoding="utf-8")
+    applied = await client.post(
+        "/api/external-agents/config/apply",
+        json={"path": str(path), "content": "new"},
+    )
+    assert applied.status_code == 200
+    assert path.read_text() == "new"
+    assert applied.json()["backup_path"]

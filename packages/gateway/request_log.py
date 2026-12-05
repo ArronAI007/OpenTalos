@@ -174,6 +174,51 @@ class GatewayRequestLog:
                 ),
             )
 
+    def record_attempt(
+        self,
+        parent_request_id: str,
+        *,
+        attempt: int,
+        model_resolved: str | None,
+        provider: str | None,
+        account_name: str | None,
+        error: str,
+        duration_ms: int = 0,
+    ) -> dict[str, Any]:
+        parent = self.get(parent_request_id)
+        if parent is None:
+            raise ValueError("parent request not found")
+        attempt_id = uuid.uuid4().hex
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO gateway_requests"
+                " (id, created_at, finished_at, model_requested, model_resolved,"
+                " provider, account_name, stream, client, client_name, session_id,"
+                " turn_id, agent_run_id, parent_request_id, attempt, billable,"
+                " status, duration_ms, error)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'error', ?, ?)",
+                (
+                    attempt_id,
+                    parent["created_at"],
+                    _now(),
+                    parent["model_requested"],
+                    model_resolved,
+                    provider,
+                    account_name,
+                    int(parent["stream"]),
+                    parent["client"],
+                    parent["client_name"],
+                    parent["session_id"],
+                    parent["turn_id"],
+                    parent["agent_run_id"],
+                    parent_request_id,
+                    max(2, int(attempt)),
+                    duration_ms,
+                    error,
+                ),
+            )
+        return self.get(attempt_id) or {}
+
     def get(self, request_id: str) -> dict[str, Any] | None:
         with self._connect() as connection:
             row = connection.execute(
@@ -184,7 +229,7 @@ class GatewayRequestLog:
     def list(self, *, limit: int = 50) -> list[dict[str, Any]]:
         with self._connect() as connection:
             rows = connection.execute(
-                "SELECT * FROM gateway_requests"
+                "SELECT * FROM gateway_requests WHERE parent_request_id IS NULL"
                 " ORDER BY created_at DESC, rowid DESC LIMIT ?",
                 (max(1, min(limit, 200)),),
             ).fetchall()

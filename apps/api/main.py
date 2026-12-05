@@ -58,6 +58,7 @@ from model_platform.control_plane import ControlPlaneStore  # noqa: E402
 from agent_runtime.sessions import SessionStore  # noqa: E402
 from session_routes import create_session_router  # noqa: E402
 from capability_routes import create_capability_router  # noqa: E402
+from external_agent_routes import create_external_agent_router  # noqa: E402
 from model_platform.otlp import export_usage_otlp  # noqa: E402
 from model_platform.usage_alerts import check_usage_alerts  # noqa: E402
 from gateway.request_log import GatewayRequestLog  # noqa: E402
@@ -355,6 +356,7 @@ def create_app(
     app.state.session_store = session_store
     app.include_router(create_session_router(session_store))
     app.include_router(create_capability_router(session_store))
+    app.include_router(create_external_agent_router())
     if agent_platform_service is None:
         catalog = load_catalog()
         agent_platform_service = AgentPlatformService(

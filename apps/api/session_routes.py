@@ -37,6 +37,7 @@ class AgentRunStartBody(BaseModel):
     command: list[str] = Field(min_length=1)
     cwd: str | None = None
     env: dict[str, str] | None = None
+    use_pty: bool = True
 
 
 class AgentRunFinishBody(BaseModel):
@@ -191,6 +192,7 @@ def create_session_router(store: SessionStore) -> APIRouter:
                 command=body.command,
                 cwd=body.cwd,
                 env=body.env,
+                use_pty=body.use_pty,
             )
         except SupervisorError as error:
             raise HTTPException(400, str(error)) from error

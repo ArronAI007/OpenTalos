@@ -84,7 +84,7 @@
 ### Tests for User Story 2
 
 - [x] T030 [P] [US2] 为 Session 用量聚合与幂等写失败测试，文件 `tests/agent_runtime/test_usage.py`
-- [ ] T031 [P] [US2] 为 Gateway 重试/计费标记写失败测试，文件 `tests/gateway/test_request_correlation.py`
+- [x] T031 [P] [US2] 为 Gateway 重试/计费标记写失败测试，文件 `tests/gateway/test_request_correlation.py`
 - [x] T032 [P] [US2] 为 Session usage API 写契约测试，文件 `tests/apps/api/test_session_usage.py`
 
 ### Implementation for User Story 2
@@ -171,10 +171,10 @@
 
 - [x] T058 [P] 增加 Session 事件 30 天清理任务与测试，文件 `packages/agent_runtime/retention.py`
 - [x] T059 [P] 增加并发写入负载脚本，文件 `scripts/check_session_write_load.py`
-- [ ] T060 [P] 更新 API 文档与 quickstart 验证记录，文件 `specs/008-agent-runtime-foundation/quickstart.md`
-- [ ] T061 运行全量 pytest、Vitest、tsc、eslint
-- [ ] T062 构建安装版并执行真实 Session 烟测
-- [ ] T063 更新 `specs/007-magpie-python-parity` 相关能力证据（如适用）
+- [x] T060 [P] 更新 API 文档与 quickstart 验证记录，文件 `specs/008-agent-runtime-foundation/quickstart.md`
+- [x] T061 运行全量 pytest、Vitest、tsc、eslint
+- [x] T062 构建安装版并执行真实 Session 烟测
+- [x] T063 更新 `specs/007-magpie-python-parity` 相关能力证据（如适用）
 
 ---
 

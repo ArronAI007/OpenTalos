@@ -127,3 +127,22 @@ def test_gateway_records_billable_usage_into_session(tmp_path) -> None:
     assert usage["totals"]["total_tokens"] == 120
     assert usage["totals"]["cost_usd"] == 0.01
     assert usage["breakdown"][0]["provider"] == "deepseek"
+
+
+def test_failed_attempts_are_recorded_but_not_billable(tmp_path) -> None:
+    log = GatewayRequestLog(tmp_path / "gateway.db")
+    parent = log.start(model_requested="model", stream=False, client="local")
+    attempt = log.record_attempt(
+        parent["id"],
+        attempt=2,
+        model_resolved="model-a",
+        provider="p",
+        account_name="a",
+        error="boom",
+    )
+    assert attempt["parent_request_id"] == parent["id"]
+    assert attempt["attempt"] == 2
+    assert attempt["billable"] == 0
+    assert attempt["status"] == "error"
+    log.finish(parent["id"], status="ok", billable=1)
+    assert log.get(parent["id"])["billable"] == 1

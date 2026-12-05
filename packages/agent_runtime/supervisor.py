@@ -14,6 +14,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from agent_runtime.pty import PtyUnavailable, spawn_pty
 from agent_runtime.sessions import SessionStore
 
 
@@ -35,6 +36,7 @@ class ExternalAgentSupervisor:
         command: list[str],
         cwd: str | None = None,
         env: dict[str, str] | None = None,
+        use_pty: bool = True,
     ) -> dict[str, Any]:
         if not command or not all(isinstance(part, str) and part for part in command):
             raise SupervisorError("command must be a non-empty string list")
@@ -48,19 +50,32 @@ class ExternalAgentSupervisor:
         for key, value in (env or {}).items():
             if key and isinstance(value, str):
                 process_env[key] = value
-        try:
-            process = subprocess.Popen(
-                command,
-                cwd=str(workdir) if workdir else None,
-                env=process_env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                bufsize=1,
-                start_new_session=os.name == "posix",
-            )
-        except OSError as error:
-            raise SupervisorError(str(error)) from error
+        process: Any = None
+        pty_process = None
+        if use_pty:
+            try:
+                pty_process = spawn_pty(
+                    command,
+                    cwd=str(workdir) if workdir else None,
+                    env=process_env,
+                )
+                process = pty_process
+            except PtyUnavailable:
+                pty_process = None
+        if process is None:
+            try:
+                process = subprocess.Popen(
+                    command,
+                    cwd=str(workdir) if workdir else None,
+                    env=process_env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    bufsize=1,
+                    start_new_session=os.name == "posix",
+                )
+            except OSError as error:
+                raise SupervisorError(str(error)) from error
         with self._lock:
             self._processes[run_id] = process
         self.sessions.events.append(
@@ -70,16 +85,23 @@ class ExternalAgentSupervisor:
             turn_id=run.get("turn_id"),
             agent_run_id=run_id,
         )
-        threading.Thread(
-            target=self._stream,
-            args=(session_id, run_id, process, process.stdout, "external.stdout"),
-            daemon=True,
-        ).start()
-        threading.Thread(
-            target=self._stream,
-            args=(session_id, run_id, process, process.stderr, "external.stderr"),
-            daemon=True,
-        ).start()
+        if pty_process is not None:
+            threading.Thread(
+                target=self._stream_pty,
+                args=(session_id, run_id, pty_process),
+                daemon=True,
+            ).start()
+        else:
+            threading.Thread(
+                target=self._stream,
+                args=(session_id, run_id, process, process.stdout, "external.stdout"),
+                daemon=True,
+            ).start()
+            threading.Thread(
+                target=self._stream,
+                args=(session_id, run_id, process, process.stderr, "external.stderr"),
+                daemon=True,
+            ).start()
         threading.Thread(
             target=self._wait,
             args=(session_id, run_id, process),
@@ -93,13 +115,24 @@ class ExternalAgentSupervisor:
         if process is None or process.poll() is not None:
             return False
         try:
-            if os.name == "posix":
+            if hasattr(process, "terminate") and not hasattr(process, "stdout"):
+                process.terminate()
+            elif os.name == "posix":
                 os.killpg(os.getpgid(process.pid), signal.SIGTERM)
             else:
                 process.terminate()
         except OSError:
             process.terminate()
         return True
+
+    def _stream_pty(self, session_id: str, run_id: str, process: Any) -> None:
+        try:
+            for line in process.read_lines():
+                self.sessions.events.append(
+                    session_id, "external.stdout", {"line": line}, agent_run_id=run_id
+                )
+        except Exception:  # noqa: BLE001 - process exit closes the PTY
+            pass
 
     def _stream(
         self,
