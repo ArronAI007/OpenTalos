@@ -531,6 +531,16 @@ export default function ResourcesPage() {
   );
 }
 
+function uniqueLibraryName(base: string, existing: string[]): string {
+  const names = new Set(existing);
+  if (!names.has(base)) return base;
+  for (let index = 2; index < 1000; index += 1) {
+    const candidate = `${base} (${index})`;
+    if (!names.has(candidate)) return candidate;
+  }
+  return `${base} (${Date.now()})`;
+}
+
 function BackupsPanel({
   backups,
   busy,
@@ -1048,6 +1058,10 @@ function LibraryResourcePanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editContent, setEditContent] = useState("");
+  const [importConflict, setImportConflict] = useState<{
+    local: AgentLocalResource;
+    existing: AgentLibraryItem;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const local = localResources.filter(
@@ -1089,6 +1103,40 @@ function LibraryResourcePanel({
       setEditingId(null);
     });
 
+  const importLocal = (item: AgentLocalResource) => {
+    const existing = libraryItems.find((entry) => entry.name === item.name);
+    if (existing) {
+      setImportConflict({ local: item, existing });
+      return;
+    }
+    void run(async () => {
+      await onCreate(item.name, item.content);
+    });
+  };
+
+  const overwriteWithLocal = () => {
+    if (!importConflict) return;
+    void run(async () => {
+      const { local, existing } = importConflict;
+      await onUpdate(existing.id, existing.name, local.content);
+      for (const binding of existing.bindings) {
+        await onApply(binding.agent_id, existing.id);
+      }
+      setImportConflict(null);
+    });
+  };
+
+  const importAsCopy = () => {
+    if (!importConflict) return;
+    void run(async () => {
+      const name = uniqueLibraryName(
+        importConflict.local.name,
+        libraryItems.map((item) => item.name)
+      );
+      await onCreate(name, importConflict.local.content);
+      setImportConflict(null);
+    });
+  };
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
@@ -1167,9 +1215,7 @@ function LibraryResourcePanel({
                             disabled={busy}
                             onClick={(event) => {
                               event.preventDefault();
-                              void run(async () => {
-                                await onCreate(item.name, item.content);
-                              });
+                              importLocal(item);
                             }}
                             className="rounded-lg border border-border px-2 py-1 text-xs hover:bg-sidebar disabled:opacity-40"
                           >
@@ -1294,6 +1340,64 @@ function LibraryResourcePanel({
               </div>
             </section>
           )}
+        </div>
+      )}
+
+      {importConflict && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
+          <div
+            className="absolute inset-0 bg-black/50"
+            onClick={() => {
+              if (!busy) setImportConflict(null);
+            }}
+            aria-hidden="true"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="relative z-10 w-full max-w-lg rounded-xl bg-surface p-5 shadow-2xl"
+          >
+            <h2 className="text-sm font-semibold">资源库已有同名资源</h2>
+            <p className="mt-1 text-sm text-text-secondary">
+              本机资源 <code>{importConflict.local.name}</code> 与资源库条目同名。
+            </p>
+            <div className="mt-3 rounded-lg border border-border bg-sidebar/60 p-3 text-xs text-text-secondary">
+              <p className="mb-1 font-medium text-text">本机内容</p>
+              <p className="line-clamp-3 whitespace-pre-wrap">
+                {importConflict.local.content || "（空）"}
+              </p>
+              <p className="mt-3 mb-1 font-medium text-text">资源库内容</p>
+              <p className="line-clamp-3 whitespace-pre-wrap">
+                {importConflict.existing.content || "（空）"}
+              </p>
+            </div>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setImportConflict(null)}
+                className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-40"
+              >
+                保留资源库
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={importAsCopy}
+                className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-40"
+              >
+                另存为副本
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={overwriteWithLocal}
+                className="rounded-lg bg-text px-3 py-1.5 text-sm text-white disabled:opacity-40"
+              >
+                用本机内容覆盖
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
