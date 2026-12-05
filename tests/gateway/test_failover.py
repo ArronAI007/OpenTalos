@@ -172,3 +172,29 @@ def _completion(account_name: str) -> dict:
             "total_tokens": 2,
         },
     }
+
+
+def test_complete_correlation_reaches_session_usage_and_attempt_audit(tmp_path: Path) -> None:
+    from agent_runtime.sessions import SessionStore
+
+    store = _setup(tmp_path)
+    sessions = SessionStore(store.path)
+    session = sessions.create_session("task-1")
+    service = GatewayService(
+        store,
+        upstreams={"openai-compatible": FailThenSucceedUpstream()},
+        request_log=GatewayRequestLog(store.path),
+    )
+    response = asyncio.run(
+        service.complete(
+            {"model": "openai/gpt-4o", "messages": [{"role": "user", "content": "hi"}]},
+            client="local",
+            client_name="test",
+            correlation={"session_id": session["id"], "turn_id": "turn-1"},
+        )
+    )
+    assert response["choices"][0]["message"]["content"] == "served by Backup"
+    usage = sessions.usage_summary(session["id"])
+    assert usage["totals"]["total_tokens"] == 2
+    rows = service.request_log.list_by_session(session["id"])
+    assert any(row["parent_request_id"] and row["billable"] == 0 for row in rows)

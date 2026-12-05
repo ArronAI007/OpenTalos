@@ -258,6 +258,7 @@ def create_app(
                 protocol="openai-chat",
                 session_key=session_key,
                 candidate_filter=candidate_filter(current),
+                correlation=correlation,
             )
             _settle_complete(access, reservation, response)
             reservation = None
@@ -292,7 +293,7 @@ def create_app(
                 stream = await gateway.stream(
                     payload,
                     client=client,
-                client_name=client_name,
+                    client_name=client_name,
                     protocol="openai-responses",
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
@@ -312,6 +313,7 @@ def create_app(
                 protocol="openai-responses",
                 session_key=session_key,
                 candidate_filter=candidate_filter(current),
+                correlation=correlation,
             )
             _settle_complete(access, reservation, response)
             reservation = None
@@ -345,7 +347,7 @@ def create_app(
                 stream = await gateway.stream(
                     payload,
                     client=client,
-                client_name=client_name,
+                    client_name=client_name,
                     protocol="anthropic-messages",
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
@@ -365,6 +367,7 @@ def create_app(
                 protocol="anthropic-messages",
                 session_key=session_key,
                 candidate_filter=candidate_filter(current),
+                correlation=correlation,
             )
             _settle_complete(access, reservation, response)
             reservation = None
@@ -412,7 +415,7 @@ def create_app(
                 stream = await gateway.stream(
                     payload,
                     client=client,
-                client_name=client_name,
+                    client_name=client_name,
                     protocol="gemini",
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
@@ -432,6 +435,7 @@ def create_app(
                 protocol="gemini",
                 session_key=session_key,
                 candidate_filter=candidate_filter(current),
+                correlation=correlation,
             )
             _settle_complete(access, reservation, response)
             reservation = None

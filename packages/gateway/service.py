@@ -210,6 +210,14 @@ class GatewayService:
                     response = await upstream.complete(resolved, canonical)
                 except Exception as error:
                     attempts.append(_attempt(resolved, error=error))
+                    self.request_log.record_attempt(
+                        logged["id"],
+                        attempt=len(attempts) + 1,
+                        model_resolved=resolved.model_id,
+                        provider=resolved.provider,
+                        account_name=resolved.account_name,
+                        error=str(error),
+                    )
                     last_error = error
                     if not _retryable(error):
                         raise

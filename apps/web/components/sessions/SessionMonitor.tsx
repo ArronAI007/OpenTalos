@@ -70,11 +70,7 @@ export function SessionMonitor({ taskId }: { taskId: string }) {
       listTaskSessions(taskId)
         .then((sessions) => {
           if (cancelled) return;
-          setSession((current) => {
-            const next = sessions[0] ?? null;
-            if (current?.id === next?.id && current?.status === next?.status) return current;
-            return next;
-          });
+          setSession(sessions[0] ?? null);
         })
         .catch(() => {
           if (!cancelled) setError("Session 状态加载失败");
@@ -279,7 +275,8 @@ function formatMoney(value: number, currency: string): string {
 }
 
 function formatTime(value: string): string {
-  const date = new Date(`${value}Z`);
+  const normalized = /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : `${value}Z`;
+  const date = new Date(normalized);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleTimeString("zh-CN", { hour12: false });
 }

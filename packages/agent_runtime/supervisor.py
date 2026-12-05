@@ -115,7 +115,9 @@ class ExternalAgentSupervisor:
         if process is None or process.poll() is not None:
             return False
         try:
-            if hasattr(process, "terminate") and not hasattr(process, "stdout"):
+            if os.name == "posix" and hasattr(process, "master"):
+                os.killpg(os.getpgid(process.pid), signal.SIGTERM)
+            elif hasattr(process, "terminate") and not hasattr(process, "stdout"):
                 process.terminate()
             elif os.name == "posix":
                 os.killpg(os.getpgid(process.pid), signal.SIGTERM)
