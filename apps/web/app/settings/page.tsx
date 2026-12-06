@@ -760,10 +760,6 @@ export default function SettingsPage() {
               </>
             )}
           </SettingsCard>
-          <SettingsCard title="账本" description="OTLP 只发送元数据，不发送提示词或响应。">
-            <LinkRow label="用量页" value="请求、Token、成本和客户端" href="/usage" />
-            <LinkRow label="运行记录" value="Agent 执行 trace" href="/runs" />
-          </SettingsCard>
         </div>
       )}
 
