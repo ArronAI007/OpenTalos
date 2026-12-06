@@ -528,7 +528,7 @@ export default function UsagePage() {
         <div className="mb-3 grid overflow-hidden rounded-lg border border-border bg-surface sm:grid-cols-2 xl:grid-cols-5">
           <div className="px-4 py-4">
             <p className="text-xs text-text-secondary">Token</p>
-            <p className="mt-1 text-3xl font-semibold tabular-nums">{formatNumber((requestSummary?.input_tokens ?? 0) + (requestSummary?.output_tokens ?? 0))}</p>
+            <p className="mt-1 text-3xl font-semibold tabular-nums">{formatNumber((requestSummary?.input_tokens ?? 0) + (requestSummary?.output_tokens ?? 0) + (requestSummary?.cached_tokens ?? 0) + (requestSummary?.cache_write_tokens ?? 0))}</p>
             <p className="mt-1 text-xs text-text-secondary">输入 {formatNumber(requestSummary?.input_tokens ?? 0)} · 输出 {formatNumber(requestSummary?.output_tokens ?? 0)} · 缓存 {formatNumber(requestSummary?.cached_tokens ?? 0)}</p>
           </div>
           <div className="border-t border-border px-4 py-4 sm:border-l sm:border-t-0">

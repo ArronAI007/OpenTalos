@@ -279,7 +279,7 @@ class GatewayRequestLog:
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT COUNT(*) AS requests,"
-                " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens,"
+                " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0) AS total_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd"
                 f" FROM gateway_requests{where}",
                 values,
@@ -352,7 +352,7 @@ class GatewayRequestLog:
                 rows = connection.execute(
                     f"SELECT {expression} AS bucket,"
                     " COUNT(*) AS requests,"
-                    " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens,"
+                    " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0) AS total_tokens,"
                     " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
                     " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
                     " COALESCE(SUM(duration_ms), 0) AS duration_ms,"
@@ -369,7 +369,7 @@ class GatewayRequestLog:
                     f"SELECT {expression} AS bucket,"
                     " model_resolved, provider, client_name,"
                     " COUNT(*) AS requests,"
-                    " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens,"
+                    " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0) AS total_tokens,"
                     " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
                     " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
                     " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
@@ -400,7 +400,7 @@ class GatewayRequestLog:
             heat_rows = connection.execute(
                 "SELECT substr(created_at, 1, 10) AS bucket,"
                 " COUNT(*) AS requests,"
-                " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens,"
+                " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0) AS total_tokens,"
                 " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd"
                 " FROM gateway_requests WHERE parent_request_id IS NULL"
@@ -410,7 +410,7 @@ class GatewayRequestLog:
             breakdown_rows = connection.execute(
                 "SELECT model_resolved, provider, account_name, client_name,"
                 " COUNT(*) AS requests,"
-                " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens,"
+                " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0) AS total_tokens,"
                 " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd"
                 f" FROM gateway_requests{where}"
@@ -615,7 +615,7 @@ class GatewayRequestLog:
             rows = connection.execute(
                 "SELECT provider, account_name, MAX(created_at) AS last_used_at,"
                 " COUNT(*) AS requests,"
-                " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens,"
+                " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0) AS total_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd"
                 " FROM gateway_requests"
                 " WHERE status = 'ok' AND provider IS NOT NULL"
@@ -626,7 +626,7 @@ class GatewayRequestLog:
             daily_rows = connection.execute(
                 "SELECT provider, account_name,"
                 " substr(created_at, 1, 10) AS day,"
-                " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens,"
+                " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0) AS total_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd"
                 " FROM gateway_requests"
                 " WHERE status = 'ok' AND provider IS NOT NULL"
@@ -660,7 +660,7 @@ class GatewayRequestLog:
                 "SELECT provider, account_name,"
                 " SUM(input_tokens) AS input_tokens,"
                 " SUM(output_tokens) AS output_tokens,"
-                " SUM(input_tokens + output_tokens) AS total_tokens,"
+                " SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens) AS total_tokens,"
                 " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
                 " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
@@ -674,7 +674,7 @@ class GatewayRequestLog:
                 "SELECT provider,"
                 " SUM(input_tokens) AS input_tokens,"
                 " SUM(output_tokens) AS output_tokens,"
-                " SUM(input_tokens + output_tokens) AS total_tokens,"
+                " SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens) AS total_tokens,"
                 " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
                 " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
@@ -700,7 +700,7 @@ class GatewayRequestLog:
                 "SELECT COALESCE(client_name, 'unknown') AS client_name,"
                 " SUM(input_tokens) AS input_tokens,"
                 " SUM(output_tokens) AS output_tokens,"
-                " SUM(input_tokens + output_tokens) AS total_tokens,"
+                " SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens) AS total_tokens,"
                 " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
                 " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
@@ -716,7 +716,7 @@ class GatewayRequestLog:
             "output_tokens": int(totals["output_tokens"]),
             "cached_tokens": int(totals["cached_tokens"]),
             "reasoning_tokens": int(totals["reasoning_tokens"]),
-            "total_tokens": int(totals["input_tokens"]) + int(totals["output_tokens"]),
+            "total_tokens": int(totals["input_tokens"]) + int(totals["output_tokens"]) + int(totals["cached_tokens"]),
             "cost_usd": float(totals["cost_usd"] or 0),
             "accounts": [dict(row) for row in by_account],
             "providers": [dict(row) for row in by_provider],
@@ -845,7 +845,12 @@ class GatewayRequestLog:
 def _row(row: sqlite3.Row) -> dict[str, Any]:
     value = dict(row)
     value["stream"] = bool(value["stream"])
-    value["total_tokens"] = int(value["input_tokens"]) + int(value["output_tokens"])
+    value["total_tokens"] = (
+        int(value["input_tokens"])
+        + int(value["output_tokens"])
+        + int(value.get("cached_tokens") or 0)
+        + int(value.get("cache_write_tokens") or 0)
+    )
     value["cost_usd"] = float(value["cost_usd"] or 0)
     value["cached_tokens"] = int(value.get("cached_tokens") or 0)
     value["cache_write_tokens"] = int(value.get("cache_write_tokens") or 0)
