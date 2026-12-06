@@ -281,7 +281,7 @@ async def _otlp_loop(control: ControlPlaneStore) -> None:
 
 
 async def _session_metadata_warmup() -> None:
-    await asyncio.sleep(5)
+    await asyncio.sleep(0.5)
     try:
         await asyncio.to_thread(scan_session_metadata)
     except Exception:
