@@ -348,7 +348,7 @@ export function MessageList({
   );
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div data-no-i18n className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={scrollRef}
         data-message-scroll

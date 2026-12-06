@@ -16,7 +16,6 @@ import {
 import { GATEWAY_URL } from "@/lib/gateway-api";
 import { SecurityCenter } from "@/components/security/SecurityCenter";
 import { Switch } from "@/components/ui/Switch";
-import { useLocalizedDom } from "@/lib/use-localized-dom";
 import {
   exportUsageOtlp,
   getAlertSettings,
@@ -156,8 +155,6 @@ export default function SettingsPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
-  const rootRef = useRef<HTMLElement | null>(null);
-  useLocalizedDom(rootRef, draft.language);
 
   useEffect(() => {
     Promise.allSettled([
@@ -403,7 +400,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <section ref={rootRef} className="p-6">
+    <section className="p-6">
       {error && <p className="mb-3 text-sm text-red-500">{error}</p>}
       {message && <p className="mb-3 text-sm text-emerald-600">{message}</p>}
 

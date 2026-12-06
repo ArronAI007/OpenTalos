@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Sidebar } from "@/components/sidebar/Sidebar";
 import { TopBar } from "@/components/TopBar";
 import { MenuIcon } from "@/components/ui/icons";
 import { RouteBreadcrumb } from "./RouteBreadcrumb";
+import { useLocalizedDom } from "@/lib/use-localized-dom";
 
 const SIDEBAR_COLLAPSED_KEY = "opentalos.sidebarCollapsed";
 
@@ -13,11 +14,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   // 移动端（<md）抽屉开关；桌面端始终可见，靠 collapsed 控制宽/窄。
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [language, setLanguage] = useState<"zh" | "en">("zh");
+  const mainRef = useRef<HTMLElement | null>(null);
+  useLocalizedDom(mainRef, language);
   const pathname = usePathname();
   // TopBar 是"下一次新建任务用什么 agent 类型"的全局偏好选择器（HomeComposer 和侧栏
   // "新建任务"都读它），只在会用到它的页面显示：首页（创建新任务）和任务页（查看当前任务）；
   // /agents /skills /eval 等管理页与"新建任务"无关，不显示。
   const showTopBar = pathname === "/" || pathname.startsWith("/t/");
+
+  useEffect(() => {
+    const readLanguage = () => {
+      setLanguage(localStorage.getItem("opentalos.language") === "en" ? "en" : "zh");
+    };
+    readLanguage();
+    window.addEventListener("opentalos-settings-changed", readLanguage);
+    return () => window.removeEventListener("opentalos-settings-changed", readLanguage);
+  }, []);
 
   useEffect(() => {
     const saved = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
@@ -73,7 +86,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
         <RouteBreadcrumb />
         {showTopBar && <TopBar />}
-        <main className="flex-1 overflow-y-auto">{children}</main>
+        <main ref={mainRef} className="flex-1 overflow-y-auto">{children}</main>
       </div>
     </>
   );

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import SettingsPage from "@/app/settings/page";
 import { XIcon } from "@/components/ui/icons";
+import { useLocalizedDom } from "@/lib/use-localized-dom";
 
 export function SettingsDialog({
   open,
@@ -13,6 +14,19 @@ export function SettingsDialog({
   open: boolean;
   onClose: () => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const [language, setLanguage] = useState<"zh" | "en">("zh");
+  useLocalizedDom(dialogRef, language);
+
+  useEffect(() => {
+    const read = () => {
+      setLanguage(localStorage.getItem("opentalos.language") === "en" ? "en" : "zh");
+    };
+    read();
+    window.addEventListener("opentalos-settings-changed", read);
+    return () => window.removeEventListener("opentalos-settings-changed", read);
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -31,6 +45,7 @@ export function SettingsDialog({
       role="presentation"
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="设置"
