@@ -4,10 +4,6 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import {
-  ManagementPageHeader,
-  MetricCard,
-} from "@/components/ui/ManagementPage";
-import {
   ActivityIcon,
   ArchiveRestoreIcon,
   ChartBarIcon,
@@ -17,15 +13,8 @@ import {
   ShieldIcon,
   SparklesIcon,
 } from "@/components/ui/icons";
-import {
-  fetchConfig,
-  listCustomAgents,
-  type AppConfig,
-} from "@/lib/api";
-import {
-  fetchGatewayHealth,
-  GATEWAY_URL,
-} from "@/lib/gateway-api";
+import { fetchConfig, type AppConfig } from "@/lib/api";
+import { GATEWAY_URL } from "@/lib/gateway-api";
 import {
   exportUsageOtlp,
   getAlertSettings,
@@ -150,15 +139,17 @@ export default function SettingsPage() {
   const [currency, setCurrency] = useState("USD");
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
-  const [agentCount, setAgentCount] = useState(0);
   const [defaults, setDefaults] = useState<DefaultModels | null>(null);
   const [alertSettings, setAlertSettings] = useState<AlertSettings | null>(null);
-  const [gatewayHealthy, setGatewayHealthy] = useState<boolean | null>(null);
   const [release, setRelease] = useState<ReleaseInfo | null>(null);
   const [update, setUpdate] = useState<UpdateCheckResult | null>(null);
   const [otlp, setOtlp] = useState<OtlpSettings | null>(null);
   const [proxyResult, setProxyResult] = useState<ProxyTestResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const settingsInitialized = useRef(false);
+  const alertsInitialized = useRef(false);
+  const otlpInitialized = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -168,8 +159,6 @@ export default function SettingsPage() {
       getAppSettings(),
       fetchConfig(),
       listProviderAccounts(),
-      listCustomAgents(),
-      fetchGatewayHealth(),
       fetchReleaseInfo(),
       listModelPrices(),
       listDefaultModels(),
@@ -180,8 +169,6 @@ export default function SettingsPage() {
         settingsResult,
         configResult,
         accountResult,
-        agentResult,
-        gatewayResult,
         releaseResult,
         priceResult,
         defaultResult,
@@ -191,50 +178,39 @@ export default function SettingsPage() {
       if (settingsResult.status === "fulfilled") setDraft(settingsResult.value);
       if (configResult.status === "fulfilled") setConfig(configResult.value);
       if (accountResult.status === "fulfilled") setAccounts(accountResult.value);
-      if (agentResult.status === "fulfilled") setAgentCount(agentResult.value.length);
-      setGatewayHealthy(gatewayResult.status === "fulfilled");
       if (releaseResult.status === "fulfilled") setRelease(releaseResult.value);
       if (priceResult.status === "fulfilled") setCurrency(priceResult.value.currency);
       if (defaultResult.status === "fulfilled") setDefaults(defaultResult.value);
       if (alertResult.status === "fulfilled") setAlertSettings(alertResult.value);
       if (otlpResult.status === "fulfilled") setOtlp(otlpResult.value);
+      setLoaded(true);
     });
   }, []);
 
   useEffect(() => {
-    applyAppearance(draft);
-  }, [draft]);
-
-  const patch = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
-    setDraft((current) => ({ ...current, [key]: value }));
-  };
-
-  async function handleSave() {
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const saved = await updateAppSettings(draft);
-      const savedCurrency = await setPriceCurrency(currency);
-      setDraft(saved);
-      setCurrency(savedCurrency);
-      setMessage("设置已保存");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "保存设置失败");
-    } finally {
-      setBusy(false);
+    if (!loaded) return;
+    if (!settingsInitialized.current) {
+      settingsInitialized.current = true;
+      return;
     }
-  }
+    const timer = window.setTimeout(() => {
+      setError(null);
+      void updateAppSettings(draft).catch((err) =>
+        setError(err instanceof Error ? err.message : "自动保存设置失败")
+      );
+      void setPriceCurrency(currency).catch(() => undefined);
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [draft, currency, loaded]);
 
-  async function handleSaveUsage() {
+  useEffect(() => {
     if (!alertSettings) return;
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const saved = await updateAppSettings(draft);
-      const savedCurrency = await setPriceCurrency(currency);
-      const alerts = await updateAlertSettings({
+    if (!alertsInitialized.current) {
+      alertsInitialized.current = true;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void updateAlertSettings({
         enabled: Boolean(alertSettings.enabled),
         daily_cost: alertSettings.daily_cost ?? undefined,
         daily_tokens: alertSettings.daily_tokens ?? undefined,
@@ -246,17 +222,41 @@ export default function SettingsPage() {
         balance_threshold: alertSettings.balance_threshold ?? undefined,
         reset_hours: alertSettings.reset_hours,
         task_done_delay_minutes: alertSettings.task_done_delay_minutes,
-      });
-      setDraft(saved);
-      setCurrency(savedCurrency);
-      setAlertSettings(alerts);
-      setMessage("额度设置已保存");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "保存额度设置失败");
-    } finally {
-      setBusy(false);
+      }).catch((err) =>
+        setError(err instanceof Error ? err.message : "自动保存提醒失败")
+      );
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [alertSettings]);
+
+  useEffect(() => {
+    if (!otlp) return;
+    if (!otlpInitialized.current) {
+      otlpInitialized.current = true;
+      return;
     }
-  }
+    const timer = window.setTimeout(() => {
+      void updateOtlpSettings({
+        enabled: otlp.enabled,
+        endpoint: otlp.endpoint ?? "",
+        headers_json: otlp.headers_json ?? "",
+        batch_size: otlp.batch_size,
+      })
+        .then(setOtlp)
+        .catch((err) =>
+          setError(err instanceof Error ? err.message : "自动保存 OTLP 失败")
+        );
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [otlp]);
+
+  useEffect(() => {
+    applyAppearance(draft);
+  }, [draft]);
+
+  const patch = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
+    setDraft((current) => ({ ...current, [key]: value }));
+  };
 
   async function handleProxyTest() {
     setBusy(true);
@@ -318,27 +318,6 @@ export default function SettingsPage() {
       setMessage("已恢复默认设置");
     } catch (err) {
       setError(err instanceof Error ? err.message : "恢复默认设置失败");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleSaveOtlp() {
-    if (!otlp) return;
-    setBusy(true);
-    setError(null);
-    try {
-      setOtlp(
-        await updateOtlpSettings({
-          enabled: otlp.enabled,
-          endpoint: otlp.endpoint ?? "",
-          headers_json: otlp.headers_json ?? "",
-          batch_size: otlp.batch_size,
-        })
-      );
-      setMessage("OTLP 设置已保存");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "保存 OTLP 设置失败");
     } finally {
       setBusy(false);
     }
@@ -423,40 +402,6 @@ export default function SettingsPage() {
 
   return (
     <section className="p-6">
-      <ManagementPageHeader
-        title="设置"
-        description="外观、用量、网络、模型、隐私、可观测性、备份和更新。"
-        actions={
-          <button
-            type="button"
-            onClick={() => void handleSave()}
-            disabled={busy}
-            className="rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-          >
-            保存设置
-          </button>
-        }
-      />
-
-      <div className="mb-6 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
-          label="API"
-          value={config ? "运行中" : "检测中"}
-          detail={config?.model_name ?? "模型配置待检测"}
-        />
-        <MetricCard
-          label="Gateway"
-          value={gatewayHealthy ? "运行中" : gatewayHealthy === false ? "离线" : "检测中"}
-          detail={GATEWAY_URL.replace(/^https?:\/\//, "")}
-        />
-        <MetricCard
-          label="Provider 账号"
-          value={accounts.length}
-          detail={`${accounts.filter((account) => account.enabled).length} 个已启用`}
-        />
-        <MetricCard label="自建 Agent" value={agentCount} detail="OpenTalos ReAct Agent" />
-      </div>
-
       {error && <p className="mb-3 text-sm text-red-500">{error}</p>}
       {message && <p className="mb-3 text-sm text-emerald-600">{message}</p>}
 
@@ -700,7 +645,6 @@ export default function SettingsPage() {
                 <input value={channelValues.dingtalk_webhook ?? ""} onChange={(event) => patchChannel("dingtalk_webhook", event.target.value)} placeholder="DingTalk Webhook" className={inputCls} />
                 <input value={channelValues.serverchan_key ?? ""} onChange={(event) => patchChannel("serverchan_key", event.target.value)} placeholder="ServerChan Key" className={inputCls} />
               </div>
-              <button type="button" onClick={() => void handleSaveUsage()} disabled={busy} className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50">保存额度设置</button>
             </SettingsCard>
           )}
         </div>
@@ -879,14 +823,6 @@ export default function SettingsPage() {
                   />
                 </SettingRow>
                 <div className="mt-3 flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleSaveOtlp()}
-                    disabled={busy}
-                    className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar disabled:opacity-50"
-                  >
-                    保存 OTLP
-                  </button>
                   <button
                     type="button"
                     onClick={() => void handleExportOtlp()}
