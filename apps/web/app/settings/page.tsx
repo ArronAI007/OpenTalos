@@ -13,7 +13,6 @@ import {
   ShieldIcon,
   SparklesIcon,
 } from "@/components/ui/icons";
-import { fetchConfig, type AppConfig } from "@/lib/api";
 import { GATEWAY_URL } from "@/lib/gateway-api";
 import {
   exportUsageOtlp,
@@ -137,7 +136,6 @@ export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<TabId>("general");
   const [draft, setDraft] = useState<AppSettings>(EMPTY_SETTINGS);
   const [currency, setCurrency] = useState("USD");
-  const [config, setConfig] = useState<AppConfig | null>(null);
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [defaults, setDefaults] = useState<DefaultModels | null>(null);
   const [alertSettings, setAlertSettings] = useState<AlertSettings | null>(null);
@@ -157,7 +155,6 @@ export default function SettingsPage() {
   useEffect(() => {
     Promise.allSettled([
       getAppSettings(),
-      fetchConfig(),
       listProviderAccounts(),
       fetchReleaseInfo(),
       listModelPrices(),
@@ -167,7 +164,6 @@ export default function SettingsPage() {
     ]).then((results) => {
       const [
         settingsResult,
-        configResult,
         accountResult,
         releaseResult,
         priceResult,
@@ -176,7 +172,6 @@ export default function SettingsPage() {
         otlpResult,
       ] = results;
       if (settingsResult.status === "fulfilled") setDraft(settingsResult.value);
-      if (configResult.status === "fulfilled") setConfig(configResult.value);
       if (accountResult.status === "fulfilled") setAccounts(accountResult.value);
       if (releaseResult.status === "fulfilled") setRelease(releaseResult.value);
       if (priceResult.status === "fulfilled") setCurrency(priceResult.value.currency);
@@ -435,7 +430,7 @@ export default function SettingsPage() {
 
         <div className="min-w-0 space-y-5">
       {activeTab === "general" && (
-        <div className="grid gap-5 lg:grid-cols-2">
+        <div className="space-y-5">
           <SettingsCard title="外观" description="主题、强调色、字号和动效。">
             <SettingRow label="主题" description="跟随系统，或固定浅色/深色。">
               <select
@@ -494,45 +489,6 @@ export default function SettingsPage() {
             />
           </SettingsCard>
 
-          <SettingsCard title="模型名称" description="控制模型在界面中的显示方式。">
-            <ToggleRow
-              label="在模型名称中显示 Provider"
-              description="关闭后只显示模型 ID，界面更简洁。"
-              checked={draft.provider_in_model_names}
-              onChange={(value) => patch("provider_in_model_names", value)}
-            />
-            <LinkRow
-              label="默认模型"
-              value={
-                defaults?.chat
-                  ? `${defaults.chat.provider}/${defaults.chat.model_id}`
-                  : "自动选择"
-              }
-              href="/providers"
-            />
-            <LinkRow
-              label="路由"
-              value="主模型、失败切换和路由组"
-              href="/routing"
-            />
-          </SettingsCard>
-
-          <SettingsCard title="运行环境" description="桌面 API 和本地 Gateway 状态。">
-            <InfoRow label="模型" value={config?.model_name ?? "未配置"} />
-            <InfoRow
-              label="技能目录"
-              value={
-                config?.skills_reachable === null
-                  ? "检测中"
-                  : config?.skills_reachable
-                    ? "可用"
-                    : "不可用"
-              }
-            />
-            <InfoRow label="桌面外壳" value="pywebview + pystray" />
-            <InfoRow label="网关地址" value={GATEWAY_URL.replace(/^https?:\/\//, "")} />
-          </SettingsCard>
-
           <SettingsCard title="桌面与高级" description="对齐 Magpie 的常规设置；桌面专属项会保存为偏好。">
             <SettingRow label="对比度"><select value={draft.contrast} onChange={(event) => patch("contrast", event.target.value as AppSettings["contrast"])} className={inputCls}><option value="system">跟随系统</option><option value="more">增强</option><option value="normal">标准</option></select></SettingRow>
             <SettingRow label="背景图片 URL"><input value={draft.wallpaper} onChange={(event) => patch("wallpaper", event.target.value)} placeholder="https://..." className={inputCls} /></SettingRow>
@@ -562,7 +518,7 @@ export default function SettingsPage() {
 
       {activeTab === "usage" && (
         <div className="space-y-5">
-          <div className="grid gap-5 lg:grid-cols-2">
+          <div className="space-y-5">
             <SettingsCard title="显示" description="菜单栏、配额卡片和用量页的显示方式。">
               <ToggleRow label="菜单栏/托盘显示额度" description="在托盘标题和 Quick Panel 中显示配额摘要。" checked={draft.tray_show_usage} onChange={(value) => patch("tray_show_usage", value)} />
               <ToggleRow label="菜单栏/托盘显示金额" description="显示估算成本和币种。" checked={draft.tray_show_cost} onChange={(value) => patch("tray_show_cost", value)} />
@@ -651,7 +607,7 @@ export default function SettingsPage() {
       )}
 
       {activeTab === "network" && (
-        <div className="grid gap-5 lg:grid-cols-2">
+        <div className="space-y-5">
           <SettingsCard title="代理" description="全局代理用于模型请求；下载和更新可单独设置。">
             <SettingRow label="全局代理" description='留空跟随环境变量；填 direct 表示直连。'>
               <input
@@ -730,7 +686,7 @@ export default function SettingsPage() {
       )}
 
       {activeTab === "models" && (
-        <div className="grid gap-5 lg:grid-cols-2">
+        <div className="space-y-5">
           <SettingsCard title="模型来源" description="Provider、默认模型和发现。">
             <LinkRow
               label="供应商"
@@ -768,7 +724,7 @@ export default function SettingsPage() {
       )}
 
       {activeTab === "privacy" && (
-        <div className="grid gap-5 lg:grid-cols-2">
+        <div className="space-y-5">
           <SettingsCard title="隐私与脱敏" description="请求发送前的敏感信息处理。">
             <LinkRow label="隐私与脱敏" value="密钥、个人信息和自定义遮罩" href="/privacy" />
             <LinkRow label="安全与共享" value="本地分享、访问控制和密钥" href="/security" />
@@ -782,7 +738,7 @@ export default function SettingsPage() {
       )}
 
       {activeTab === "observability" && (
-        <div className="grid gap-5 lg:grid-cols-2">
+        <div className="space-y-5">
           <SettingsCard title="OTLP 导出" description="把脱敏后的请求用量发送到 OTLP/HTTP collector。">
             {otlp && (
               <>
@@ -848,7 +804,7 @@ export default function SettingsPage() {
       )}
 
       {activeTab === "backup" && (
-        <div className="grid gap-5 lg:grid-cols-2">
+        <div className="space-y-5">
           <SettingsCard title="设置备份" description="导出或导入 OpenTalos 应用设置。">
             <ToggleRow
               label="自动备份"
@@ -910,7 +866,7 @@ export default function SettingsPage() {
       )}
 
       {activeTab === "about" && (
-        <div className="grid gap-5 lg:grid-cols-2">
+        <div className="space-y-5">
           <SettingsCard title="应用更新" description="检查、下载并安装新版本。">
             <InfoRow
               label="当前版本"
@@ -1029,10 +985,10 @@ function SettingsCard({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-lg border border-border bg-surface p-4">
+    <section className="border-b border-border pb-4 last:border-0">
       <h2 className="text-sm font-medium">{title}</h2>
       {description && <p className="mt-1 text-xs text-text-secondary">{description}</p>}
-      <div className="mt-4 space-y-4">{children}</div>
+      <div className="mt-2 divide-y divide-border">{children}</div>
     </section>
   );
 }
@@ -1047,7 +1003,7 @@ function SettingRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-3 py-3">
       <div className="min-w-0">
         <p className="text-sm">{label}</p>
         {description && <p className="mt-0.5 text-xs text-text-secondary">{description}</p>}
@@ -1084,7 +1040,7 @@ function ToggleRow({
 
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex items-center justify-between gap-3 py-3">
       <span className="text-sm text-text-secondary">{label}</span>
       <span className="max-w-[65%] truncate font-mono text-xs">{value}</span>
     </div>
@@ -1103,7 +1059,7 @@ function LinkRow({
   return (
     <Link
       href={href}
-      className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm hover:bg-sidebar"
+      className="flex items-center justify-between gap-3 px-1 py-3 text-sm hover:bg-sidebar"
     >
       <span>{label}</span>
       <span className="max-w-[65%] truncate text-xs text-text-secondary">{value} →</span>
