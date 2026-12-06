@@ -186,10 +186,20 @@ export function TaskList() {
   const [editError, setEditError] = useState<string | null>(null);
   const [archOpen, setArchOpen] = useState(false);
   const [archived, setArchived] = useState<Task[] | null>(null); // null = 归档区尚未拉取
+  const [showProjects, setShowProjects] = useState(true);
   const [pendingDelete, setPendingDelete] = useState<{ task: Task; archived: boolean } | null>(null);
   const committingRef = useRef(false);
   const pathname = usePathname();
   const router = useRouter();
+
+  useEffect(() => {
+    const apply = () => {
+      setShowProjects(localStorage.getItem("opentalos.showProjects") !== "0");
+    };
+    apply();
+    window.addEventListener("opentalos-settings-changed", apply);
+    return () => window.removeEventListener("opentalos-settings-changed", apply);
+  }, []);
 
   useEffect(() => {
     void listTasks().then(setTasks).catch(() => undefined);
@@ -457,7 +467,7 @@ export function TaskList() {
       <ul>
         {visible.map(renderTaskRow)}
       </ul>
-      {projects.map((project) => (
+      {showProjects && projects.map((project) => (
         <ProjectFolder
           key={project.id}
           project={project}

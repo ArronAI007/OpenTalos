@@ -126,6 +126,8 @@ const EMPTY_SETTINGS: AppSettings = {
   disabled_models: "",
   reply_style: "normal",
   sync_provider: "",
+  show_projects: true,
+  show_provider_search: true,
   proxy: "",
   plugin_proxy: "",
   update_proxy: "",
@@ -434,6 +436,12 @@ export default function SettingsPage() {
       {activeTab === "general" && (
         <div className="space-y-5">
           <SettingsCard>
+            <SettingRow label="界面语言" description="选择界面显示语言。">
+              <select value={draft.language} onChange={(event) => patch("language", event.target.value as AppSettings["language"])} className={inputCls}>
+                <option value="zh">简体中文</option>
+                <option value="en">English</option>
+              </select>
+            </SettingRow>
             <SettingRow label="主题" description="跟随系统，或固定浅色/深色。">
               <select
                 value={draft.theme}
@@ -499,6 +507,10 @@ export default function SettingsPage() {
             <SettingRow label="代码字体" description="代码块和等宽文本使用的字体。">
               <input value={draft.code_font} onChange={(event) => patch("code_font", event.target.value)} placeholder="系统等宽" className={inputCls} />
             </SettingRow>
+          </SettingsCard>
+          <SettingsCard title="侧栏与页头" description="侧栏和供应商页面的显示项。">
+            <ToggleRow label="显示项目切换" description="在侧栏显示项目文件夹和项目分组。" checked={draft.show_projects} onChange={(value) => patch("show_projects", value)} />
+            <ToggleRow label="显示供应商搜索" description="在供应商页面显示搜索框。" checked={draft.show_provider_search} onChange={(value) => patch("show_provider_search", value)} />
           </SettingsCard>
 
         </div>
@@ -949,6 +961,7 @@ function applyAppearance(settings: AppSettings) {
   root.classList.toggle("reduce-motion", settings.reduce_motion);
   root.classList.toggle("colorblind", settings.colorblind);
   root.dataset.textSize = settings.text_size;
+  root.lang = settings.language === "en" ? "en" : "zh-CN";
   root.dataset.contrast = settings.contrast;
   root.classList.toggle("contrast-more", settings.contrast === "more");
   if (settings.ui_font) {
@@ -973,6 +986,9 @@ function applyAppearance(settings: AppSettings) {
   }
   try {
     localStorage.setItem("opentalos.theme", dark ? "dark" : "light");
+    localStorage.setItem("opentalos.showProjects", settings.show_projects ? "1" : "0");
+    localStorage.setItem("opentalos.showProviderSearch", settings.show_provider_search ? "1" : "0");
+    window.dispatchEvent(new CustomEvent("opentalos-settings-changed"));
   } catch {
     // localStorage may be unavailable in private windows.
   }

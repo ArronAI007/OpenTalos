@@ -68,6 +68,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "disabled_models": "",
     "reply_style": "normal",
     "sync_provider": "",
+    "show_projects": True,
+    "show_provider_search": True,
     "proxy": "",
     "plugin_proxy": "",
     "update_proxy": "",
@@ -105,6 +107,8 @@ _BOOL_KEYS = {
     "tray_number",
     "in_uncached",
     "bare_model_ids",
+    "show_projects",
+    "show_provider_search",
 }
 _PROXY_KEYS = {"proxy", "plugin_proxy", "update_proxy"}
 

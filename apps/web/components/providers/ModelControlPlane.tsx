@@ -88,6 +88,7 @@ export function ModelControlPlane() {
   const [priceCached, setPriceCached] = useState("");
   const [priceReasoning, setPriceReasoning] = useState("");
   const [presetQuery, setPresetQuery] = useState("");
+  const [showProviderSearch, setShowProviderSearch] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({
@@ -537,6 +538,15 @@ export function ModelControlPlane() {
     }
   };
 
+  useEffect(() => {
+    const apply = () => {
+      setShowProviderSearch(localStorage.getItem("opentalos.showProviderSearch") !== "0");
+    };
+    apply();
+    window.addEventListener("opentalos-settings-changed", apply);
+    return () => window.removeEventListener("opentalos-settings-changed", apply);
+  }, []);
+
   const presetGroups = useMemo(() => {
     const query = presetQuery.trim().toLowerCase();
     const visible = presets.filter(
@@ -605,12 +615,14 @@ export function ModelControlPlane() {
       </div>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <input
-          value={presetQuery}
-          onChange={(event) => setPresetQuery(event.target.value)}
-          placeholder="搜索供应商、地址或协议"
-          className="min-w-0 flex-1 rounded-lg border border-border px-3 py-2 text-sm"
-        />
+        {showProviderSearch && (
+          <input
+            value={presetQuery}
+            onChange={(event) => setPresetQuery(event.target.value)}
+            placeholder="搜索供应商、地址或协议"
+            className="min-w-0 flex-1 rounded-lg border border-border px-3 py-2 text-sm"
+          />
+        )}
         <Link href="/providers/import" className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-sidebar">
           导入 Provider
         </Link>

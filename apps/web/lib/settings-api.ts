@@ -64,6 +64,8 @@ export interface AppSettings {
   disabled_models: string;
   reply_style: string;
   sync_provider: string;
+  show_projects: boolean;
+  show_provider_search: boolean;
 }
 
 export type AppSettingsPatch = Partial<AppSettings>;
