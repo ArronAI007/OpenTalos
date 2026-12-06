@@ -510,8 +510,6 @@ export default function SettingsPage() {
             <ToggleRow label="检测 WSL 中的 Agent" checked={draft.wsl_agents} onChange={(value) => patch("wsl_agents", value)} />
             <SettingRow label="Session 终端"><input value={draft.session_terminal} onChange={(event) => patch("session_terminal", event.target.value)} placeholder="系统默认终端" className={inputCls} /></SettingRow>
             <ToggleRow label="GPU 渲染" checked={draft.gpu_rendering} onChange={(value) => patch("gpu_rendering", value)} />
-            <ToggleRow label="模型 ID 作为名称" checked={draft.model_ids_as_names} onChange={(value) => patch("model_ids_as_names", value)} />
-            <ToggleRow label="名称前显示 Provider" checked={draft.provider_before_model} onChange={(value) => patch("provider_before_model", value)} />
           </SettingsCard>
         </div>
       )}
@@ -687,38 +685,52 @@ export default function SettingsPage() {
 
       {activeTab === "models" && (
         <div className="space-y-5">
-          <SettingsCard title="模型来源" description="Provider、默认模型和发现。">
-            <LinkRow
-              label="供应商"
-              value={`${accounts.length} 个账号 · ${accounts.filter((a) => a.enabled).length} 个启用`}
-              href="/providers"
-            />
-            <LinkRow
-              label="默认模型"
-              value={
-                defaults?.chat
-                  ? `${defaults.chat.provider}/${defaults.chat.model_id}`
-                  : "自动选择"
-              }
-              href="/providers"
-            />
-            <LinkRow label="路由" value="路由策略和失败切换" href="/routing" />
-            <LinkRow label="路由组" value="按组分配和权重" href="/routing-groups" />
+          <SettingsCard title="图片" description="图片生成使用的默认模型。">
+            <SettingRow label="图片模型" description="留空时使用 Provider 自带的默认图片模型。">
+              <input value={draft.image_model} onChange={(event) => patch("image_model", event.target.value)} placeholder="provider/model" className={inputCls} />
+            </SettingRow>
+            <LinkRow label="图片生成工具" value="在对话中使用 generate_image" href="/providers" />
           </SettingsCard>
 
-          <SettingsCard title="Agent 与资源" description="本机 Agent 和跨 Agent 资源。">
-            <LinkRow label="Agent" value="自建 Agent 和外部 Agent 平台" href="/agents" />
-            <LinkRow label="资源库" value="技能、MCP、记忆、插件和备份" href="/resources" />
-            <LinkRow label="运行记录" value="执行 trace 和耗时诊断" href="/runs" />
-            <LinkRow label="Agent 评估" value="评测用例和通过率" href="/eval" />
+          <SettingsCard title="Web 搜索" description="Agent 搜索和网页提取使用的模型与工具。">
+            <SettingRow label="搜索模型" description="留空时使用当前默认聊天模型。">
+              <input value={draft.search_model} onChange={(event) => patch("search_model", event.target.value)} placeholder="provider/model" className={inputCls} />
+            </SettingRow>
+            <LinkRow label="搜索 Key" value="Tavily Key 轮换和失败统计" href="/security" />
           </SettingsCard>
-          <SettingsCard title="模型高级" description="对齐 Magpie 的图片、搜索、回复和禁用模型设置。">
-            <SettingRow label="图片模型"><input value={draft.image_model} onChange={(event) => patch("image_model", event.target.value)} placeholder="provider/model" className={inputCls} /></SettingRow>
-            <SettingRow label="Web 搜索模型"><input value={draft.search_model} onChange={(event) => patch("search_model", event.target.value)} placeholder="provider/model" className={inputCls} /></SettingRow>
-            <SettingRow label="禁用模型"><input value={draft.disabled_models} onChange={(event) => patch("disabled_models", event.target.value)} placeholder="逗号分隔，例如 *embedding*, gpt-3*" className={inputCls} /></SettingRow>
-            <SettingRow label="回复风格"><select value={draft.reply_style} onChange={(event) => patch("reply_style", event.target.value)} className={inputCls}><option value="normal">标准</option><option value="concise">简洁</option><option value="detailed">详细</option></select></SettingRow>
-            <LinkRow label="模型快速检查" value="在供应商页刷新模型并测试" href="/providers" />
-            <LinkRow label="路由与回复" value="路由组、意图、模型选择" href="/routing" />
+
+          <SettingsCard title="快速检查" description="验证 Provider 和模型是否真实可用。">
+            <LinkRow label="模型检查" value="刷新模型并进行真实请求测试" href="/providers" />
+            <LinkRow label="运行健康" value="查看 API、Gateway 和运行记录" href="/runs" />
+          </SettingsCard>
+
+          <SettingsCard title="回复" description="Agent 回复风格偏好。">
+            <SettingRow label="回复风格">
+              <select value={draft.reply_style} onChange={(event) => patch("reply_style", event.target.value)} className={inputCls}>
+                <option value="normal">标准</option>
+                <option value="concise">简洁</option>
+                <option value="detailed">详细</option>
+              </select>
+            </SettingRow>
+          </SettingsCard>
+
+          <SettingsCard title="路由" description="默认模型、路由策略和路由组。">
+            <InfoRow label="默认聊天模型" value={defaults?.chat ? `${defaults.chat.provider}/${defaults.chat.model_id}` : "自动选择"} />
+            <LinkRow label="路由设置" value="优先级、失败切换和会话粘性" href="/routing" />
+            <LinkRow label="路由组" value="按组分配、权重和嵌套组" href="/routing-groups" />
+          </SettingsCard>
+
+          <SettingsCard title="禁用模型" description="匹配的模型不会出现在路由候选中。">
+            <SettingRow label="禁用规则" description="逗号分隔，支持通配符。">
+              <input value={draft.disabled_models} onChange={(event) => patch("disabled_models", event.target.value)} placeholder="例如 *embedding*, gpt-3*" className={inputCls} />
+            </SettingRow>
+          </SettingsCard>
+
+          <SettingsCard title="高级" description="模型命名和 Provider 目录。">
+            <ToggleRow label="模型 ID 作为名称" checked={draft.model_ids_as_names} onChange={(value) => patch("model_ids_as_names", value)} />
+            <ToggleRow label="名称前显示 Provider" checked={draft.provider_before_model} onChange={(value) => patch("provider_before_model", value)} />
+            <ToggleRow label="模型名称中显示 Provider" checked={draft.provider_in_model_names} onChange={(value) => patch("provider_in_model_names", value)} />
+            <LinkRow label="供应商目录" value={`${accounts.length} 个账号 · ${accounts.filter((a) => a.enabled).length} 个启用`} href="/providers" />
           </SettingsCard>
         </div>
       )}
