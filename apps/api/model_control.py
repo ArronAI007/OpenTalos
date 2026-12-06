@@ -475,6 +475,17 @@ def create_model_control_router(
             raise HTTPException(404, "alert not found or already acknowledged")
         return {"ok": True}
 
+    @router.get("/usage/report")
+    async def usage_report(
+        start: str | None = None,
+        end: str | None = None,
+        status: str | None = None,
+        search: str | None = None,
+    ) -> dict:
+        return usage_log.usage_report(
+            start=start, end=end, status=status, search=search
+        )
+
     @router.get("/usage/requests")
     async def usage_requests(
         start: str | None = None,

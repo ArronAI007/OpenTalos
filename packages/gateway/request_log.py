@@ -289,6 +289,110 @@ class GatewayRequestLog:
             for row in rows
         }
 
+    def usage_report(
+        self,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+        status: str | None = None,
+        search: str | None = None,
+    ) -> dict[str, Any]:
+        clauses = ["parent_request_id IS NULL"]
+        values: list[Any] = []
+        if start:
+            clauses.append("created_at >= ?")
+            values.append(start)
+        if end:
+            clauses.append("created_at <= ?")
+            values.append(end)
+        if status == "failed":
+            clauses.append("status != 'ok'")
+        elif status == "retry_success":
+            clauses.append("status = 'ok' AND EXISTS ("
+                          "SELECT 1 FROM gateway_requests child"
+                          " WHERE child.parent_request_id = gateway_requests.id)")
+        elif status:
+            clauses.append("status = ?")
+            values.append(status)
+        if search:
+            needle = f"%{search.strip()}%"
+            clauses.append(
+                "(id LIKE ? OR model_requested LIKE ? OR model_resolved LIKE ?"
+                " OR provider LIKE ? OR account_name LIKE ? OR client_name LIKE ?)"
+            )
+            values.extend([needle] * 6)
+        where = " WHERE " + " AND ".join(clauses)
+
+        def aggregate(expression: str) -> list[dict[str, Any]]:
+            with self._connect() as connection:
+                rows = connection.execute(
+                    f"SELECT {expression} AS bucket,"
+                    " COUNT(*) AS requests,"
+                    " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens,"
+                    " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                    " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                    " COALESCE(SUM(duration_ms), 0) AS duration_ms,"
+                    " COALESCE(SUM(cost_usd), 0) AS cost_usd"
+                    f" FROM gateway_requests{where}"
+                    f" GROUP BY {expression} ORDER BY bucket",
+                    values,
+                ).fetchall()
+            return [dict(row) for row in rows]
+
+        with self._connect() as connection:
+            summary = connection.execute(
+                "SELECT COUNT(*) AS requests,"
+                " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
+                " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COALESCE(SUM(duration_ms), 0) AS duration_ms"
+                f" FROM gateway_requests{where}",
+                values,
+            ).fetchone()
+            heat_rows = connection.execute(
+                "SELECT substr(created_at, 1, 10) AS bucket,"
+                " COUNT(*) AS requests,"
+                " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd"
+                " FROM gateway_requests WHERE parent_request_id IS NULL"
+                " AND created_at >= date('now', '-370 day')"
+                " GROUP BY substr(created_at, 1, 10) ORDER BY bucket"
+            ).fetchall()
+            breakdown_rows = connection.execute(
+                "SELECT model_resolved, provider, account_name, client_name,"
+                " COUNT(*) AS requests,"
+                " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd"
+                f" FROM gateway_requests{where}"
+                " GROUP BY model_resolved, provider, account_name, client_name"
+                " ORDER BY total_tokens DESC LIMIT 50",
+                values,
+            ).fetchall()
+        total_in = int(summary["input_tokens"])
+        cached = int(summary["cached_tokens"])
+        return {
+            "summary": {
+                "requests": int(summary["requests"]),
+                "input_tokens": total_in,
+                "output_tokens": int(summary["output_tokens"]),
+                "cached_tokens": cached,
+                "reasoning_tokens": int(summary["reasoning_tokens"]),
+                "cost_usd": float(summary["cost_usd"] or 0),
+                "duration_ms": int(summary["duration_ms"] or 0),
+                "cache_hit_rate": (
+                    cached / (total_in + cached) * 100 if total_in + cached else 0
+                ),
+            },
+            "hourly": aggregate("substr(created_at, 1, 13)"),
+            "daily": aggregate("substr(created_at, 1, 10)"),
+            "heatmap": [dict(row) for row in heat_rows],
+            "breakdown": [dict(row) for row in breakdown_rows],
+        }
+
     def query_requests(
         self,
         *,

@@ -13,12 +13,14 @@ import {
   listProviderAccounts,
   listQuotaHistory,
   listUsageRequests,
+  fetchUsageReport,
   listQuotaSnapshots,
   usageCsvUrl,
   type AlertSettings,
   type ProviderAccount,
   type QuotaSnapshot,
   type UsageAlert,
+  type UsageReport,
   type UsageRequestPage,
   type UsageSummary,
 } from "@/lib/model-control-api";
@@ -49,7 +51,14 @@ export default function UsagePage() {
   const [alertBusy, setAlertBusy] = useState(false);
   const [sessions, setSessions] = useState<AgentSession[]>([]);
   const [requestPage, setRequestPage] = useState<UsageRequestPage | null>(null);
-  const [requestPeriod, setRequestPeriod] = useState<"today" | "24h" | "7d" | "30d" | "all">("7d");
+  const [report, setReport] = useState<UsageReport | null>(null);
+  const [chartMetric, setChartMetric] = useState<"tokens" | "cost" | "requests" | "speed">("tokens");
+  const [chartType, setChartType] = useState<"bar" | "line">("bar");
+  const [splitBy, setSplitBy] = useState<"model" | "provider" | "agent">("model");
+  const [heatDays, setHeatDays] = useState<Array<{ day: string; tokens: number; requests: number; cost: number }>>([]);
+  const [requestPeriod, setRequestPeriod] = useState<"today" | "24h" | "7d" | "30d" | "all" | "custom">("7d");
+  const [customStart, setCustomStart] = useState("");
+  const [customEnd, setCustomEnd] = useState("");
   const [requestOffset, setRequestOffset] = useState(0);
   const [requestTick, setRequestTick] = useState(0);
   const [usageTab, setUsageTab] = useState<"overview" | "requests" | "sessions" | "context">("overview");
@@ -187,37 +196,76 @@ export default function UsagePage() {
     } else if (requestPeriod === "30d") {
       start.setTime(now.getTime() - 30 * 86400_000);
     }
-    listUsageRequests({
-      start: requestPeriod === "all" ? undefined : start.toISOString().slice(0, 19),
+    const options = {
+      start: requestPeriod === "custom"
+        ? customStart ? `${customStart}T00:00:00` : undefined
+        : requestPeriod === "all"
+          ? undefined
+          : start.toISOString().slice(0, 19),
+      end: requestPeriod === "custom" && customEnd ? `${customEnd}T23:59:59` : undefined,
       status: requestStatus || undefined,
       search: requestQuery.trim() || undefined,
-      limit: 100,
-      offset: requestOffset,
-    })
-      .then(setRequestPage)
-      .catch(() => setRequestPage(null));
-  }, [requestPeriod, requestStatus, requestQuery, requestOffset, requestTick]);
+    };
+    Promise.all([
+      listUsageRequests({ ...options, limit: 100, offset: requestOffset }),
+      fetchUsageReport(options),
+    ])
+      .then(([page, nextReport]) => {
+        setRequestPage(page);
+        setReport(nextReport);
+        const byDay = new Map((nextReport.heatmap ?? nextReport.daily).map((item) => [item.bucket, item]));
+        const today = new Date();
+        const days: Array<{ day: string; tokens: number; requests: number; cost: number }> = [];
+        for (let index = 370; index >= 0; index -= 1) {
+          const date = new Date(today);
+          date.setDate(today.getDate() - index);
+          const key = date.toISOString().slice(0, 10);
+          const bucket = byDay.get(key);
+          days.push({
+            day: key,
+            tokens: bucket?.total_tokens ?? 0,
+            requests: bucket?.requests ?? 0,
+            cost: bucket?.cost_usd ?? 0,
+          });
+        }
+        setHeatDays(days);
+      })
+      .catch(() => {
+        setRequestPage(null);
+        setReport(null);
+      });
+  }, [requestPeriod, customStart, customEnd, requestStatus, requestQuery, requestOffset, requestTick]);
 
   const requestRows = requestPage?.requests ?? [];
-  const requestSummary = requestPage?.summary;
-  const requestBuckets = (() => {
-    const buckets = new Map<string, number>();
-    for (const request of requestRows) {
-      const key = request.created_at.slice(0, requestPeriod === "today" || requestPeriod === "24h" ? 13 : 10);
-      buckets.set(key, (buckets.get(key) ?? 0) + request.total_tokens);
-    }
-    return [...buckets.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-24);
-  })();
-  const requestMax = Math.max(...requestBuckets.map(([, value]) => value), 1);
-  const heatBuckets = (() => {
-    const buckets = new Map<string, number>();
-    for (const request of requestRows) {
-      const key = request.created_at.slice(0, 10);
-      buckets.set(key, (buckets.get(key) ?? 0) + request.total_tokens);
-    }
-    return [...buckets.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-14);
-  })();
-  const heatMax = Math.max(...heatBuckets.map(([, value]) => value), 1);
+  const requestSummary = report?.summary ?? requestPage?.summary;
+  const chartRows = report
+    ? requestPeriod === "today" || requestPeriod === "24h"
+      ? report.hourly
+      : report.daily
+    : [];
+  const chartValue = (row: (typeof chartRows)[number]) =>
+    chartMetric === "cost"
+      ? row.cost_usd
+      : chartMetric === "requests"
+        ? row.requests
+        : chartMetric === "speed"
+          ? row.duration_ms > 0
+            ? row.output_tokens / (row.duration_ms / 1000)
+            : 0
+          : row.total_tokens;
+  const chartMax = Math.max(...chartRows.map(chartValue), 1);
+  const heatValue = (item: (typeof heatDays)[number]) =>
+    chartMetric === "requests" ? item.requests : chartMetric === "cost" ? item.cost : item.tokens;
+  const heatMax = Math.max(...heatDays.map(heatValue), 1);
+  const splitRows = report?.breakdown ?? [];
+  const splitValue = (row: (typeof splitRows)[number]) =>
+    chartMetric === "cost" ? row.cost_usd : row.total_tokens;
+  const splitLabel = (row: (typeof splitRows)[number]) =>
+    splitBy === "provider"
+      ? row.provider ?? "—"
+      : splitBy === "agent"
+        ? row.client_name ?? "—"
+        : row.model_resolved ?? "—";
 
   return (
     <section className="p-6">
@@ -294,6 +342,13 @@ export default function UsagePage() {
               {{ today: "今天", "24h": "24 小时", "7d": "7 天", "30d": "30 天", all: "全部" }[period]}
             </button>
           ))}
+          <button type="button" onClick={() => setRequestPeriod("custom")} className={`rounded-lg border px-2.5 py-1 text-xs ${requestPeriod === "custom" ? "border-accent text-accent" : "border-border text-text-secondary hover:bg-sidebar"}`}>自定义</button>
+          {requestPeriod === "custom" && (
+            <>
+              <input type="date" value={customStart} onChange={(event) => setCustomStart(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1 text-xs" />
+              <input type="date" value={customEnd} onChange={(event) => setCustomEnd(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1 text-xs" />
+            </>
+          )}
           <span className="mx-1 h-4 w-px bg-border" />
           {(["", "failed", "retry_success"] as const).map((status) => (
             <button key={status || "all"} type="button" onClick={() => { setRequestStatus(status); setRequestOffset(0); }} className={`rounded-lg border px-2.5 py-1 text-xs ${requestStatus === status ? "border-accent text-accent" : "border-border text-text-secondary hover:bg-sidebar"}`}>
@@ -306,34 +361,100 @@ export default function UsagePage() {
           <a href={usageCsvUrl()} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">导出 CSV</a>
         </div>
 
-        <div className="mb-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
-          <MetricCard label="Token" value={formatNumber(requestSummary?.input_tokens ?? 0)} detail={`输入 ${formatNumber(requestSummary?.input_tokens ?? 0)} · 输出 ${formatNumber(requestSummary?.output_tokens ?? 0)} · 缓存 ${formatNumber(requestSummary?.cached_tokens ?? 0)}`} />
-          <MetricCard label="请求" value={requestSummary?.requests ?? 0} detail={`本页 ${requestRows.length} 条`} />
-          <MetricCard label="费用" value={formatMoney(requestSummary?.cost_usd ?? 0)} detail="按模型价格估算" />
-          <MetricCard label="缓存命中率" value={`${(requestSummary?.cache_hit_rate ?? 0).toFixed(1)}%`} detail="缓存读取 / 总输入" />
-          <MetricCard label="输出速度" value={requestSummary && requestSummary.duration_ms > 0 ? `${(requestSummary.output_tokens / (requestSummary.duration_ms / 1000)).toFixed(1)} tok/s` : "—"} detail="按账本耗时估算" />
-        </div>
-
-        <div className="mb-3 rounded-lg border border-border bg-surface p-3">
-          <h3 className="mb-2 text-xs font-medium">Token 趋势</h3>
-          <div className="flex h-24 items-end gap-1">
-            {requestBuckets.map(([key, value]) => (
-              <div key={key} className="flex flex-1 flex-col items-center gap-1" title={`${key}: ${value} tokens`}>
-                <div className="w-full rounded-sm bg-accent/50" style={{ height: `${Math.max(4, (value / requestMax) * 88)}px` }} />
-                <span className="text-[9px] text-text-secondary">{key.slice(-2)}</span>
-              </div>
-            ))}
-            {requestBuckets.length === 0 && <p className="text-xs text-text-secondary">当前范围内没有请求。</p>}
+        <div className="mb-3 grid overflow-hidden rounded-lg border border-border bg-surface sm:grid-cols-2 xl:grid-cols-5">
+          <div className="px-4 py-4">
+            <p className="text-xs text-text-secondary">Token</p>
+            <p className="mt-1 text-3xl font-semibold tabular-nums">{formatNumber((requestSummary?.input_tokens ?? 0) + (requestSummary?.output_tokens ?? 0))}</p>
+            <p className="mt-1 text-xs text-text-secondary">输入 {formatNumber(requestSummary?.input_tokens ?? 0)} · 输出 {formatNumber(requestSummary?.output_tokens ?? 0)} · 缓存 {formatNumber(requestSummary?.cached_tokens ?? 0)}</p>
+          </div>
+          <div className="border-t border-border px-4 py-4 sm:border-l sm:border-t-0">
+            <p className="text-xs text-text-secondary">请求</p>
+            <p className="mt-1 text-3xl font-semibold tabular-nums">{requestSummary?.requests ?? 0}</p>
+            <p className="mt-1 text-xs text-text-secondary">{requestSummary?.requests ? "全部请求" : "没有失败"}</p>
+          </div>
+          <div className="border-t border-border px-4 py-4 sm:border-l sm:border-t-0">
+            <p className="text-xs text-text-secondary">费用</p>
+            <p className="mt-1 text-3xl font-semibold tabular-nums text-emerald-600">{formatMoney(requestSummary?.cost_usd ?? 0)}</p>
+            <p className="mt-1 text-xs text-text-secondary">按模型价格估算</p>
+          </div>
+          <div className="border-t border-border px-4 py-4 sm:border-l sm:border-t-0">
+            <p className="text-xs text-text-secondary">缓存命中率</p>
+            <p className="mt-1 text-3xl font-semibold tabular-nums">{(requestSummary?.cache_hit_rate ?? 0).toFixed(1)}%</p>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-border">
+              <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, requestSummary?.cache_hit_rate ?? 0)}%` }} />
+            </div>
+          </div>
+          <div className="border-t border-border px-4 py-4 sm:border-l sm:border-t-0">
+            <p className="text-xs text-text-secondary">输出速度</p>
+            <p className="mt-1 text-3xl font-semibold tabular-nums">{requestSummary && requestSummary.duration_ms > 0 ? `${(requestSummary.output_tokens / (requestSummary.duration_ms / 1000)).toFixed(1)}` : "—"}</p>
+            <p className="mt-1 text-xs text-text-secondary">{requestSummary && requestSummary.duration_ms > 0 ? "tok/s · 按账本耗时估算" : "没有可计时的流式回复"}</p>
           </div>
         </div>
 
         <div className="mb-3 rounded-lg border border-border bg-surface p-3">
-          <h3 className="mb-2 text-xs font-medium">用量热力图 · 最近 14 天</h3>
-          <div className="flex flex-wrap gap-1">
-            {heatBuckets.map(([day, value]) => (
-              <div key={day} title={`${day}: ${value} tokens`} className="h-4 w-4 rounded-sm bg-accent" style={{ opacity: 0.15 + (value / heatMax) * 0.85 }} />
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            {(["tokens", "cost", "requests", "speed"] as const).map((metric) => (
+              <button key={metric} type="button" onClick={() => setChartMetric(metric)} className={`rounded-lg border px-2.5 py-1 text-xs ${chartMetric === metric ? "border-accent text-accent" : "border-border text-text-secondary"}`}>
+                {{ tokens: "Token", cost: "费用", requests: "请求", speed: "速度" }[metric]}
+              </button>
             ))}
-            {heatBuckets.length === 0 && <p className="text-xs text-text-secondary">没有可绘制的用量。</p>}
+            <button type="button" onClick={() => setChartType(chartType === "bar" ? "line" : "bar")} className="rounded-lg border border-border px-2.5 py-1 text-xs">{chartType === "bar" ? "柱状图" : "折线图"}</button>
+            <span className="flex-1" />
+            <select value={splitBy} onChange={(event) => setSplitBy(event.target.value as typeof splitBy)} className="rounded-lg border border-border bg-surface px-2 py-1 text-xs">
+              <option value="model">拆分：模型</option>
+              <option value="provider">拆分：供应商</option>
+              <option value="agent">拆分：Agent</option>
+            </select>
+          </div>
+          {chartType === "bar" ? (
+            <div className="flex h-48 items-end gap-1">
+              {chartRows.map((row) => {
+                const value = chartValue(row);
+                return (
+                  <div key={row.bucket} className="flex flex-1 flex-col items-center gap-1" title={`${row.bucket}: ${value}`}>
+                    <div className="w-full rounded-sm bg-accent/70" style={{ height: `${Math.max(2, (value / chartMax) * 180)}px` }} />
+                    <span className="text-[9px] text-text-secondary">{row.bucket.slice(-2)}</span>
+                  </div>
+                );
+              })}
+              {chartRows.length === 0 && <p className="text-xs text-text-secondary">当前范围内没有请求。</p>}
+            </div>
+          ) : (
+            <svg viewBox="0 0 600 180" className="h-48 w-full text-accent">
+              {chartRows.length > 1 && (
+                <polyline
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  points={chartRows.map((row, index) => `${(index / (chartRows.length - 1)) * 600},${180 - (chartValue(row) / chartMax) * 170}`).join(" ")}
+                />
+              )}
+            </svg>
+          )}
+          {splitRows.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-2 text-[10px] text-text-secondary">
+              {splitRows.slice(0, 6).map((row, index) => (
+                <span key={`${splitLabel(row)}-${index}`}>{splitLabel(row)}: {formatNumber(splitValue(row))}</span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="mb-3 rounded-lg border border-border bg-surface p-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-medium">用量热力图 · 最近 53 周</h3>
+            <div className="flex gap-1">
+              {(["tokens", "requests", "cost"] as const).map((metric) => (
+                <button key={metric} type="button" onClick={() => setChartMetric(metric)} className={`rounded border px-2 py-0.5 text-[10px] ${chartMetric === metric ? "border-accent text-accent" : "border-border text-text-secondary"}`}>
+                  {{ tokens: "Token", requests: "请求", cost: "费用" }[metric]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-flow-col grid-rows-7 gap-0.5 overflow-x-auto">
+            {heatDays.map((item) => (
+              <div key={item.day} title={`${item.day}: ${formatNumber(heatValue(item))}`} className="h-2.5 w-2.5 rounded-[2px] bg-accent" style={{ opacity: heatValue(item) ? 0.25 + (heatValue(item) / heatMax) * 0.75 : 0.08 }} />
+            ))}
           </div>
         </div>
 

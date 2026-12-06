@@ -671,3 +671,46 @@ export async function listUsageRequests(options?: {
     { cache: "no-store" }
   );
 }
+
+export interface UsageReportBucket {
+  bucket: string;
+  requests: number;
+  total_tokens: number;
+  output_tokens: number;
+  cached_tokens: number;
+  duration_ms: number;
+  cost_usd: number;
+}
+
+export interface UsageReport {
+  summary: UsageRequestSummary;
+  hourly: UsageReportBucket[];
+  daily: UsageReportBucket[];
+  heatmap: UsageReportBucket[];
+  breakdown: Array<{
+    model_resolved: string | null;
+    provider: string | null;
+    account_name: string | null;
+    client_name: string | null;
+    requests: number;
+    total_tokens: number;
+    cached_tokens: number;
+    cost_usd: number;
+  }>;
+}
+
+export async function fetchUsageReport(options?: {
+  start?: string;
+  end?: string;
+  status?: string;
+  search?: string;
+}): Promise<UsageReport> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(options ?? {})) {
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  return fetchJson<UsageReport>(
+    `${API_URL}/api/model-control/usage/report?${params.toString()}`,
+    { cache: "no-store" }
+  );
+}

@@ -181,3 +181,42 @@ def test_query_requests_filters_and_summary(tmp_path) -> None:
     assert summary["requests"] == 2
     assert summary["cache_hit_rate"] == pytest.approx(33.333, abs=0.01)
     assert log.query_requests(search="DS")["total"] == 1
+
+
+def test_usage_report_aggregates_hourly_daily_and_breakdown(tmp_path: Path) -> None:
+    log = GatewayRequestLog(tmp_path / "gateway.db")
+    for provider, model, input_tokens, output_tokens, cached, cost in (
+        ("openai", "gpt-4o", 10, 5, 2, 0.25),
+        ("openai", "gpt-4o", 20, 10, 4, 0.50),
+        ("anthropic", "claude", 30, 15, 0, 0.75),
+    ):
+        created = log.start(
+            model_requested=f"{provider}/{model}",
+            stream=True,
+            client="127.0.0.1",
+            client_name="opentalos-chat",
+        )
+        log.finish(
+            created["id"],
+            status="ok",
+            model_resolved=model,
+            provider=provider,
+            account_name="Primary",
+            http_status=200,
+            duration_ms=1000,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cached_tokens=cached,
+            cost_usd=cost,
+        )
+
+    report = log.usage_report()
+
+    assert report["summary"]["requests"] == 3
+    assert report["summary"]["input_tokens"] == 60
+    assert report["summary"]["output_tokens"] == 30
+    assert report["summary"]["cache_hit_rate"] == pytest.approx(6 / 66 * 100)
+    assert sum(item["requests"] for item in report["hourly"]) == 3
+    assert sum(item["requests"] for item in report["daily"]) == 3
+    assert report["breakdown"][0]["total_tokens"] >= 30
+    assert any(item["bucket"] for item in report["heatmap"])
