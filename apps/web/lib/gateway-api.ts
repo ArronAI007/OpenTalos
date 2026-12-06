@@ -49,7 +49,16 @@ export interface GatewayRequest {
   input_tokens: number;
   output_tokens: number;
   total_tokens: number;
+  cached_tokens?: number;
+  reasoning_tokens?: number;
+  context_window?: number | null;
   cost_usd: number;
+  cost_currency?: string;
+  session_id?: string | null;
+  turn_id?: string | null;
+  agent_run_id?: string | null;
+  attempt?: number;
+  billable?: number;
   error: string | null;
   routing_trace: Record<string, unknown> | null;
 }

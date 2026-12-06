@@ -22,6 +22,8 @@ import {
 } from "@/lib/model-control-api";
 import {
   fetchGatewayUsage,
+  listGatewayRequests,
+  type GatewayRequest,
   type GatewayUsageSummary,
 } from "@/lib/gateway-api";
 import { getAppSettings, type AppSettings } from "@/lib/settings-api";
@@ -46,6 +48,10 @@ export default function UsagePage() {
   const [alerts, setAlerts] = useState<UsageAlert[]>([]);
   const [alertBusy, setAlertBusy] = useState(false);
   const [sessions, setSessions] = useState<AgentSession[]>([]);
+  const [requests, setRequests] = useState<GatewayRequest[]>([]);
+  const [usageTab, setUsageTab] = useState<"overview" | "requests" | "sessions" | "context">("overview");
+  const [requestQuery, setRequestQuery] = useState("");
+  const [requestStatus, setRequestStatus] = useState("");
   const [expandedSession, setExpandedSession] = useState<string | null>(null);
   const [sessionRequests, setSessionRequests] = useState<GatewayRequestRow[]>([]);
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -93,6 +99,9 @@ export default function UsagePage() {
     listSessions({ limit: 50 })
       .then(setSessions)
       .catch(() => setSessions([]));
+    listGatewayRequests(200)
+      .then(setRequests)
+      .catch(() => setRequests([]));
   }, []);
 
   const showSessionRequests = async (sessionId: string) => {
@@ -166,6 +175,12 @@ export default function UsagePage() {
       notation: "compact",
     }).format(value);
 
+  const filteredRequests = requests.filter((request) => {
+    const needle = requestQuery.trim().toLowerCase();
+    const haystack = `${request.id} ${request.model_requested} ${request.model_resolved ?? ""} ${request.provider ?? ""} ${request.account_name ?? ""} ${request.client_name ?? ""}`.toLowerCase();
+    return (!needle || haystack.includes(needle)) && (!requestStatus || request.status === requestStatus);
+  });
+
   return (
     <section className="p-6">
       <ManagementPageHeader
@@ -189,7 +204,27 @@ export default function UsagePage() {
         }
       />
 
-      <div className="mb-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-5 flex flex-wrap gap-1 rounded-lg border border-border bg-surface p-1">
+        {([
+          ["overview", "概览"],
+          ["requests", "请求"],
+          ["sessions", "会话"],
+          ["context", "上下文"],
+        ] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setUsageTab(id)}
+            className={`rounded-md px-3 py-1.5 text-sm ${
+              usageTab === id ? "bg-accent font-medium text-white" : "text-text-secondary hover:bg-sidebar hover:text-text"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className={`mb-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-4 ${usageTab === "overview" ? "" : "hidden"}`}>
         <MetricCard
           label="Gateway 请求"
           value={usage?.requests ?? 0}
@@ -212,9 +247,9 @@ export default function UsagePage() {
         />
       </div>
 
-      {error && <p className="mb-3 text-sm text-red-500">{error}</p>}
+      {error && usageTab === "overview" && <p className="mb-3 text-sm text-red-500">{error}</p>}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className={`grid gap-6 lg:grid-cols-2 ${usageTab === "overview" ? "" : "hidden"}`}>
         <div>
           <h2 className="mb-2 text-sm font-medium">Provider 账号</h2>
           <div className="overflow-hidden rounded-lg border border-border bg-surface">
@@ -274,7 +309,77 @@ export default function UsagePage() {
         </div>
       </div>
 
-      <div className="mt-6">
+      <div className={usageTab === "requests" ? "" : "hidden"}>
+        <div className="mb-3 flex flex-wrap gap-2">
+          <input
+            value={requestQuery}
+            onChange={(event) => setRequestQuery(event.target.value)}
+            placeholder="搜索请求、模型、Provider、账号或客户端"
+            className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 py-1.5 text-sm"
+          />
+          <select
+            value={requestStatus}
+            onChange={(event) => setRequestStatus(event.target.value)}
+            className="rounded-lg border border-border bg-surface px-3 py-1.5 text-sm"
+          >
+            <option value="">全部状态</option>
+            <option value="ok">成功</option>
+            <option value="error">失败</option>
+            <option value="running">运行中</option>
+          </select>
+          <span className="self-center text-xs text-text-secondary">{filteredRequests.length} 条</span>
+        </div>
+        <div className="overflow-x-auto rounded-lg border border-border bg-surface">
+          <table className="w-full min-w-[980px] text-sm">
+            <thead>
+              <tr className="border-b border-border text-left text-xs text-text-secondary">
+                <th className="px-4 py-2 font-medium">时间</th>
+                <th className="px-3 py-2 font-medium">模型</th>
+                <th className="px-3 py-2 font-medium">Provider / 账号</th>
+                <th className="px-3 py-2 font-medium">客户端</th>
+                <th className="px-3 py-2 font-medium">状态</th>
+                <th className="px-3 py-2 font-medium">Token</th>
+                <th className="px-3 py-2 font-medium">成本</th>
+                <th className="px-3 py-2 font-medium">耗时</th>
+                <th className="px-4 py-2 font-medium">详情</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredRequests.map((request) => (
+                <tr key={request.id} className="border-b border-border last:border-0 align-top">
+                  <td className="px-4 py-2 font-mono text-[11px] text-text-secondary">{request.created_at.slice(0, 19).replace("T", " ")}</td>
+                  <td className="px-3 py-2">
+                    <p className="font-mono text-xs">{request.model_resolved ?? request.model_requested}</p>
+                    <p className="font-mono text-[10px] text-text-secondary">{request.id.slice(0, 10)}</p>
+                  </td>
+                  <td className="px-3 py-2 text-xs">{request.provider ?? "—"} / {request.account_name ?? "—"}</td>
+                  <td className="px-3 py-2 text-xs">{request.client_name ?? request.client ?? "—"}</td>
+                  <td className="px-3 py-2 text-xs">
+                    <span className={request.status === "ok" ? "text-emerald-600" : request.status === "running" ? "text-sky-600" : "text-red-500"}>{request.status}</span>
+                  </td>
+                  <td className="px-3 py-2 text-xs tabular-nums">
+                    {formatNumber(request.input_tokens)} / {formatNumber(request.output_tokens)} / {formatNumber(request.total_tokens)}
+                    <p className="text-[10px] text-text-secondary">缓存 {formatNumber(request.cached_tokens ?? 0)} · 推理 {formatNumber(request.reasoning_tokens ?? 0)}</p>
+                  </td>
+                  <td className="px-3 py-2 text-xs tabular-nums">{request.cost_currency ?? "USD"} {request.cost_usd.toFixed(4)}</td>
+                  <td className="px-3 py-2 text-xs tabular-nums">{request.duration_ms ?? "—"}ms</td>
+                  <td className="px-4 py-2 text-xs">
+                    <details>
+                      <summary className="cursor-pointer text-accent">查看</summary>
+                      <pre className="mt-1 max-w-[360px] overflow-auto rounded bg-sidebar p-2 text-[10px]">
+                        {JSON.stringify({ routing: request.routing_trace, error: request.error, session_id: request.session_id, turn_id: request.turn_id, attempt: request.attempt, billable: request.billable }, null, 2)}
+                      </pre>
+                    </details>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {filteredRequests.length === 0 && <p className="px-4 py-8 text-sm text-text-secondary">没有匹配的 Gateway 请求。</p>}
+        </div>
+      </div>
+
+      <div className={usageTab === "overview" ? "mt-6" : "hidden"}>
         <h2 className="mb-2 text-sm font-medium">配额余额</h2>
         {quotas.length === 0 ? (
           <p className="text-sm text-text-secondary">还没有配额快照。</p>
@@ -316,7 +421,7 @@ export default function UsagePage() {
         )}
       </div>
 
-      <div className="mt-6">
+      <div className={usageTab === "context" ? "mt-6" : "hidden"}>
         <h2 className="mb-2 text-sm font-medium">上下文占用</h2>
         {(usage?.contexts.length ?? 0) === 0 ? (
           <p className="text-sm text-text-secondary">还没有带上下文窗口的模型调用。</p>
@@ -361,7 +466,7 @@ export default function UsagePage() {
         )}
       </div>
 
-      <div className="mt-6">
+      <div className={usageTab === "sessions" ? "mt-6" : "hidden"}>
         <h2 className="mb-2 text-sm font-medium">Session 用量</h2>
         {sessions.length === 0 ? (
           <p className="text-sm text-text-secondary">还没有 Session 记录。</p>
@@ -443,7 +548,7 @@ export default function UsagePage() {
         )}
       </div>
 
-      <div className="mt-6">
+      <div className={usageTab === "overview" ? "mt-6" : "hidden"}>
         <h2 className="mb-2 text-sm font-medium">配额历史</h2>
         {quotaHistory.length === 0 ? (
           <p className="text-sm text-text-secondary">还没有历史快照。</p>
@@ -481,7 +586,7 @@ export default function UsagePage() {
         )}
       </div>
 
-      <div className="mt-6 border-t border-border pt-5">
+      <div className={usageTab === "overview" ? "mt-6 border-t border-border pt-5" : "hidden"}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-medium">用量告警</h2>
           <div className="flex gap-2">
