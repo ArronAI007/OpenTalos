@@ -483,36 +483,24 @@ export default function SettingsPage() {
               checked={draft.reduce_motion}
               onChange={(value) => patch("reduce_motion", value)}
             />
-            <ToggleRow
-              label="色盲友好模式"
-              description="为图表和状态色保留更高对比度。"
-              checked={draft.colorblind}
-              onChange={(value) => patch("colorblind", value)}
-            />
+            <SettingRow label="对比度" description="增强文字和分隔线对比。">
+              <select value={draft.contrast} onChange={(event) => patch("contrast", event.target.value as AppSettings["contrast"])} className={inputCls}>
+                <option value="system">跟随系统</option>
+                <option value="more">增强</option>
+                <option value="normal">标准</option>
+              </select>
+            </SettingRow>
+            <SettingRow label="背景图片 URL" description="设置为界面背景，留空恢复纯色。">
+              <input value={draft.wallpaper} onChange={(event) => patch("wallpaper", event.target.value)} placeholder="https://..." className={inputCls} />
+            </SettingRow>
+            <SettingRow label="界面字体" description="留空使用系统字体。">
+              <input value={draft.ui_font} onChange={(event) => patch("ui_font", event.target.value)} placeholder="系统默认" className={inputCls} />
+            </SettingRow>
+            <SettingRow label="代码字体" description="代码块和等宽文本使用的字体。">
+              <input value={draft.code_font} onChange={(event) => patch("code_font", event.target.value)} placeholder="系统等宽" className={inputCls} />
+            </SettingRow>
           </SettingsCard>
 
-          <SettingsCard title="桌面与高级" description="对齐 Magpie 的常规设置；桌面专属项会保存为偏好。">
-            <SettingRow label="对比度"><select value={draft.contrast} onChange={(event) => patch("contrast", event.target.value as AppSettings["contrast"])} className={inputCls}><option value="system">跟随系统</option><option value="more">增强</option><option value="normal">标准</option></select></SettingRow>
-            <SettingRow label="背景图片 URL"><input value={draft.wallpaper} onChange={(event) => patch("wallpaper", event.target.value)} placeholder="https://..." className={inputCls} /></SettingRow>
-            <SettingRow label="界面字体"><input value={draft.ui_font} onChange={(event) => patch("ui_font", event.target.value)} placeholder="系统默认" className={inputCls} /></SettingRow>
-            <SettingRow label="代码字体"><input value={draft.code_font} onChange={(event) => patch("code_font", event.target.value)} placeholder="系统等宽" className={inputCls} /></SettingRow>
-            <SettingRow label="界面语言"><select value={draft.language} onChange={(event) => patch("language", event.target.value as AppSettings["language"])} className={inputCls}><option value="zh">中文</option><option value="en">English</option></select></SettingRow>
-            <ToggleRow label="显示 Loading 动画" checked={draft.loading_bird} onChange={(value) => patch("loading_bird", value)} />
-            <SettingRow label="点击托盘图标"><select value={draft.tray_click} onChange={(event) => patch("tray_click", event.target.value as AppSettings["tray_click"])} className={inputCls}><option value="panel">打开 Quick Panel</option><option value="window">打开主窗口</option></select></SettingRow>
-            <SettingRow label="Quick Panel 快捷键"><input value={draft.quick_panel_shortcut} onChange={(event) => patch("quick_panel_shortcut", event.target.value)} placeholder="例如 Cmd+Shift+M" className={inputCls} /></SettingRow>
-            <ToggleRow label="Panel 显示 Artifacts" checked={draft.panel_artifacts} onChange={(value) => patch("panel_artifacts", value)} />
-            <ToggleRow label="显示菜单栏图标" checked={draft.bar_icon} onChange={(value) => patch("bar_icon", value)} />
-            <ToggleRow label="开机启动" checked={draft.open_at_login} onChange={(value) => patch("open_at_login", value)} />
-            <ToggleRow label="暂停 Gateway" description="暂停后 Agent 使用自己的配置。" checked={draft.gateway_paused} onChange={(value) => patch("gateway_paused", value)} />
-            <ToggleRow label="退出前询问" checked={draft.quit_ask} onChange={(value) => patch("quit_ask", value)} />
-            <ToggleRow label="退出时恢复 Agent 配置" checked={draft.restore_agents_on_quit} onChange={(value) => patch("restore_agents_on_quit", value)} />
-            <ToggleRow label="显示在 Dock" checked={draft.dock} onChange={(value) => patch("dock", value)} />
-            <ToggleRow label="轻量模式" checked={draft.lightweight} onChange={(value) => patch("lightweight", value)} />
-            <ToggleRow label="运行时保持唤醒" checked={draft.keep_awake} onChange={(value) => patch("keep_awake", value)} />
-            <ToggleRow label="检测 WSL 中的 Agent" checked={draft.wsl_agents} onChange={(value) => patch("wsl_agents", value)} />
-            <SettingRow label="Session 终端"><input value={draft.session_terminal} onChange={(event) => patch("session_terminal", event.target.value)} placeholder="系统默认终端" className={inputCls} /></SettingRow>
-            <ToggleRow label="GPU 渲染" checked={draft.gpu_rendering} onChange={(value) => patch("gpu_rendering", value)} />
-          </SettingsCard>
         </div>
       )}
 
