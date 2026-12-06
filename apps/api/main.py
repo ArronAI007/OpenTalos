@@ -283,10 +283,15 @@ async def _otlp_loop(control: ControlPlaneStore) -> None:
 async def _session_usage_loop(control: ControlPlaneStore) -> None:
     interval = max(
         30.0,
-        float(os.environ.get("OPENTALOS_SESSION_USAGE_INTERVAL_SECONDS", "120")),
+        float(os.environ.get("OPENTALOS_SESSION_USAGE_INTERVAL_SECONDS", "300")),
     )
     scanner = SessionUsageScanner()
     usage = GatewayRequestLog(control.path)
+    # Do not compete with the first page load: the ledger already has the
+    # previous scan's rows, and a new scan can take seconds on large homes.
+    await asyncio.sleep(
+        max(5.0, float(os.environ.get("OPENTALOS_SESSION_USAGE_START_DELAY_SECONDS", "60")))
+    )
     while True:
         try:
             rows = await asyncio.to_thread(scanner.scan)

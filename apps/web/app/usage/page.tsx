@@ -70,6 +70,7 @@ export default function UsagePage() {
   const [sessionRequests, setSessionRequests] = useState<GatewayRequestRow[]>([]);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [usageTick, setUsageTick] = useState(0);
 
   useEffect(() => {
     Promise.allSettled([
@@ -104,10 +105,13 @@ export default function UsagePage() {
       if (nextSettings.status === "fulfilled") setSettings(nextSettings.value);
       if (control.status === "rejected" && gateway.status === "rejected") {
         setError("无法加载用量数据");
+        window.setTimeout(() => setUsageTick((value) => value + 1), 3000);
+      } else {
+        setError(null);
       }
     }
     );
-  }, []);
+  }, [usageTick]);
 
   useEffect(() => {
     listSessions({ limit: 50 })
@@ -244,8 +248,8 @@ export default function UsagePage() {
         setHeatMonths(months);
       })
       .catch(() => {
-        setRequestPage(null);
-        setReport(null);
+        // Keep whatever was already rendered; the API may still be warming up.
+        window.setTimeout(() => setRequestTick((value) => value + 1), 3000);
       });
   }, [requestPeriod, customStart, customEnd, requestStatus, requestQuery, requestOffset, requestTick]);
 
