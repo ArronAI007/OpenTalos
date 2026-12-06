@@ -519,6 +519,7 @@ def create_model_control_router(
                     "id": f"{row['agent']}:{sid}",
                     "agent": row["agent"],
                     "models": set(),
+                    "model_tokens": {},
                     "account_name": row["account_name"],
                     "requests": 0,
                     "input_tokens": 0,
@@ -532,7 +533,9 @@ def create_model_control_router(
                     "finished_at": row["finished_at"],
                 },
             )
-            item["models"].add(row["model_resolved"] or "unknown")
+            model_name = row["model_resolved"] or "unknown"
+            item["models"].add(model_name)
+            item["model_tokens"][model_name] = item["model_tokens"].get(model_name, 0) + total(row)
             item["requests"] += int(row["requests"])
             item["input_tokens"] += int(row["input_tokens"])
             item["output_tokens"] += int(row["output_tokens"])
@@ -609,12 +612,11 @@ def create_model_control_router(
         tool_week_map: dict[tuple[str, str], int] = {}
         for item in allowed.values():
             meta = meta_by_id.get(item["session_id"]) or {}
-            for name in item["models"]:
+            for name, model_tokens in item["model_tokens"].items():
                 value = model_map.setdefault(name, {"model": name, "sessions": 0, "requests": 0, "tokens": 0, "cost_usd": 0.0})
                 value["sessions"] += 1
-                value["requests"] += item["requests"]
-                value["tokens"] += item["tokens"]
-                value["cost_usd"] += item["cost_usd"]
+                value["tokens"] += int(model_tokens)
+                value["cost_usd"] += item["cost_usd"] * (int(model_tokens) / item["tokens"] if item["tokens"] else 0)
             proj = item["project"]
             value = project_map.setdefault(proj, {"project": proj, "sessions": 0, "tokens": 0, "cost_usd": 0.0})
             value["sessions"] += 1
