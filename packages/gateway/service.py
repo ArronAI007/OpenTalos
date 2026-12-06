@@ -81,6 +81,9 @@ class GatewayService:
         price = self.store.get_model_price(model_id)
         currency = self.store.get_price_currency()
         if price is None:
+            env_cost = estimate_cost(model_id, usage)
+            if env_cost is not None:
+                return env_cost, currency
             from model_platform.pricing import estimate_cost as estimate_default_cost
 
             return (

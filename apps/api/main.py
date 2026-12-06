@@ -28,6 +28,7 @@ from agent_platform import (  # noqa: E402
     AgentPlatformService,
     AgentPlatformStore,
     LocalSessionService,
+    SessionUsageScanner,
     load_catalog,
 )
 from agent_platform_routes import create_agent_platform_router  # noqa: E402
