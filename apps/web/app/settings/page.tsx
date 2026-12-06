@@ -1007,10 +1007,12 @@ function SettingsCard({
   children: React.ReactNode;
 }) {
   return (
-    <section className="border-b border-border pb-4 last:border-0">
-      {title && <h2 className="text-sm font-medium">{title}</h2>}
-      {description && <p className="mt-1 text-xs text-text-secondary">{description}</p>}
-      <div className="mt-2 divide-y divide-border">{children}</div>
+    <section className="space-y-2">
+      {title && <h2 className="px-1 text-sm font-medium">{title}</h2>}
+      {description && <p className="px-1 text-xs text-text-secondary">{description}</p>}
+      <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface [&>*]:px-4 [&>*]:py-3">
+        {children}
+      </div>
     </section>
   );
 }
@@ -1025,7 +1027,7 @@ function SettingRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+    <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0">
         <p className="text-sm">{label}</p>
         {description && <p className="mt-0.5 text-xs text-text-secondary">{description}</p>}
@@ -1058,7 +1060,7 @@ function ToggleRow({
 
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between gap-3 py-3">
+    <div className="flex items-center justify-between gap-3">
       <span className="text-sm text-text-secondary">{label}</span>
       <span className="max-w-[65%] truncate font-mono text-xs">{value}</span>
     </div>
@@ -1077,7 +1079,7 @@ function LinkRow({
   return (
     <Link
       href={href}
-      className="flex items-center justify-between gap-3 px-1 py-3 text-sm hover:bg-sidebar"
+      className="flex items-center justify-between gap-3 text-sm hover:bg-sidebar"
     >
       <span>{label}</span>
       <span className="max-w-[65%] truncate text-xs text-text-secondary">{value} →</span>
