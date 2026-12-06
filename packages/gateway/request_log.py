@@ -578,7 +578,7 @@ class GatewayRequestLog:
                 " strftime('%w', created_at) AS weekday,"
                 " CAST(substr(created_at, 12, 2) AS INTEGER) AS hour,"
                 " COUNT(*) AS requests,"
-                " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0) AS total_tokens"
+                " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens"
                 f" FROM gateway_requests{where}"
                 " GROUP BY session_id, client_name, weekday, hour",
                 values,
@@ -586,7 +586,7 @@ class GatewayRequestLog:
             models = connection.execute(
                 "SELECT model_resolved, provider,"
                 " COUNT(*) AS requests, COUNT(DISTINCT session_id) AS sessions,"
-                " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0) AS total_tokens,"
+                " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd"
                 f" FROM gateway_requests{where}"
                 " GROUP BY model_resolved, provider ORDER BY total_tokens DESC",

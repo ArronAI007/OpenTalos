@@ -507,7 +507,7 @@ def create_model_control_router(
             meta_by_id.setdefault(item["session_id"], item)
 
         def total(row: dict) -> int:
-            return int(row["input_tokens"]) + int(row["output_tokens"]) + int(row["cached_tokens"]) + int(row["cache_write_tokens"])
+            return int(row["input_tokens"]) + int(row["output_tokens"])
 
         sessions: dict[str, dict] = {}
         for row in raw["session_rows"]:
@@ -602,7 +602,7 @@ def create_model_control_router(
             item["tokens"] += int(row["total_tokens"])
         daily = []
         for item in sorted(daily_map.values(), key=lambda value: value["day"]):
-            daily.append({**item, "sessions": len(item["sessions"]), "tokens": item["input_tokens"] + item["output_tokens"] + item["cached_tokens"] + item["cache_write_tokens"]})
+            daily.append({**item, "sessions": len(item["sessions"]), "tokens": item["input_tokens"] + item["output_tokens"]})
         hourly = [{**item, "sessions": len(item["sessions"])} for item in hourly_map.values()]
 
         model_map: dict[str, dict] = {}
