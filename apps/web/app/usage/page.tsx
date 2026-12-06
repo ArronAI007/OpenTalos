@@ -288,6 +288,17 @@ export default function UsagePage() {
     current.cost_usd += row.cost_usd;
     groups.set(key, current);
   }
+  const activeBuckets = [...bucketGroups.keys()].sort();
+  if (activeBuckets.length > 1) {
+    const cursor = new Date(`${activeBuckets[0]}:00:00`);
+    const last = new Date(`${activeBuckets[activeBuckets.length - 1]}:00:00`);
+    while (cursor <= last) {
+      const pad = (value: number) => String(value).padStart(2, "0");
+      const key = `${cursor.getFullYear()}-${pad(cursor.getMonth() + 1)}-${pad(cursor.getDate())}T${pad(cursor.getHours())}`;
+      if (!bucketGroups.has(key)) bucketGroups.set(key, new Map());
+      cursor.setHours(cursor.getHours() + 1);
+    }
+  }
   const chartRows = [...bucketGroups.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([bucket, groups]) => {
@@ -340,6 +351,11 @@ export default function UsagePage() {
           ? `${axisLabel(value)} B`
           : formatNumber(value);
   const tickEvery = Math.max(1, Math.ceil(chartRows.length / 6));
+  const multiDay = new Set(chartRows.map((row) => row.bucket.slice(0, 10))).size > 1;
+  const xLabel = (bucket: string) =>
+    bucket.length === 13
+      ? multiDay ? `${bucket.slice(5, 10)} ${bucket.slice(11, 13)}:00` : `${bucket.slice(11, 13)}:00`
+      : bucket.slice(5);
   const tooltipValue = (value: number) =>
     chartMetric === "cost"
       ? formatMoney(value)
@@ -575,7 +591,7 @@ export default function UsagePage() {
                   <div className="absolute inset-x-0 bottom-0 flex h-4 gap-1 px-1 text-[10px] text-text-secondary">
                     {chartRows.map((row, index) => (
                       <div key={row.bucket} className="max-w-10 flex-1 text-center">
-                        {index % tickEvery === 0 ? (row.bucket.length === 13 ? `${row.bucket.slice(-2)}:00` : row.bucket.slice(5)) : ""}
+                        {index % tickEvery === 0 ? xLabel(row.bucket) : ""}
                       </div>
                     ))}
                   </div>
