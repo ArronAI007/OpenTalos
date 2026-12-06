@@ -781,7 +781,7 @@ export default function UsagePage() {
 
 
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-text-secondary">推理强度「默认」表示请求没有指定；「未记录」表示会话日志不含该字段。</p>
+          <p className="text-xs text-text-secondary">推理强度「默认」表示请求没有指定；首字耗时「未记录」表示会话日志不含该字段；非流式请求显示「非流式」。</p>
           <div className="flex items-center gap-1 rounded-lg border border-border bg-surface p-0.5">
             <span className="px-2 text-[10px] text-text-secondary">表格缩放</span>
             {[70, 80, 90, 100].map((zoom) => (
