@@ -317,6 +317,28 @@ class SessionMetadataScanner:
 
 _DEFAULT_SCANNER: SessionMetadataScanner | None = None
 _LAST_RESULT: list[dict[str, Any]] | None = None
+_CACHE_PATH = Path.home() / ".cache" / "opentalos" / "session-metadata.json"
+
+
+def _load_cache() -> list[dict[str, Any]] | None:
+    try:
+        if time.time() - _CACHE_PATH.stat().st_mtime > 3600:
+            return None
+        value = json.loads(_CACHE_PATH.read_text(encoding="utf-8"))
+        return value if isinstance(value, list) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _save_cache(value: list[dict[str, Any]]) -> None:
+    try:
+        _CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _CACHE_PATH.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+_LAST_RESULT = _load_cache()
 
 
 def scan_session_metadata(home: Path | None = None) -> list[dict[str, Any]]:
@@ -324,6 +346,7 @@ def scan_session_metadata(home: Path | None = None) -> list[dict[str, Any]]:
     if home is not None or _DEFAULT_SCANNER is None:
         _DEFAULT_SCANNER = SessionMetadataScanner(home)
     _LAST_RESULT = _DEFAULT_SCANNER.scan()
+    _save_cache(_LAST_RESULT)
     return _LAST_RESULT
 
 
