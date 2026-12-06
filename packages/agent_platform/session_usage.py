@@ -96,7 +96,7 @@ class SessionUsageScanner:
         self.home = Path(home or Path.home()).expanduser()
         self._cache: dict[str, tuple[int, int, list[dict[str, Any]]]] = {}
 
-    def scan(self) -> list[dict[str, Any]]:
+    def scan(self, *, only_changed: bool = False) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
         for source, paths, parser in (
             ("codex", self._codex_paths(), self._codex_rows),
@@ -111,7 +111,8 @@ class SessionUsageScanner:
                 key = str(path)
                 cached = self._cache.get(key)
                 if cached and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
-                    rows.extend(cached[2])
+                    if not only_changed:
+                        rows.extend(cached[2])
                     continue
                 try:
                     parsed = parser(path)

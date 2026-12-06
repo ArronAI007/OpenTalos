@@ -294,7 +294,7 @@ async def _session_usage_loop(control: ControlPlaneStore) -> None:
     )
     while True:
         try:
-            rows = await asyncio.to_thread(scanner.scan)
+            rows = await asyncio.to_thread(scanner.scan, only_changed=True)
             await asyncio.to_thread(usage.import_session_usage, rows)
             prices = {item["model_id"]: item for item in control.list_model_prices()}
             await asyncio.to_thread(
