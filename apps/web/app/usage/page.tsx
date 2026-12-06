@@ -76,6 +76,13 @@ export default function UsagePage() {
   const [usageTick, setUsageTick] = useState(0);
 
   useEffect(() => {
+    const timer = window.setInterval(() => {
+      setRequestTick((value) => value + 1);
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
     const element = tableWrapRef.current;
     if (!element) return;
     const updateScale = () => {
