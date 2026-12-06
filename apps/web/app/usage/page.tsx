@@ -56,6 +56,7 @@ export default function UsagePage() {
   const [chartType, setChartType] = useState<"bar" | "line">("bar");
   const [splitBy, setSplitBy] = useState<"model" | "provider" | "agent">("model");
   const [heatDays, setHeatDays] = useState<Array<{ day: string; tokens: number; requests: number; cost: number }>>([]);
+  const [heatMonths, setHeatMonths] = useState<Array<{ column: number; label: string }>>([]);
   const [requestPeriod, setRequestPeriod] = useState<"today" | "24h" | "7d" | "30d" | "all" | "custom">("7d");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
@@ -229,6 +230,14 @@ export default function UsagePage() {
           });
         }
         setHeatDays(days);
+        const months: Array<{ column: number; label: string }> = [];
+        days.forEach((item, index) => {
+          const date = new Date(`${item.day}T00:00:00`);
+          if (index === 0 || date.getDate() === 1) {
+            months.push({ column: Math.floor(index / 7), label: `${date.getMonth() + 1}月` });
+          }
+        });
+        setHeatMonths(months);
       })
       .catch(() => {
         setRequestPage(null);
@@ -361,6 +370,7 @@ export default function UsagePage() {
           <a href={usageCsvUrl()} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">导出 CSV</a>
         </div>
 
+        <p className="mb-2 text-xs text-text-secondary">统计网关调用与会话日志调用；本地拒绝的请求不计入汇总。</p>
         <div className="mb-3 grid overflow-hidden rounded-lg border border-border bg-surface sm:grid-cols-2 xl:grid-cols-5">
           <div className="px-4 py-4">
             <p className="text-xs text-text-secondary">Token</p>
@@ -451,10 +461,25 @@ export default function UsagePage() {
               ))}
             </div>
           </div>
-          <div className="grid grid-flow-col grid-rows-7 gap-0.5 overflow-x-auto">
-            {heatDays.map((item) => (
-              <div key={item.day} title={`${item.day}: ${formatNumber(heatValue(item))}`} className="h-2.5 w-2.5 rounded-[2px] bg-accent" style={{ opacity: heatValue(item) ? 0.25 + (heatValue(item) / heatMax) * 0.75 : 0.08 }} />
-            ))}
+          <div className="flex gap-2">
+            <div className="flex h-[74px] flex-col justify-between text-[9px] text-text-secondary">
+              <span>周一</span>
+              <span>周三</span>
+              <span>周五</span>
+              <span>周日</span>
+            </div>
+            <div className="min-w-0 flex-1 overflow-x-auto">
+              <div className="mb-1 grid grid-cols-[repeat(53,minmax(0,1fr))] text-[9px] text-text-secondary">
+                {Array.from({ length: 53 }, (_, column) => (
+                  <span key={column}>{heatMonths.find((month) => month.column === column)?.label ?? ""}</span>
+                ))}
+              </div>
+              <div className="grid grid-flow-col grid-rows-7 gap-0.5">
+                {heatDays.map((item) => (
+                  <div key={item.day} title={`${item.day}: ${formatNumber(heatValue(item))}`} className="h-2.5 w-2.5 rounded-[2px] bg-accent" style={{ opacity: heatValue(item) ? 0.25 + (heatValue(item) / heatMax) * 0.75 : 0.08 }} />
+                ))}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -526,7 +551,7 @@ export default function UsagePage() {
 
 
         <div className="overflow-x-auto rounded-lg border border-border bg-surface">
-          <table className="w-full min-w-[1200px] text-xs">
+          <table className="w-full min-w-[1680px] text-xs">
             <thead>
               <tr className="border-b border-border text-left text-text-secondary">
                 <th className="px-3 py-2 font-medium">时间</th>
