@@ -554,7 +554,6 @@ export default function SettingsPage() {
               <SettingRow label="刷新间隔" description="自动模式下的读取间隔，单位分钟。">
                 <input type="number" min={1} max={1440} value={draft.quota_refresh_minutes} onChange={(event) => patch("quota_refresh_minutes", Number(event.target.value))} className={`${inputCls} w-24`} />
               </SettingRow>
-              <p className="text-xs text-text-secondary">自动刷新在 API 进程内运行；仅手动时可在供应商账号卡片点“刷新余额”。</p>
             </SettingsCard>
 
             <SettingsCard title="菜单栏与高级" description="对齐 Magpie 的额度显示和高级选项。">
@@ -865,9 +864,6 @@ export default function SettingsPage() {
                 }}
               />
             </div>
-            <p className="mt-3 text-xs text-text-secondary">
-              设置备份不包含 API Key、Provider 凭证或 Agent 配置；这些在资源库和供应商页面各自备份。
-            </p>
           </SettingsCard>
           <SettingsCard title="Agent 与资源备份" description="配置、技能、MCP 和资源的版本化备份。">
             <LinkRow label="资源库" value="技能、MCP、记忆、插件和备份" href="/resources" />
@@ -878,7 +874,6 @@ export default function SettingsPage() {
             <SettingRow label="同步方式"><select value={draft.sync_provider} onChange={(event) => patch("sync_provider", event.target.value)} className={inputCls}><option value="">未启用</option><option value="webdav">WebDAV</option><option value="s3">S3 兼容</option><option value="github">加密 GitHub</option></select></SettingRow>
             <LinkRow label="备份归档" value="导出/导入 Agent 与资源备份" href="/resources" />
             <LinkRow label="设置备份" value="当前页导出/导入设置 JSON" href="/settings" />
-            <p className="text-xs text-text-secondary">同步服务当前保存偏好；远端连接配置将在后续版本接入。</p>
           </SettingsCard>
         </div>
       )}
@@ -939,9 +934,6 @@ export default function SettingsPage() {
             <InfoRow label="界面" value="Next.js + Python/FastAPI" />
             <InfoRow label="数据目录" value={release?.data_dir ?? "本机"} />
             <InfoRow label="Gateway" value={GATEWAY_URL.replace(/^https?:\/\//, "")} />
-            <p className="mt-3 text-xs text-text-secondary">
-              DeepResearch、AgentRL、Agent 评估保持为独立工作台。
-            </p>
           </SettingsCard>
         </div>
       )}
@@ -1000,7 +992,6 @@ const inputCls =
 
 function SettingsCard({
   title,
-  description,
   children,
 }: {
   title?: string;
@@ -1010,7 +1001,6 @@ function SettingsCard({
   return (
     <section className="space-y-2">
       {title && <h2 className="px-1 text-sm font-medium">{title}</h2>}
-      {description && <p className="px-1 text-xs text-text-secondary">{description}</p>}
       <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface [&>*]:px-4 [&>*]:py-3">
         {children}
       </div>
@@ -1020,7 +1010,6 @@ function SettingsCard({
 
 function SettingRow({
   label,
-  description,
   children,
 }: {
   label: string;
@@ -1031,7 +1020,6 @@ function SettingRow({
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0">
         <p className="text-sm">{label}</p>
-        {description && <p className="mt-0.5 text-xs text-text-secondary">{description}</p>}
       </div>
       <div className="w-full sm:w-auto sm:min-w-[220px]">{children}</div>
     </div>

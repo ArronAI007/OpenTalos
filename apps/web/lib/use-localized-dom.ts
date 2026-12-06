@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 
 export type Language = "zh" | "en";
 
@@ -169,11 +169,14 @@ export function useLocalizedDom(
   rootRef: RefObject<HTMLElement | null>,
   language: Language
 ) {
+  const originalsRef = useRef(new WeakMap<Text, string>());
+  const attrOriginalsRef = useRef(new WeakMap<Element, Map<string, string>>());
+
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    const originals = new WeakMap<Text, string>();
-    const attrOriginals = new WeakMap<Element, Map<string, string>>();
+    const originals = originalsRef.current;
+    const attrOriginals = attrOriginalsRef.current;
 
     const translateText = (node: Text) => {
       if (!originals.has(node)) originals.set(node, node.data);
