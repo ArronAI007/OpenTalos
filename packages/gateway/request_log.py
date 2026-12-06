@@ -340,6 +340,24 @@ class GatewayRequestLog:
             return [dict(row) for row in rows]
 
         with self._connect() as connection:
+            def grouped_series(expression: str) -> list[dict[str, Any]]:
+                rows = connection.execute(
+                    f"SELECT {expression} AS bucket,"
+                    " model_resolved, provider, client_name,"
+                    " COUNT(*) AS requests,"
+                    " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens,"
+                    " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
+                    " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                    " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                    " COALESCE(SUM(duration_ms), 0) AS duration_ms,"
+                    " COALESCE(SUM(cost_usd), 0) AS cost_usd"
+                    f" FROM gateway_requests{where}"
+                    f" GROUP BY {expression}, model_resolved, provider, client_name"
+                    " ORDER BY bucket",
+                    values,
+                ).fetchall()
+                return [dict(row) for row in rows]
+
             summary = connection.execute(
                 "SELECT COUNT(*) AS requests,"
                 " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
@@ -390,6 +408,8 @@ class GatewayRequestLog:
             "hourly": aggregate("substr(created_at, 1, 13)"),
             "daily": aggregate("substr(created_at, 1, 10)"),
             "heatmap": [dict(row) for row in heat_rows],
+            "daily_series": grouped_series("substr(created_at, 1, 10)"),
+            "hourly_series": grouped_series("substr(created_at, 1, 13)"),
             "breakdown": [dict(row) for row in breakdown_rows],
         }
 

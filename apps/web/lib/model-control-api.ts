@@ -682,11 +682,27 @@ export interface UsageReportBucket {
   cost_usd: number;
 }
 
+export interface UsageReportSeriesRow {
+  bucket: string;
+  model_resolved: string | null;
+  provider: string | null;
+  client_name: string | null;
+  requests: number;
+  total_tokens: number;
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens: number;
+  duration_ms: number;
+  cost_usd: number;
+}
+
 export interface UsageReport {
   summary: UsageRequestSummary;
   hourly: UsageReportBucket[];
   daily: UsageReportBucket[];
   heatmap: UsageReportBucket[];
+  daily_series: UsageReportSeriesRow[];
+  hourly_series: UsageReportSeriesRow[];
   breakdown: Array<{
     model_resolved: string | null;
     provider: string | null;

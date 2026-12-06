@@ -220,3 +220,6 @@ def test_usage_report_aggregates_hourly_daily_and_breakdown(tmp_path: Path) -> N
     assert sum(item["requests"] for item in report["daily"]) == 3
     assert report["breakdown"][0]["total_tokens"] >= 30
     assert any(item["bucket"] for item in report["heatmap"])
+    assert sum(item["requests"] for item in report["hourly_series"]) == 3
+    assert sum(item["requests"] for item in report["daily_series"]) == 3
+    assert {item["model_resolved"] for item in report["hourly_series"]} == {"gpt-4o", "claude"}

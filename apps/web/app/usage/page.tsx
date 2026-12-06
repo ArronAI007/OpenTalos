@@ -54,7 +54,7 @@ export default function UsagePage() {
   const [report, setReport] = useState<UsageReport | null>(null);
   const [chartMetric, setChartMetric] = useState<"tokens" | "cost" | "requests" | "speed" | "traffic">("tokens");
   const [chartType, setChartType] = useState<"bar" | "line">("bar");
-  const [splitBy, setSplitBy] = useState<"model" | "provider" | "agent">("model");
+  const [splitBy, setSplitBy] = useState<"model" | "model_provider" | "provider" | "agent">("model");
   const [heatDays, setHeatDays] = useState<Array<{ day: string; tokens: number; requests: number; cost: number }>>([]);
   const [heatMonths, setHeatMonths] = useState<Array<{ column: number; label: string }>>([]);
   const [requestPeriod, setRequestPeriod] = useState<"today" | "24h" | "7d" | "30d" | "all" | "custom">("7d");
@@ -247,36 +247,98 @@ export default function UsagePage() {
 
   const requestRows = requestPage?.requests ?? [];
   const requestSummary = report?.summary ?? requestPage?.summary;
-  const chartRows = report
+  const seriesRows = report
     ? requestPeriod === "today" || requestPeriod === "24h"
-      ? report.hourly
-      : report.daily
+      ? report.hourly_series
+      : report.daily_series
     : [];
-  const chartValue = (row: (typeof chartRows)[number]) =>
+  const seriesGroup = (row: (typeof seriesRows)[number]) =>
+    splitBy === "provider"
+      ? row.provider ?? "未指定供应商"
+      : splitBy === "agent"
+        ? row.client_name ?? "未指定 Agent"
+        : splitBy === "model_provider"
+          ? `${row.model_resolved ?? "未指定模型"} · ${row.provider ?? "未指定供应商"}`
+          : row.model_resolved ?? "未指定模型";
+  const metricValue = (row: { total_tokens: number; cost_usd: number; requests: number; output_tokens: number; duration_ms: number }) =>
     chartMetric === "cost"
       ? row.cost_usd
       : chartMetric === "requests"
         ? row.requests
         : chartMetric === "speed"
-          ? row.duration_ms > 0
-            ? row.output_tokens / (row.duration_ms / 1000)
-            : 0
+          ? row.duration_ms > 0 ? row.output_tokens / (row.duration_ms / 1000) : 0
           : chartMetric === "traffic"
             ? row.total_tokens * 4
             : row.total_tokens;
-  const chartMax = Math.max(...chartRows.map(chartValue), 1);
+  const bucketGroups = new Map<string, Map<string, {
+    requests: number; total_tokens: number; input_tokens: number; output_tokens: number;
+    cached_tokens: number; duration_ms: number; cost_usd: number;
+  }>>();
+  for (const row of seriesRows) {
+    const key = seriesGroup(row);
+    let groups = bucketGroups.get(row.bucket);
+    if (!groups) {
+      groups = new Map();
+      bucketGroups.set(row.bucket, groups);
+    }
+    const current = groups.get(key) ?? { requests: 0, total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, duration_ms: 0, cost_usd: 0 };
+    current.requests += row.requests;
+    current.total_tokens += row.total_tokens;
+    current.input_tokens += row.input_tokens;
+    current.output_tokens += row.output_tokens;
+    current.cached_tokens += row.cached_tokens;
+    current.duration_ms += row.duration_ms;
+    current.cost_usd += row.cost_usd;
+    groups.set(key, current);
+  }
+  const chartRows = [...bucketGroups.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([bucket, groups]) => {
+      const segments = [...groups.entries()].map(([label, values]) => ({ label, values, value: metricValue(values) }));
+      return { bucket, segments, total: segments.reduce((sum, segment) => sum + segment.value, 0) };
+    });
+  const chartMax = Math.max(...chartRows.map((row) => row.total), 1);
+  const groupTotals = new Map<string, {
+    requests: number; total_tokens: number; input_tokens: number; output_tokens: number;
+    cached_tokens: number; duration_ms: number; cost_usd: number;
+  }>();
+  for (const row of seriesRows) {
+    const key = seriesGroup(row);
+    const current = groupTotals.get(key) ?? { requests: 0, total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, duration_ms: 0, cost_usd: 0 };
+    current.requests += row.requests;
+    current.total_tokens += row.total_tokens;
+    current.input_tokens += row.input_tokens;
+    current.output_tokens += row.output_tokens;
+    current.cached_tokens += row.cached_tokens;
+    current.duration_ms += row.duration_ms;
+    current.cost_usd += row.cost_usd;
+    groupTotals.set(key, current);
+  }
+  const chartGroups = [...groupTotals.entries()]
+    .map(([label, values]) => ({ label, values, value: metricValue(values) }))
+    .sort((a, b) => b.value - a.value);
+  const topGroupValue = Math.max(...chartGroups.map((group) => group.value), 1);
+  const chartColors = ["#5b5bd6", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#a855f7"];
+  const axisLabel = (value: number) => {
+    if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1)}B`;
+    if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(0)}M`;
+    if (value >= 1_000) return `${(value / 1_000).toFixed(value >= 10_000 ? 0 : 1)}K`;
+    return value.toFixed(0);
+  };
+  const axisTicks = [1, 0.75, 0.5, 0.25, 0];
+  const totalGroupValue = chartGroups.reduce((sum, group) => sum + group.value, 0);
+  const metricLabel = (value: number) =>
+    chartMetric === "cost"
+      ? formatMoney(value)
+      : chartMetric === "speed"
+        ? `${value.toFixed(1)} tok/s`
+        : chartMetric === "traffic"
+          ? `${axisLabel(value)} B`
+          : formatNumber(value);
+  const tickEvery = Math.max(1, Math.ceil(chartRows.length / 6));
   const heatValue = (item: (typeof heatDays)[number]) =>
     chartMetric === "requests" ? item.requests : chartMetric === "cost" ? item.cost : item.tokens;
   const heatMax = Math.max(...heatDays.map(heatValue), 1);
-  const splitRows = report?.breakdown ?? [];
-  const splitValue = (row: (typeof splitRows)[number]) =>
-    chartMetric === "cost" ? row.cost_usd : row.total_tokens;
-  const splitLabel = (row: (typeof splitRows)[number]) =>
-    splitBy === "provider"
-      ? row.provider ?? "—"
-      : splitBy === "agent"
-        ? row.client_name ?? "—"
-        : row.model_resolved ?? "—";
 
   return (
     <section className="p-6">
@@ -403,53 +465,99 @@ export default function UsagePage() {
           </div>
         </div>
 
-        <div className="mb-3 rounded-lg border border-border bg-surface p-3">
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            {(["tokens", "cost", "requests", "speed", "traffic"] as const).map((metric) => (
-              <button key={metric} type="button" onClick={() => setChartMetric(metric)} className={`rounded-lg border px-2.5 py-1 text-xs ${chartMetric === metric ? "border-accent text-accent" : "border-border text-text-secondary"}`}>
-                {{ tokens: "Token", cost: "费用", requests: "请求", speed: "速度", traffic: "流量" }[metric]}
+        <div className="mb-3 rounded-lg border border-border bg-surface p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex rounded-lg border border-border bg-sidebar p-0.5">
+              {(["tokens", "cost", "requests", "speed", "traffic"] as const).map((metric) => (
+                <button key={metric} type="button" onClick={() => setChartMetric(metric)} className={`rounded-md px-3 py-1 text-xs ${chartMetric === metric ? "bg-surface font-medium shadow-sm" : "text-text-secondary hover:text-text"}`}>
+                  {{ tokens: "Token", cost: "费用", requests: "请求", speed: "速度", traffic: "流量" }[metric]}
+                </button>
+              ))}
+            </div>
+            <div className="flex rounded-lg border border-border bg-sidebar p-0.5">
+              <button type="button" onClick={() => setChartType("bar")} className={`rounded-md px-2 py-1 ${chartType === "bar" ? "bg-surface shadow-sm" : "text-text-secondary"}`} title="柱状图">
+                <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="currentColor"><rect x="2" y="7" width="3" height="7" rx="1" /><rect x="7" y="3" width="3" height="11" rx="1" /><rect x="12" y="9" width="2" height="5" rx="1" /></svg>
               </button>
-            ))}
-            <button type="button" onClick={() => setChartType(chartType === "bar" ? "line" : "bar")} className="rounded-lg border border-border px-2.5 py-1 text-xs">{chartType === "bar" ? "柱状图" : "折线图"}</button>
-            <span className="flex-1" />
-            <select value={splitBy} onChange={(event) => setSplitBy(event.target.value as typeof splitBy)} className="rounded-lg border border-border bg-surface px-2 py-1 text-xs">
-              <option value="model">拆分：模型</option>
-              <option value="provider">拆分：供应商</option>
-              <option value="agent">拆分：Agent</option>
-            </select>
+              <button type="button" onClick={() => setChartType("line")} className={`rounded-md px-2 py-1 ${chartType === "line" ? "bg-surface shadow-sm" : "text-text-secondary"}`} title="折线图">
+                <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M2 12l4-5 3 3 5-7" /></svg>
+              </button>
+            </div>
+            <span className="ml-1 text-xs text-text-secondary">拆分维度</span>
+            <div className="flex flex-wrap gap-1">
+              {(["model", "model_provider", "provider", "agent"] as const).map((dimension) => (
+                <button key={dimension} type="button" onClick={() => setSplitBy(dimension)} className={`rounded-lg px-2.5 py-1 text-xs ${splitBy === dimension ? "bg-sidebar font-medium" : "text-text-secondary"}`}>
+                  {{ model: "模型", model_provider: "模型 · 供应商", provider: "供应商", agent: "Agent" }[dimension]}
+                </button>
+              ))}
+            </div>
           </div>
-          {chartType === "bar" ? (
-            <div className="flex h-48 items-end gap-1">
-              {chartRows.map((row) => {
-                const value = chartValue(row);
+
+          <div className="mt-4 flex flex-col gap-6 lg:flex-row">
+            <div className="min-w-0 flex-1">
+              <div className="flex h-60 gap-2">
+                <div className="flex w-10 flex-col justify-between pb-5 text-right text-[10px] tabular-nums text-text-secondary">
+                  {axisTicks.map((tick) => <span key={tick}>{axisLabel(chartMax * tick)}</span>)}
+                </div>
+                <div className="relative min-w-0 flex-1">
+                  <div className="absolute inset-x-0 bottom-5 top-0 flex flex-col justify-between">
+                    {axisTicks.map((tick) => <div key={tick} className="border-t border-dashed border-border/70" />)}
+                  </div>
+                  {chartType === "bar" ? (
+                    <div className="absolute inset-x-0 bottom-5 top-0 flex items-end gap-1 px-1">
+                      {chartRows.map((row) => (
+                        <div key={row.bucket} className="flex h-full flex-1 items-end" title={`${row.bucket}: ${metricLabel(row.total)}`}>
+                          <div className="flex w-full flex-col-reverse overflow-hidden rounded-t-sm">
+                            {row.segments.map((segment) => {
+                              const colorIndex = chartGroups.findIndex((group) => group.label === segment.label);
+                              return <div key={segment.label} style={{ height: `${(segment.value / chartMax) * 100}%`, backgroundColor: chartColors[Math.max(0, colorIndex) % chartColors.length] }} />;
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <svg viewBox="0 0 600 200" preserveAspectRatio="none" className="absolute inset-x-0 bottom-5 top-0 w-full text-accent">
+                      {chartRows.length > 1 && (
+                        <polyline fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" points={chartRows.map((row, index) => `${(index / (chartRows.length - 1)) * 600},${200 - (row.total / chartMax) * 195}`).join(" ")} />
+                      )}
+                    </svg>
+                  )}
+                  <div className="absolute inset-x-0 bottom-0 flex h-4 text-[10px] text-text-secondary">
+                    {chartRows.map((row, index) => (
+                      <div key={row.bucket} className="flex-1 text-center">
+                        {index % tickEvery === 0 ? (row.bucket.length === 13 ? `${row.bucket.slice(-2)}:00` : row.bucket.slice(5)) : ""}
+                      </div>
+                    ))}
+                  </div>
+                  {chartRows.length === 0 && <p className="absolute inset-0 flex items-center justify-center text-xs text-text-secondary">当前范围内没有请求。</p>}
+                </div>
+              </div>
+            </div>
+
+            <div className="w-full shrink-0 border-border lg:w-80 lg:border-l lg:pl-5">
+              {chartGroups.slice(0, 5).map((group, index) => {
+                const hitRate = group.values.input_tokens + group.values.cached_tokens > 0 ? group.values.cached_tokens / (group.values.input_tokens + group.values.cached_tokens) * 100 : 0;
                 return (
-                  <div key={row.bucket} className="flex flex-1 flex-col items-center gap-1" title={`${row.bucket}: ${value}`}>
-                    <div className="w-full rounded-sm bg-accent/70" style={{ height: `${Math.max(2, (value / chartMax) * 180)}px` }} />
-                    <span className="text-[9px] text-text-secondary">{row.bucket.slice(-2)}</span>
+                  <div key={group.label} className="mb-4 last:mb-0">
+                    <div className="flex items-center justify-between gap-3 text-sm">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: chartColors[index % chartColors.length] }} />
+                        <span className="truncate font-medium">{group.label}</span>
+                      </span>
+                      <span className="shrink-0 tabular-nums font-semibold">{metricLabel(group.value)}</span>
+                    </div>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sidebar">
+                      <div className="h-full rounded-full" style={{ width: `${(group.value / topGroupValue) * 100}%`, backgroundColor: chartColors[index % chartColors.length] }} />
+                    </div>
+                    <p className="mt-1.5 text-xs text-text-secondary">
+                      {group.values.requests} 个请求 · {formatMoney(group.values.cost_usd)} · 命中率 {hitRate.toFixed(1)}% · {totalGroupValue > 0 ? ((group.value / totalGroupValue) * 100).toFixed(0) : 0}%
+                    </p>
                   </div>
                 );
               })}
-              {chartRows.length === 0 && <p className="text-xs text-text-secondary">当前范围内没有请求。</p>}
+              {chartGroups.length === 0 && <p className="text-xs text-text-secondary">当前范围内没有请求。</p>}
             </div>
-          ) : (
-            <svg viewBox="0 0 600 180" className="h-48 w-full text-accent">
-              {chartRows.length > 1 && (
-                <polyline
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  points={chartRows.map((row, index) => `${(index / (chartRows.length - 1)) * 600},${180 - (chartValue(row) / chartMax) * 170}`).join(" ")}
-                />
-              )}
-            </svg>
-          )}
-          {splitRows.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-2 text-[10px] text-text-secondary">
-              {splitRows.slice(0, 6).map((row, index) => (
-                <span key={`${splitLabel(row)}-${index}`}>{splitLabel(row)}: {formatNumber(splitValue(row))}</span>
-              ))}
-            </div>
-          )}
+          </div>
         </div>
 
         <div className="mb-3 rounded-lg border border-border bg-surface p-3">
