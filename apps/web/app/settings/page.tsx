@@ -991,7 +991,7 @@ function applyAppearance(settings: AppSettings) {
 }
 
 const inputCls =
-  "w-full rounded-lg border border-border bg-transparent px-3 py-1.5 text-sm outline-none focus:border-text-secondary";
+  "w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-sm text-text outline-none focus:border-text-secondary";
 
 function SettingsCard({
   title,
