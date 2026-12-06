@@ -143,6 +143,7 @@ class SessionUsageScanner:
         session_id = _session_id(path)
         rows: list[dict[str, Any]] = []
         model: str | None = None
+        effort: str | None = None
         previous_total: dict[str, int] | None = None
         for row in _json_lines(path):
             kind = row.get("type")
@@ -151,6 +152,7 @@ class SessionUsageScanner:
                 continue
             if kind == "turn_context":
                 model = _text(payload.get("model")) or model
+                effort = _text(payload.get("effort")) or effort
                 continue
             if kind != "event_msg" or payload.get("type") != "token_count":
                 continue
@@ -194,6 +196,7 @@ class SessionUsageScanner:
                     cached_tokens=_int(usage.get("cached_input_tokens")),
                     cache_write_tokens=_int(usage.get("cache_write_input_tokens")),
                     reasoning_tokens=_int(usage.get("reasoning_output_tokens")),
+                    reasoning_effort=effort,
                 )
             )
         return rows
@@ -295,6 +298,7 @@ class SessionUsageScanner:
         cached_tokens: int = 0,
         cache_write_tokens: int = 0,
         reasoning_tokens: int = 0,
+        reasoning_effort: str | None = None,
         cost_usd: float = 0.0,
     ) -> dict[str, Any]:
         label = _SOURCE_LABELS[source]
@@ -328,6 +332,7 @@ class SessionUsageScanner:
             "cached_tokens": cached_tokens,
             "cache_write_tokens": cache_write_tokens,
             "reasoning_tokens": reasoning_tokens,
+            "reasoning_effort": reasoning_effort,
             "cost_usd": cost_usd,
             "cost_currency": "USD",
         }

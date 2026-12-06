@@ -177,6 +177,7 @@ class GatewayService:
         started = time.monotonic()
         requested_model = str(payload.get("model") or "")
         canonical = _request_to_chat(payload, protocol)
+        reasoning_effort = _reasoning_effort(payload)
         correlation = correlation or {}
         logged = self.request_log.start(
             model_requested=requested_model,
@@ -268,6 +269,7 @@ class GatewayService:
                     context_window=resolved.context_window,
                     cost_usd=cost,
                     cost_currency=currency,
+                    reasoning_effort=reasoning_effort,
                 )
                 self._record_session_usage(
                     correlation, resolved, usage, cost, currency
@@ -318,6 +320,7 @@ class GatewayService:
         started = time.monotonic()
         requested_model = str(payload.get("model") or "")
         canonical = _request_to_chat(payload, protocol)
+        reasoning_effort = _reasoning_effort(payload)
         correlation = correlation or {}
         logged = self.request_log.start(
             model_requested=requested_model,
@@ -425,8 +428,11 @@ class GatewayService:
         async def upstream_body() -> AsyncIterator[str]:
             status = "ok"
             error_text = None
+            first_chunk_at: float | None = None
             try:
                 async for chunk in stream.body:
+                    if first_chunk_at is None:
+                        first_chunk_at = time.monotonic()
                     usage_tracker.feed(chunk)
                     yield chunk
             except Exception as error:
@@ -453,6 +459,12 @@ class GatewayService:
                     cost_usd=cost,
                     cost_currency=currency,
                     error=error_text,
+                    ttft_ms=(
+                        int((first_chunk_at - started) * 1000)
+                        if first_chunk_at is not None
+                        else None
+                    ),
+                    reasoning_effort=reasoning_effort,
                 )
                 if status == "ok":
                     self._record_session_usage(
@@ -570,6 +582,18 @@ def _middleware_context(
         "client": client,
         "protocol": protocol,
     }
+
+
+def _reasoning_effort(payload: dict[str, Any]) -> str | None:
+    value = payload.get("reasoning_effort")
+    if value is None:
+        reasoning = payload.get("reasoning")
+        if isinstance(reasoning, dict):
+            value = reasoning.get("effort")
+        elif isinstance(reasoning, str):
+            value = reasoning
+    text = str(value).strip() if value is not None else ""
+    return text or None
 
 
 def _privacy_gateway_error(error: Exception):

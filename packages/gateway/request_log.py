@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS gateway_requests (
   cache_write_tokens INTEGER NOT NULL DEFAULT 0,
   source TEXT NOT NULL DEFAULT 'gateway',
   context_window INTEGER,
+  ttft_ms INTEGER,
+  reasoning_effort TEXT,
   cost_usd REAL,
   cost_currency TEXT NOT NULL DEFAULT 'USD',
   error TEXT,
@@ -87,6 +89,14 @@ class GatewayRequestLog:
             if "source" not in columns:
                 connection.execute(
                     "ALTER TABLE gateway_requests ADD COLUMN source TEXT NOT NULL DEFAULT 'gateway'"
+                )
+            if "ttft_ms" not in columns:
+                connection.execute(
+                    "ALTER TABLE gateway_requests ADD COLUMN ttft_ms INTEGER"
+                )
+            if "reasoning_effort" not in columns:
+                connection.execute(
+                    "ALTER TABLE gateway_requests ADD COLUMN reasoning_effort TEXT"
                 )
             for column, statement in (
                 ("session_id", "ALTER TABLE gateway_requests ADD COLUMN session_id TEXT"),
@@ -154,6 +164,8 @@ class GatewayRequestLog:
         cost_currency: str | None = None,
         error: str | None = None,
         billable: int = 1,
+        ttft_ms: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> None:
         with self._connect() as connection:
             connection.execute(
@@ -162,7 +174,7 @@ class GatewayRequestLog:
                 " http_status = ?, duration_ms = ?, input_tokens = ?,"
                 " output_tokens = ?, cached_tokens = ?, reasoning_tokens = ?,"
                 " context_window = ?, cost_usd = ?, cost_currency = COALESCE(?, cost_currency),"
-                " error = ?, billable = ? WHERE id = ?",
+                " error = ?, billable = ?, ttft_ms = ?, reasoning_effort = ? WHERE id = ?",
                 (
                     _now(),
                     status,
@@ -180,6 +192,8 @@ class GatewayRequestLog:
                     cost_currency,
                     error,
                     int(billable),
+                    ttft_ms,
+                    reasoning_effort,
                     request_id,
                 ),
             )
@@ -477,9 +491,9 @@ class GatewayRequestLog:
                 " turn_id, agent_run_id, parent_request_id, attempt, billable,"
                 " status, http_status, duration_ms, input_tokens, output_tokens,"
                 " cached_tokens, cache_write_tokens, reasoning_tokens,"
-                " context_window, cost_usd, cost_currency, source)"
+                " context_window, cost_usd, cost_currency, source, reasoning_effort)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, NULL, NULL, NULL, 1, 1,"
-                " 'ok', 200, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 'session')",
+                " 'ok', 200, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 'session', ?)",
                 [
                     (
                         row["id"],
@@ -500,6 +514,7 @@ class GatewayRequestLog:
                         row.get("reasoning_tokens", 0),
                         row.get("cost_usd", 0.0),
                         row.get("cost_currency", "USD"),
+                        row.get("reasoning_effort"),
                     )
                     for row in rows
                 ],

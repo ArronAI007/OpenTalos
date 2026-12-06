@@ -52,6 +52,8 @@ export interface GatewayRequest {
   cached_tokens?: number;
   cache_write_tokens?: number;
   reasoning_tokens?: number;
+  reasoning_effort?: string | null;
+  ttft_ms?: number | null;
   source?: "gateway" | "session" | string;
   context_window?: number | null;
   cost_usd: number;

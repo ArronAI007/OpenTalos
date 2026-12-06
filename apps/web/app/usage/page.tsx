@@ -60,6 +60,7 @@ export default function UsagePage() {
   const [heatMonths, setHeatMonths] = useState<Array<{ column: number; label: string }>>([]);
   const [hoveredHeat, setHoveredHeat] = useState<{ day: string; tokens: number; requests: number; cost: number; x: number; y: number } | null>(null);
   const [requestPeriod, setRequestPeriod] = useState<"today" | "24h" | "7d" | "30d" | "all" | "custom">("today");
+  const [tableZoom, setTableZoom] = useState(100);
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [requestOffset, setRequestOffset] = useState(0);
@@ -779,8 +780,19 @@ export default function UsagePage() {
       </div>
 
 
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-text-secondary">推理强度「默认」表示请求没有指定；「未记录」表示会话日志不含该字段。</p>
+          <div className="flex items-center gap-1 rounded-lg border border-border bg-surface p-0.5">
+            <span className="px-2 text-[10px] text-text-secondary">表格缩放</span>
+            {[70, 80, 90, 100].map((zoom) => (
+              <button key={zoom} type="button" onClick={() => setTableZoom(zoom)} className={`rounded-md px-2 py-1 text-[10px] ${tableZoom === zoom ? "bg-accent text-white" : "text-text-secondary hover:bg-sidebar"}`}>
+                {zoom}%
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="overflow-x-auto rounded-lg border border-border bg-surface">
-          <table className="w-full min-w-[1680px] text-xs">
+          <table className="w-full min-w-[1680px] text-xs" style={{ zoom: tableZoom / 100 }}>
             <thead>
               <tr className="border-b border-border text-left text-text-secondary">
                 <th className="px-3 py-2 font-medium">时间</th>
@@ -811,24 +823,29 @@ export default function UsagePage() {
                 return (
                   <tr key={request.id} className="border-b border-border last:border-0">
                     <td className="px-3 py-2 font-mono text-[10px] text-text-secondary">{request.created_at.slice(11, 19)}</td>
-                    <td className="px-3 py-2">
-                      <span>{request.client_name ?? request.client ?? "—"}</span>
-                      <span className={`ml-1.5 rounded px-1 py-0.5 text-[9px] ${request.source === "session" ? "bg-amber-500/10 text-amber-600" : "bg-emerald-500/10 text-emerald-600"}`}>
-                        {request.source === "session" ? "会话日志" : "Gateway"}
-                      </span>
-                    </td>
+                    <td className="px-3 py-2">{request.client_name ?? request.client ?? "—"}</td>
                     <td className="px-3 py-2 font-mono">{request.model_requested}</td>
                     <td className="px-3 py-2">{request.provider ?? "—"} · {request.account_name ?? "—"}</td>
                     <td className="px-3 py-2 font-mono">{request.model_requested}</td>
                     <td className="px-3 py-2 font-mono">{request.model_resolved ?? "—"}</td>
-                    <td className="px-3 py-2">—</td>
+                    <td
+                      className="px-3 py-2"
+                      title={request.reasoning_effort ? `请求指定：${request.reasoning_effort}` : request.source === "session" ? "会话日志没有记录推理强度；按模型默认值显示" : "请求没有设置推理强度；按模型默认值显示"}
+                    >
+                      {request.reasoning_effort ?? "默认"}
+                    </td>
                     <td className="px-3 py-2 tabular-nums">{formatNumber(request.input_tokens)}</td>
                     <td className="px-3 py-2 tabular-nums">{formatNumber(request.output_tokens)}</td>
-                    <td className="px-3 py-2 tabular-nums">{formatNumber(request.cache_write_tokens ?? 0)}</td>
+                    <td className="px-3 py-2 tabular-nums" title="0 表示本次请求没有写入缓存">{formatNumber(request.cache_write_tokens ?? 0)}</td>
                     <td className="px-3 py-2 tabular-nums">{formatNumber(request.cached_tokens ?? 0)}</td>
                     <td className="px-3 py-2 tabular-nums">{hit.toFixed(2)}%</td>
-                    <td className="px-3 py-2 tabular-nums">{request.cost_currency ?? "USD"} {request.cost_usd.toFixed(3)}</td>
-                    <td className="px-3 py-2">—</td>
+                    <td className="px-3 py-2 tabular-nums">{request.cost_currency ?? "USD"} {request.cost_usd > 0 && request.cost_usd < 0.0001 ? request.cost_usd.toExponential(2) : request.cost_usd.toFixed(4)}</td>
+                    <td
+                      className="px-3 py-2 tabular-nums"
+                      title={request.ttft_ms != null ? "从发起请求到收到第一个响应片段" : request.stream ? (request.source === "session" ? "会话日志不记录首字耗时" : "该请求没有记录首字耗时（旧账本或上游未提供）") : "非流式请求没有首字耗时"}
+                    >
+                      {request.ttft_ms != null ? `${request.ttft_ms} ms` : request.stream ? "未记录" : "非流式"}
+                    </td>
                     <td className="px-3 py-2 tabular-nums">{request.duration_ms ? `${(request.duration_ms / 1000).toFixed(1)}s` : "—"}</td>
                     <td className="px-3 py-2 tabular-nums">{speed ? `${speed.toFixed(1)} tok/s` : "—"}</td>
                     <td className="px-3 py-2"><span className={request.status === "ok" ? "text-emerald-600" : "text-red-500"}>{request.status === "ok" ? "成功" : request.status}</span></td>
