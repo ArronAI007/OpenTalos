@@ -440,7 +440,7 @@ export default function SettingsPage() {
         <div className="space-y-5">
           <SettingsCard>
             <SettingRow label="界面语言" description="选择界面显示语言。">
-              <select value={draft.language} onChange={(event) => patch("language", event.target.value as AppSettings["language"])} className={inputCls}>
+              <select data-no-i18n value={draft.language} onChange={(event) => patch("language", event.target.value as AppSettings["language"])} className={inputCls}>
                 <option value="zh">简体中文</option>
                 <option value="en">English</option>
               </select>

@@ -188,6 +188,7 @@ export function useLocalizedDom(
 
     const translateElement = (element: Element) => {
       if (["SCRIPT", "STYLE", "CODE", "PRE", "TEXTAREA"].includes(element.tagName)) return;
+      if (element.closest("[data-no-i18n]")) return;
       for (const attr of ATTRS) {
         const value = element.getAttribute(attr);
         if (!value) continue;
@@ -214,6 +215,7 @@ export function useLocalizedDom(
       }
       if (node.nodeType !== Node.ELEMENT_NODE) return;
       const element = node as Element;
+      if (element.closest("[data-no-i18n]")) return;
       translateElement(element);
       element.childNodes.forEach(walk);
     };
