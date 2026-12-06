@@ -365,8 +365,14 @@ export default function UsagePage() {
   const topGroupValue = Math.max(...chartGroups.map((group) => group.value), 1);
   const chartColors = ["#5b5bd6", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#a855f7"];
   const axisLabel = (value: number) => {
-    if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1)}B`;
-    if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(0)}M`;
+    if (value >= 1_000_000_000) {
+      const scaled = value / 1_000_000_000;
+      return `${scaled >= 10 ? scaled.toFixed(1) : scaled.toFixed(2)}B`;
+    }
+    if (value >= 1_000_000) {
+      const scaled = value / 1_000_000;
+      return `${scaled >= 10 ? scaled.toFixed(0) : scaled.toFixed(1)}M`;
+    }
     if (value >= 1_000) return `${(value / 1_000).toFixed(value >= 10_000 ? 0 : 1)}K`;
     return value.toFixed(0);
   };
