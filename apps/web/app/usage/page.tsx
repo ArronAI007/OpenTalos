@@ -54,6 +54,7 @@ export default function UsagePage() {
   const [report, setReport] = useState<UsageReport | null>(null);
   const [chartMetric, setChartMetric] = useState<"tokens" | "cost" | "requests" | "speed" | "traffic">("tokens");
   const [chartType, setChartType] = useState<"bar" | "line">("bar");
+  const [hoveredPoint, setHoveredPoint] = useState<{ bucket: string; x: number; y: number } | null>(null);
   const [splitBy, setSplitBy] = useState<"model" | "model_provider" | "provider" | "agent">("model");
   const [heatDays, setHeatDays] = useState<Array<{ day: string; tokens: number; requests: number; cost: number }>>([]);
   const [heatMonths, setHeatMonths] = useState<Array<{ column: number; label: string }>>([]);
@@ -294,8 +295,15 @@ export default function UsagePage() {
   const chartRows = [...bucketGroups.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([bucket, groups]) => {
-      const segments = [...groups.entries()].map(([label, values]) => ({ label, values, value: metricValue(values) }));
-      return { bucket, segments, total: segments.reduce((sum, segment) => sum + segment.value, 0) };
+      const segments = [...groups.entries()]
+        .map(([label, values]) => ({ label, values, value: metricValue(values) }))
+        .sort((a, b) => b.value - a.value);
+      return {
+        bucket,
+        segments,
+        total: segments.reduce((sum, segment) => sum + segment.value, 0),
+        requests: segments.reduce((sum, segment) => sum + segment.values.requests, 0),
+      };
     });
   const chartMax = Math.max(...chartRows.map((row) => row.total), 1);
   const groupTotals = new Map<string, {
@@ -336,6 +344,19 @@ export default function UsagePage() {
           ? `${axisLabel(value)} B`
           : formatNumber(value);
   const tickEvery = Math.max(1, Math.ceil(chartRows.length / 6));
+  const tooltipValue = (value: number) =>
+    chartMetric === "cost"
+      ? formatMoney(value)
+      : chartMetric === "speed"
+        ? `${value.toFixed(1)} tok/s`
+        : chartMetric === "requests"
+          ? formatNumber(value)
+          : axisLabel(value);
+  const tooltipTitle = (bucket: string) =>
+    bucket.length === 13
+      ? `${bucket.slice(0, 10).replaceAll("-", "/")} ${bucket.slice(11, 13)}:00`
+      : bucket.replaceAll("-", "/");
+  const hoveredRow = chartRows.find((row) => row.bucket === hoveredPoint?.bucket) ?? null;
   const heatValue = (item: (typeof heatDays)[number]) =>
     chartMetric === "requests" ? item.requests : chartMetric === "cost" ? item.cost : item.tokens;
   const heatMax = Math.max(...heatDays.map(heatValue), 1);
@@ -505,8 +526,15 @@ export default function UsagePage() {
                   {chartType === "bar" ? (
                     <div className="absolute inset-x-0 bottom-5 top-0 flex items-end gap-1 px-1">
                       {chartRows.map((row) => (
-                        <div key={row.bucket} className="flex h-full max-w-10 flex-1 items-end" title={`${row.bucket}: ${metricLabel(row.total)}`}>
-                          <div className="flex h-full w-full flex-col-reverse overflow-hidden rounded-t-sm">
+                        <div
+                          key={row.bucket}
+                          className="group relative flex h-full max-w-10 flex-1 items-end"
+                          onMouseEnter={(event) => setHoveredPoint({ bucket: row.bucket, x: event.clientX, y: event.clientY })}
+                          onMouseMove={(event) => setHoveredPoint({ bucket: row.bucket, x: event.clientX, y: event.clientY })}
+                          onMouseLeave={() => setHoveredPoint(null)}
+                        >
+                          <div className="absolute inset-x-0 bottom-0 top-0 rounded-sm bg-text/5 opacity-0 transition-opacity group-hover:opacity-100" />
+                          <div className="relative flex h-full w-full flex-col-reverse overflow-hidden rounded-t-sm">
                             {row.segments.map((segment) => {
                               const colorIndex = chartGroups.findIndex((group) => group.label === segment.label);
                               return <div key={segment.label} style={{ height: `${(segment.value / chartMax) * 100}%`, backgroundColor: chartColors[Math.max(0, colorIndex) % chartColors.length] }} />;
@@ -521,6 +549,32 @@ export default function UsagePage() {
                         <polyline fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" points={chartRows.map((row, index) => `${(index / (chartRows.length - 1)) * 600},${200 - (row.total / chartMax) * 195}`).join(" ")} />
                       )}
                     </svg>
+                  )}
+                  {hoveredRow && hoveredPoint && (
+                    <div
+                      className="pointer-events-none fixed z-50 w-64 rounded-xl border border-border bg-surface p-3 shadow-xl"
+                      style={{ left: Math.min(window.innerWidth - 280, hoveredPoint.x + 16), top: Math.max(12, hoveredPoint.y - 190) }}
+                    >
+                      <p className="text-sm font-semibold tabular-nums">{tooltipTitle(hoveredRow.bucket)}</p>
+                      <div className="mt-2 space-y-1.5">
+                        {hoveredRow.segments.slice(0, 5).map((segment) => {
+                          const colorIndex = chartGroups.findIndex((group) => group.label === segment.label);
+                          return (
+                            <div key={segment.label} className="flex items-center justify-between gap-3 text-xs">
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: chartColors[Math.max(0, colorIndex) % chartColors.length] }} />
+                                <span className="truncate">{segment.label}</span>
+                              </span>
+                              <span className="shrink-0 tabular-nums text-text-secondary">{tooltipValue(segment.value)}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <div className="mt-2 flex items-center justify-between border-t border-border pt-2 text-xs text-text-secondary">
+                        <span>合计</span>
+                        <span className="tabular-nums">{tooltipValue(hoveredRow.total)} · {hoveredRow.requests} 个请求</span>
+                      </div>
+                    </div>
                   )}
                   <div className="absolute inset-x-0 bottom-0 flex h-4 gap-1 px-1 text-[10px] text-text-secondary">
                     {chartRows.map((row, index) => (
