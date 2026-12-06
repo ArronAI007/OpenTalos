@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   acknowledgeUsageAlert,
@@ -60,7 +60,8 @@ export default function UsagePage() {
   const [heatMonths, setHeatMonths] = useState<Array<{ column: number; label: string }>>([]);
   const [hoveredHeat, setHoveredHeat] = useState<{ day: string; tokens: number; requests: number; cost: number; x: number; y: number } | null>(null);
   const [requestPeriod, setRequestPeriod] = useState<"today" | "24h" | "7d" | "30d" | "all" | "custom">("today");
-  const [tableZoom, setTableZoom] = useState(100);
+  const [tableScale, setTableScale] = useState(1);
+  const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [requestOffset, setRequestOffset] = useState(0);
@@ -73,6 +74,19 @@ export default function UsagePage() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [usageTick, setUsageTick] = useState(0);
+
+  useEffect(() => {
+    const element = tableWrapRef.current;
+    if (!element) return;
+    const updateScale = () => {
+      const width = element.clientWidth;
+      if (width > 0) setTableScale(Math.min(1, width / 1680));
+    };
+    updateScale();
+    const observer = new ResizeObserver(updateScale);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     Promise.allSettled([
@@ -782,17 +796,10 @@ export default function UsagePage() {
 
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-text-secondary">推理强度「默认」表示请求没有指定；首字耗时「未记录」表示会话日志不含该字段；非流式请求显示「非流式」。</p>
-          <div className="flex items-center gap-1 rounded-lg border border-border bg-surface p-0.5">
-            <span className="px-2 text-[10px] text-text-secondary">表格缩放</span>
-            {[70, 80, 90, 100].map((zoom) => (
-              <button key={zoom} type="button" onClick={() => setTableZoom(zoom)} className={`rounded-md px-2 py-1 text-[10px] ${tableZoom === zoom ? "bg-accent text-white" : "text-text-secondary hover:bg-sidebar"}`}>
-                {zoom}%
-              </button>
-            ))}
-          </div>
+          <span className="text-[10px] text-text-secondary">表格自动缩放 {Math.round(tableScale * 100)}%</span>
         </div>
-        <div className="overflow-x-auto rounded-lg border border-border bg-surface">
-          <table className="w-full min-w-[1680px] text-xs" style={{ zoom: tableZoom / 100 }}>
+        <div ref={tableWrapRef} className="overflow-hidden rounded-lg border border-border bg-surface">
+          <table className="w-full min-w-[1680px] text-xs" style={{ zoom: tableScale }}>
             <thead>
               <tr className="border-b border-border text-left text-text-secondary">
                 <th className="px-3 py-2 font-medium">时间</th>
