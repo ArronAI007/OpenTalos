@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Literal
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -474,6 +474,24 @@ def create_model_control_router(
         if not store.acknowledge_usage_alert(alert_id):
             raise HTTPException(404, "alert not found or already acknowledged")
         return {"ok": True}
+
+    @router.get("/usage/requests")
+    async def usage_requests(
+        start: str | None = None,
+        end: str | None = None,
+        status: str | None = None,
+        search: str | None = None,
+        limit: int = Query(100, ge=1, le=500),
+        offset: int = Query(0, ge=0),
+    ) -> dict:
+        return usage_log.query_requests(
+            start=start,
+            end=end,
+            status=status,
+            search=search,
+            limit=limit,
+            offset=offset,
+        )
 
     @router.get("/usage.csv", response_class=PlainTextResponse)
     async def usage_csv(

@@ -289,6 +289,84 @@ class GatewayRequestLog:
             for row in rows
         }
 
+    def query_requests(
+        self,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+        status: str | None = None,
+        search: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        clauses = ["parent_request_id IS NULL"]
+        values: list[Any] = []
+        if start:
+            clauses.append("created_at >= ?")
+            values.append(start)
+        if end:
+            clauses.append("created_at <= ?")
+            values.append(end)
+        if status == "failed":
+            clauses.append("status != 'ok'")
+        elif status == "retry_success":
+            clauses.append("status = 'ok' AND EXISTS ("
+                          "SELECT 1 FROM gateway_requests child"
+                          " WHERE child.parent_request_id = gateway_requests.id)")
+        elif status:
+            clauses.append("status = ?")
+            values.append(status)
+        if search:
+            needle = f"%{search.strip()}%"
+            clauses.append(
+                "(id LIKE ? OR model_requested LIKE ? OR model_resolved LIKE ?"
+                " OR provider LIKE ? OR account_name LIKE ? OR client_name LIKE ?)"
+            )
+            values.extend([needle] * 6)
+        where = " WHERE " + " AND ".join(clauses)
+        limit = max(1, min(limit, 500))
+        offset = max(0, offset)
+        with self._connect() as connection:
+            summary = connection.execute(
+                "SELECT COUNT(*) AS requests,"
+                " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
+                " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COALESCE(SUM(duration_ms), 0) AS duration_ms"
+                f" FROM gateway_requests{where}",
+                values,
+            ).fetchone()
+            rows = connection.execute(
+                "SELECT * FROM gateway_requests"
+                f"{where} ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
+                (*values, limit, offset),
+            ).fetchall()
+        total = int(summary["requests"])
+        input_tokens = int(summary["input_tokens"])
+        cached_tokens = int(summary["cached_tokens"])
+        return {
+            "requests": [_row(row) for row in rows],
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "summary": {
+                "requests": total,
+                "input_tokens": input_tokens,
+                "output_tokens": int(summary["output_tokens"]),
+                "cached_tokens": cached_tokens,
+                "reasoning_tokens": int(summary["reasoning_tokens"]),
+                "cost_usd": float(summary["cost_usd"] or 0),
+                "duration_ms": int(summary["duration_ms"] or 0),
+                "cache_hit_rate": (
+                    cached_tokens / (input_tokens + cached_tokens) * 100
+                    if input_tokens + cached_tokens
+                    else 0
+                ),
+            },
+        }
+
     def account_health(self) -> list[dict[str, Any]]:
         cutoff = (
             datetime.datetime.now(datetime.timezone.utc)

@@ -1,3 +1,5 @@
+import pytest
+
 from pathlib import Path
 
 from gateway.request_log import GatewayRequestLog
@@ -164,3 +166,18 @@ def test_account_health_aggregates_last_use(tmp_path) -> None:
     assert health[0]["account_name"] == "DeepSeek"
     assert health[0]["total_tokens"] == 12
     assert health[0]["last_used_at"]
+
+
+def test_query_requests_filters_and_summary(tmp_path) -> None:
+    log = GatewayRequestLog(tmp_path / "gateway.db")
+    ok = log.start(model_requested="m", stream=False, client="local", client_name="Pi")
+    log.finish(ok["id"], status="ok", provider="deepseek", account_name="DS", input_tokens=10, output_tokens=5, cached_tokens=5, duration_ms=1000)
+    failed = log.start(model_requested="m", stream=False, client="local", client_name="Pi")
+    log.finish(failed["id"], status="error", error="boom")
+    page = log.query_requests(status="failed")
+    assert page["total"] == 1
+    assert page["requests"][0]["id"] == failed["id"]
+    summary = log.query_requests()["summary"]
+    assert summary["requests"] == 2
+    assert summary["cache_hit_rate"] == pytest.approx(33.333, abs=0.01)
+    assert log.query_requests(search="DS")["total"] == 1

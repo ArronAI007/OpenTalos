@@ -1,4 +1,5 @@
 import { API_URL } from "./api";
+import type { GatewayRequest } from "./gateway-api";
 
 export interface ProviderPreset {
   id: string;
@@ -631,4 +632,42 @@ export async function exportUsageOtlp(since?: string): Promise<{
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(since ? { since } : {}),
   });
+}
+
+
+export interface UsageRequestSummary {
+  requests: number;
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens: number;
+  reasoning_tokens: number;
+  cost_usd: number;
+  duration_ms: number;
+  cache_hit_rate: number;
+}
+
+export interface UsageRequestPage {
+  requests: GatewayRequest[];
+  total: number;
+  limit: number;
+  offset: number;
+  summary: UsageRequestSummary;
+}
+
+export async function listUsageRequests(options?: {
+  start?: string;
+  end?: string;
+  status?: string;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<UsageRequestPage> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(options ?? {})) {
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  return fetchJson<UsageRequestPage>(
+    `${API_URL}/api/model-control/usage/requests?${params.toString()}`,
+    { cache: "no-store" }
+  );
 }
