@@ -58,6 +58,7 @@ export default function UsagePage() {
   const [splitBy, setSplitBy] = useState<"model" | "model_provider" | "provider" | "agent">("model");
   const [heatDays, setHeatDays] = useState<Array<{ day: string; tokens: number; requests: number; cost: number }>>([]);
   const [heatMonths, setHeatMonths] = useState<Array<{ column: number; label: string }>>([]);
+  const [hoveredHeat, setHoveredHeat] = useState<{ day: string; tokens: number; requests: number; cost: number; x: number; y: number } | null>(null);
   const [requestPeriod, setRequestPeriod] = useState<"today" | "24h" | "7d" | "30d" | "all" | "custom">("today");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
@@ -400,6 +401,12 @@ export default function UsagePage() {
   const heatValue = (item: (typeof heatDays)[number]) =>
     chartMetric === "requests" ? item.requests : chartMetric === "cost" ? item.cost : item.tokens;
   const heatMax = Math.max(...heatDays.map(heatValue), 1);
+  const heatDateLabel = (day: string) => {
+    const date = new Date(`${day}T00:00:00`);
+    const weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+    return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${weekdays[date.getDay()]}`;
+  };
+  const heatCurrency = usage?.currency === "CNY" ? "¥" : "$";
 
   return (
     <section className="p-6">
@@ -675,16 +682,34 @@ export default function UsagePage() {
             <div className="min-w-0 flex-1 overflow-x-auto">
               <div className="mb-1 grid grid-cols-[repeat(53,minmax(0,1fr))] text-[9px] text-text-secondary">
                 {Array.from({ length: 53 }, (_, column) => (
-                  <span key={column}>{heatMonths.find((month) => month.column === column)?.label ?? ""}</span>
+                  <span key={column} className="whitespace-nowrap">{heatMonths.find((month) => month.column === column)?.label ?? ""}</span>
                 ))}
               </div>
               <div className="grid grid-flow-col grid-rows-7 gap-0.5">
                 {heatDays.map((item) => (
-                  <div key={item.day} title={`${item.day}: ${formatNumber(heatValue(item))}`} className="h-2.5 w-2.5 rounded-[2px] bg-accent" style={{ opacity: heatValue(item) ? 0.25 + (heatValue(item) / heatMax) * 0.75 : 0.08 }} />
+                  <div
+                    key={item.day}
+                    className="h-2.5 w-2.5 rounded-[2px] bg-accent"
+                    style={{ opacity: heatValue(item) ? 0.25 + (heatValue(item) / heatMax) * 0.75 : 0.08 }}
+                    onMouseEnter={(event) => setHoveredHeat({ ...item, x: event.clientX, y: event.clientY })}
+                    onMouseMove={(event) => setHoveredHeat({ ...item, x: event.clientX, y: event.clientY })}
+                    onMouseLeave={() => setHoveredHeat(null)}
+                  />
                 ))}
               </div>
             </div>
           </div>
+          {hoveredHeat && (
+            <div
+              className="pointer-events-none fixed z-50 w-72 rounded-xl border border-border bg-surface p-3 shadow-xl"
+              style={{ left: Math.min(window.innerWidth - 300, hoveredHeat.x + 16), top: Math.max(12, hoveredHeat.y - 100) }}
+            >
+              <p className="text-sm font-semibold">{heatDateLabel(hoveredHeat.day)}</p>
+              <p className="mt-1.5 text-xs text-text-secondary">
+                {formatNumber(hoveredHeat.tokens)} token · {hoveredHeat.requests.toLocaleString("en-US")} 个请求 · ≈{heatCurrency}{hoveredHeat.cost.toFixed(2)}
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="mb-3 grid gap-2 sm:grid-cols-3">
