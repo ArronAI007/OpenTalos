@@ -522,9 +522,9 @@ export default function UsagePage() {
                       )}
                     </svg>
                   )}
-                  <div className="absolute inset-x-0 bottom-0 flex h-4 text-[10px] text-text-secondary">
+                  <div className="absolute inset-x-0 bottom-0 flex h-4 gap-1 px-1 text-[10px] text-text-secondary">
                     {chartRows.map((row, index) => (
-                      <div key={row.bucket} className="flex-1 text-center">
+                      <div key={row.bucket} className="max-w-10 flex-1 text-center">
                         {index % tickEvery === 0 ? (row.bucket.length === 13 ? `${row.bucket.slice(-2)}:00` : row.bucket.slice(5)) : ""}
                       </div>
                     ))}
