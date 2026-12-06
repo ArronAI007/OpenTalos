@@ -52,7 +52,7 @@ export default function UsagePage() {
   const [sessions, setSessions] = useState<AgentSession[]>([]);
   const [requestPage, setRequestPage] = useState<UsageRequestPage | null>(null);
   const [report, setReport] = useState<UsageReport | null>(null);
-  const [chartMetric, setChartMetric] = useState<"tokens" | "cost" | "requests" | "speed">("tokens");
+  const [chartMetric, setChartMetric] = useState<"tokens" | "cost" | "requests" | "speed" | "traffic">("tokens");
   const [chartType, setChartType] = useState<"bar" | "line">("bar");
   const [splitBy, setSplitBy] = useState<"model" | "provider" | "agent">("model");
   const [heatDays, setHeatDays] = useState<Array<{ day: string; tokens: number; requests: number; cost: number }>>([]);
@@ -261,7 +261,9 @@ export default function UsagePage() {
           ? row.duration_ms > 0
             ? row.output_tokens / (row.duration_ms / 1000)
             : 0
-          : row.total_tokens;
+          : chartMetric === "traffic"
+            ? row.total_tokens * 4
+            : row.total_tokens;
   const chartMax = Math.max(...chartRows.map(chartValue), 1);
   const heatValue = (item: (typeof heatDays)[number]) =>
     chartMetric === "requests" ? item.requests : chartMetric === "cost" ? item.cost : item.tokens;
@@ -403,9 +405,9 @@ export default function UsagePage() {
 
         <div className="mb-3 rounded-lg border border-border bg-surface p-3">
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            {(["tokens", "cost", "requests", "speed"] as const).map((metric) => (
+            {(["tokens", "cost", "requests", "speed", "traffic"] as const).map((metric) => (
               <button key={metric} type="button" onClick={() => setChartMetric(metric)} className={`rounded-lg border px-2.5 py-1 text-xs ${chartMetric === metric ? "border-accent text-accent" : "border-border text-text-secondary"}`}>
-                {{ tokens: "Token", cost: "费用", requests: "请求", speed: "速度" }[metric]}
+                {{ tokens: "Token", cost: "费用", requests: "请求", speed: "速度", traffic: "流量" }[metric]}
               </button>
             ))}
             <button type="button" onClick={() => setChartType(chartType === "bar" ? "line" : "bar")} className="rounded-lg border border-border px-2.5 py-1 text-xs">{chartType === "bar" ? "柱状图" : "折线图"}</button>
