@@ -433,7 +433,7 @@ export default function SettingsPage() {
         <div className="min-w-0 space-y-5">
       {activeTab === "general" && (
         <div className="space-y-5">
-          <SettingsCard title="外观" description="主题、强调色、字号和动效。">
+          <SettingsCard>
             <SettingRow label="主题" description="跟随系统，或固定浅色/深色。">
               <select
                 value={draft.theme}
@@ -986,13 +986,13 @@ function SettingsCard({
   description,
   children,
 }: {
-  title: string;
+  title?: string;
   description?: string;
   children: React.ReactNode;
 }) {
   return (
     <section className="border-b border-border pb-4 last:border-0">
-      <h2 className="text-sm font-medium">{title}</h2>
+      {title && <h2 className="text-sm font-medium">{title}</h2>}
       {description && <p className="mt-1 text-xs text-text-secondary">{description}</p>}
       <div className="mt-2 divide-y divide-border">{children}</div>
     </section>
