@@ -551,19 +551,35 @@ def create_model_control_router(
             )
         except ControlPlaneValidationError as error:
             raise HTTPException(400, str(error)) from error
+        usage_log.reprice_usage(
+            {item["model_id"]: item for item in store.list_model_prices()},
+            store.get_price_currency(),
+            force=True,
+        )
         return price
 
     @router.delete("/prices", status_code=204)
     async def delete_price(model_id: str) -> None:
         if not store.delete_model_price(model_id):
             raise HTTPException(404, "model price not found")
+        usage_log.reprice_usage(
+            {item["model_id"]: item for item in store.list_model_prices()},
+            store.get_price_currency(),
+            force=True,
+        )
 
     @router.put("/prices/currency")
     async def save_price_currency(body: PriceCurrencyBody) -> dict:
         try:
-            return {"currency": store.set_price_currency(body.currency)}
+            currency = store.set_price_currency(body.currency)
         except ControlPlaneValidationError as error:
             raise HTTPException(400, str(error)) from error
+        usage_log.reprice_usage(
+            {item["model_id"]: item for item in store.list_model_prices()},
+            currency,
+            force=True,
+        )
+        return {"currency": currency}
 
     @router.get("/usage")
     async def usage() -> dict:

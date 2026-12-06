@@ -81,7 +81,19 @@ class GatewayService:
         price = self.store.get_model_price(model_id)
         currency = self.store.get_price_currency()
         if price is None:
-            return estimate_cost(model_id, usage), currency
+            from model_platform.pricing import estimate_cost as estimate_default_cost
+
+            return (
+                estimate_default_cost(
+                    model_id,
+                    input_tokens=int(usage.get("prompt_tokens") or 0),
+                    output_tokens=int(usage.get("completion_tokens") or 0),
+                    cached_tokens=int(usage.get("cached_tokens") or 0),
+                    cache_write_tokens=int(usage.get("cache_write_tokens") or 0),
+                    reasoning_tokens=int(usage.get("reasoning_tokens") or 0),
+                ),
+                currency,
+            )
         input_tokens = max(0, int(usage.get("prompt_tokens") or 0))
         output_tokens = max(0, int(usage.get("completion_tokens") or 0))
         cached = min(input_tokens, max(0, int(usage.get("cached_tokens") or 0)))

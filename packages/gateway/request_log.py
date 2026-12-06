@@ -429,6 +429,42 @@ class GatewayRequestLog:
             "breakdown": [dict(row) for row in breakdown_rows],
         }
 
+    def reprice_usage(
+        self,
+        custom_prices: dict[str, dict[str, Any]] | None = None,
+        currency: str = "USD",
+        *,
+        force: bool = False,
+    ) -> int:
+        from model_platform.pricing import estimate_cost
+
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT id, model_resolved, input_tokens, output_tokens,"
+                " cached_tokens, cache_write_tokens, reasoning_tokens"
+                " FROM gateway_requests"
+                + ("" if force else " WHERE cost_usd IS NULL OR cost_usd = 0")
+            ).fetchall()
+            updates = []
+            for row in rows:
+                cost = estimate_cost(
+                    row["model_resolved"],
+                    input_tokens=int(row["input_tokens"] or 0),
+                    output_tokens=int(row["output_tokens"] or 0),
+                    cached_tokens=int(row["cached_tokens"] or 0),
+                    cache_write_tokens=int(row["cache_write_tokens"] or 0),
+                    reasoning_tokens=int(row["reasoning_tokens"] or 0),
+                    custom_price=(custom_prices or {}).get(row["model_resolved"]),
+                )
+                if cost > 0:
+                    updates.append((cost, currency, row["id"]))
+            if updates:
+                connection.executemany(
+                    "UPDATE gateway_requests SET cost_usd = ?, cost_currency = ? WHERE id = ?",
+                    updates,
+                )
+            return len(updates)
+
     def import_session_usage(self, rows: list[dict[str, Any]]) -> int:
         if not rows:
             return 0

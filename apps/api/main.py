@@ -290,6 +290,10 @@ async def _session_usage_loop(control: ControlPlaneStore) -> None:
         try:
             rows = await asyncio.to_thread(scanner.scan)
             await asyncio.to_thread(usage.import_session_usage, rows)
+            prices = {item["model_id"]: item for item in control.list_model_prices()}
+            await asyncio.to_thread(
+                usage.reprice_usage, prices, control.get_price_currency()
+            )
         except Exception:
             pass
         await asyncio.sleep(interval)

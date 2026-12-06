@@ -223,3 +223,22 @@ def test_usage_report_aggregates_hourly_daily_and_breakdown(tmp_path: Path) -> N
     assert sum(item["requests"] for item in report["hourly_series"]) == 3
     assert sum(item["requests"] for item in report["daily_series"]) == 3
     assert {item["model_resolved"] for item in report["hourly_series"]} == {"gpt-4o", "claude"}
+
+
+def test_reprice_usage_uses_default_prices(tmp_path: Path) -> None:
+    log = GatewayRequestLog(tmp_path / "gateway.db")
+    row = log.start(model_requested="deepseek/deepseek-flash", stream=False, client="pi")
+    log.finish(
+        row["id"],
+        status="ok",
+        model_resolved="deepseek-flash",
+        provider="deepseek",
+        account_name="Pi",
+        input_tokens=1_000_000,
+        output_tokens=1_000_000,
+        cached_tokens=500_000,
+    )
+    assert log.reprice_usage() == 1
+    stored = log.get(row["id"])
+    assert stored is not None
+    assert stored["cost_usd"] > 0

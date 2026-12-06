@@ -198,12 +198,15 @@ export default function UsagePage() {
     } else if (requestPeriod === "30d") {
       start.setTime(now.getTime() - 30 * 86400_000);
     }
+    const pad = (value: number) => String(value).padStart(2, "0");
+    const localStamp = (value: Date) =>
+      `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}T${pad(value.getHours())}:${pad(value.getMinutes())}:${pad(value.getSeconds())}`;
     const options = {
       start: requestPeriod === "custom"
         ? customStart ? `${customStart}T00:00:00` : undefined
         : requestPeriod === "all"
           ? undefined
-          : start.toISOString().slice(0, 19),
+          : localStamp(start),
       end: requestPeriod === "custom" && customEnd ? `${customEnd}T23:59:59` : undefined,
       status: requestStatus || undefined,
       search: requestQuery.trim() || undefined,
