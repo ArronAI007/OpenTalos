@@ -49,7 +49,7 @@ export default function UsagePage() {
   const [alertBusy, setAlertBusy] = useState(false);
   const [sessions, setSessions] = useState<AgentSession[]>([]);
   const [requestPage, setRequestPage] = useState<UsageRequestPage | null>(null);
-  const [requestPeriod, setRequestPeriod] = useState<"today" | "24h" | "7d" | "30d" | "all">("today");
+  const [requestPeriod, setRequestPeriod] = useState<"today" | "24h" | "7d" | "30d" | "all">("7d");
   const [requestOffset, setRequestOffset] = useState(0);
   const [requestTick, setRequestTick] = useState(0);
   const [usageTab, setUsageTab] = useState<"overview" | "requests" | "sessions" | "context">("overview");
