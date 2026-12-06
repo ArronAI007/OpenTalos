@@ -501,11 +501,37 @@ export default function SettingsPage() {
             <SettingRow label="背景图片 URL" description="设置为界面背景，留空恢复纯色。">
               <input value={draft.wallpaper} onChange={(event) => patch("wallpaper", event.target.value)} placeholder="https://..." className={inputCls} />
             </SettingRow>
-            <SettingRow label="界面字体" description="留空使用系统字体。">
-              <input value={draft.ui_font} onChange={(event) => patch("ui_font", event.target.value)} placeholder="系统默认" className={inputCls} />
+            <SettingRow label="界面字体">
+              <div className="space-y-1">
+                <select value={draft.ui_font} onChange={(event) => patch("ui_font", event.target.value)} className={inputCls}>
+                  <option value="">系统默认</option>
+                  <option value="&#45;apple-system, BlinkMacSystemFont, &quot;SF Pro Text&quot;, sans-serif">SF Pro / 系统</option>
+                  <option value="PingFang SC, sans-serif">苹方 PingFang SC</option>
+                  <option value="Helvetica Neue, Arial, sans-serif">Helvetica Neue</option>
+                  <option value="Georgia, serif">Georgia</option>
+                  <option value="Songti SC, serif">宋体 Songti SC</option>
+                  <option value="Kaiti SC, serif">楷体 Kaiti SC</option>
+                </select>
+                <p className="truncate text-xs text-text-secondary" style={{ fontFamily: draft.ui_font || undefined }}>
+                  Aa 中文 0123 · Interface preview
+                </p>
+              </div>
             </SettingRow>
-            <SettingRow label="代码字体" description="代码块和等宽文本使用的字体。">
-              <input value={draft.code_font} onChange={(event) => patch("code_font", event.target.value)} placeholder="系统等宽" className={inputCls} />
+            <SettingRow label="代码字体">
+              <div className="space-y-1">
+                <select value={draft.code_font} onChange={(event) => patch("code_font", event.target.value)} className={inputCls}>
+                  <option value="">系统等宽</option>
+                  <option value="ui-monospace, SFMono-Regular, Menlo, Monaco, monospace">系统等宽</option>
+                  <option value="SF Mono, Menlo, monospace">SF Mono</option>
+                  <option value="Menlo, monospace">Menlo</option>
+                  <option value="Monaco, monospace">Monaco</option>
+                  <option value="Courier New, monospace">Courier New</option>
+                  <option value="JetBrains Mono, monospace">JetBrains Mono</option>
+                </select>
+                <code className="block truncate text-xs text-text-secondary" style={{ fontFamily: draft.code_font || undefined }}>
+                  const answer = 42;
+                </code>
+              </div>
             </SettingRow>
           </SettingsCard>
           <SettingsCard title="侧栏与页头" description="侧栏和供应商页面的显示项。">
@@ -624,26 +650,7 @@ export default function SettingsPage() {
             </div>
           </SettingsCard>
 
-          <SettingsCard title="更新与共享" description="更新来源和本地网络安全。">
-            <SettingRow label="更新来源" description="自动会先试官网，再回退 GitHub。">
-              <select
-                value={draft.update_source}
-                onChange={(event) =>
-                  patch("update_source", event.target.value as AppSettings["update_source"])
-                }
-                className={inputCls}
-              >
-                <option value="auto">自动</option>
-                <option value="site">官网</option>
-                <option value="github">GitHub</option>
-              </select>
-            </SettingRow>
-            <ToggleRow
-              label="启动时检查更新"
-              description="打开应用后检查一次新版本。"
-              checked={draft.auto_check_updates}
-              onChange={(value) => patch("auto_check_updates", value)}
-            />
+          <SettingsCard title="共享与网关" description="本地网络安全和访问入口。">
             <LinkRow label="Gateway" value="端口、Token、局域网访问" href="/gateway" />
             <LinkRow label="安全与共享" value="局域网分享、密钥和权限" href="/security" />
           </SettingsCard>
@@ -763,12 +770,6 @@ export default function SettingsPage() {
       {activeTab === "backup" && (
         <div className="space-y-5">
           <SettingsCard title="设置备份" description="导出或导入 OpenTalos 应用设置。">
-            <ToggleRow
-              label="自动备份"
-              description="在资源库备份中保留最近的配置。"
-              checked={draft.auto_backup}
-              onChange={(value) => patch("auto_backup", value)}
-            />
             <div className="mt-3 flex flex-wrap gap-2">
               <button
                 type="button"
