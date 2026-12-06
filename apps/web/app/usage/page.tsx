@@ -505,7 +505,7 @@ export default function UsagePage() {
                   {chartType === "bar" ? (
                     <div className="absolute inset-x-0 bottom-5 top-0 flex items-end gap-1 px-1">
                       {chartRows.map((row) => (
-                        <div key={row.bucket} className="flex h-full flex-1 items-end" title={`${row.bucket}: ${metricLabel(row.total)}`}>
+                        <div key={row.bucket} className="flex h-full max-w-10 flex-1 items-end" title={`${row.bucket}: ${metricLabel(row.total)}`}>
                           <div className="flex h-full w-full flex-col-reverse overflow-hidden rounded-t-sm">
                             {row.segments.map((segment) => {
                               const colorIndex = chartGroups.findIndex((group) => group.label === segment.label);
