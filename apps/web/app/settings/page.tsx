@@ -14,6 +14,7 @@ import {
   SparklesIcon,
 } from "@/components/ui/icons";
 import { GATEWAY_URL } from "@/lib/gateway-api";
+import { SecurityCenter } from "@/components/security/SecurityCenter";
 import {
   exportUsageOtlp,
   getAlertSettings,
@@ -737,14 +738,18 @@ export default function SettingsPage() {
 
       {activeTab === "privacy" && (
         <div className="space-y-5">
-          <SettingsCard title="隐私与脱敏" description="请求发送前的敏感信息处理。">
-            <LinkRow label="隐私与脱敏" value="密钥、个人信息和自定义遮罩" href="/privacy" />
-            <LinkRow label="安全与共享" value="本地分享、访问控制和密钥" href="/security" />
-            <InfoRow label="本地优先" value="数据默认保存在本机" />
-          </SettingsCard>
-          <SettingsCard title="可观测性与审计" description="运行 trace 和请求账本。">
-            <LinkRow label="运行记录" value="查看 Agent 执行步骤和工具调用" href="/runs" />
-            <LinkRow label="用量账本" value="Provider、客户端、成本与上下文占用" href="/usage" />
+          <SecurityCenter
+            embedded
+            initialTab="privacy"
+            visibleTabs={["privacy", "sharing"]}
+            title="隐私与共享"
+            description="请求离开本机前的脱敏、规则、审计，以及 Gateway 共享控制。"
+          />
+          <SettingsCard title="更多隐私控制" description="Magpie 隐私页中对应到 OpenTalos 的入口。">
+            <LinkRow label="订阅账号发现" value="扫描本机 Claude / ChatGPT / Copilot 等登录态" href="/subscriptions" />
+            <LinkRow label="Agent 会话历史" value="查看本地 Agent 会话和来源" href="/conversations" />
+            <LinkRow label="Gateway 请求记录" value="请求账本、保留与访问控制" href="/gateway" />
+            <LinkRow label="安全与共享" value="Gateway Keys、局域网共享、TLS/mTLS" href="/security" />
           </SettingsCard>
         </div>
       )}
