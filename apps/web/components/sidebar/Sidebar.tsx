@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ComponentType, SVGProps } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { SearchModal } from "@/components/search/SearchModal";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
+import { useLocalizedDom } from "@/lib/use-localized-dom";
 import {
   ActivityIcon,
   BeakerIcon,
@@ -79,7 +80,19 @@ export function Sidebar({
   const pathname = usePathname();
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [language, setLanguage] = useState<"zh" | "en">("zh");
+  const navRef = useRef<HTMLElement | null>(null);
+  useLocalizedDom(navRef, language);
   const { busy, error, create } = useCreateTask();
+  useEffect(() => {
+    const read = () => {
+      setLanguage(localStorage.getItem("opentalos.language") === "en" ? "en" : "zh");
+    };
+    read();
+    window.addEventListener("opentalos-settings-changed", read);
+    return () => window.removeEventListener("opentalos-settings-changed", read);
+  }, []);
+
   const settingsActive = SETTINGS_NAV_ITEMS.some(
     (item) =>
       pathname === item.href || pathname.startsWith(`${item.href}/`)
@@ -111,6 +124,7 @@ export function Sidebar({
         />
       )}
       <nav
+        ref={navRef}
         aria-label="主导航"
         className={`fixed inset-y-0 left-0 z-40 flex w-60 shrink-0 flex-col border-r border-border bg-sidebar p-3 transition-transform duration-200 md:static md:z-auto md:translate-x-0 ${
           collapsed ? "md:hidden" : ""
