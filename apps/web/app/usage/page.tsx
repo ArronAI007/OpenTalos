@@ -377,7 +377,7 @@ export default function UsagePage() {
     <section className="p-6">
       <ManagementPageHeader
         title="用量"
-        description="查看 Gateway 账本中的 Provider 与客户端 Token/成本；运行 trace 只用于执行诊断，不作为账单。"
+        description="统计 Gateway 调用与 Codex / Claude / Pi 会话日志；运行 trace 只用于执行诊断，不作为账单。"
         actions={
           <>
             <a
@@ -418,7 +418,7 @@ export default function UsagePage() {
 
       <div className={`mb-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-4 ${usageTab === "overview" ? "" : "hidden"}`}>
         <MetricCard
-          label="Gateway 请求"
+          label="总请求"
           value={usage?.requests ?? 0}
           detail={`${usage?.clients.length ?? 0} 个客户端`}
         />
@@ -602,7 +602,7 @@ export default function UsagePage() {
 
             <div className="w-full shrink-0 border-border lg:w-80 lg:border-l lg:pl-5">
               {chartGroups.slice(0, 5).map((group, index) => {
-                const hitRate = group.values.input_tokens + group.values.cached_tokens > 0 ? group.values.cached_tokens / (group.values.input_tokens + group.values.cached_tokens) * 100 : 0;
+                const hitRate = group.values.input_tokens > 0 ? group.values.cached_tokens / group.values.input_tokens * 100 : 0;
                 return (
                   <div key={group.label} className="mb-4 last:mb-0">
                     <div className="flex items-center justify-between gap-3 text-sm">
@@ -661,8 +661,8 @@ export default function UsagePage() {
 
         <div className="mb-3 grid gap-2 sm:grid-cols-3">
           <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary">全部请求</p><p className="mt-1 text-xl font-semibold">{requestSummary?.requests ?? 0}</p><p className="text-xs text-text-secondary">{formatNumber((requestSummary?.input_tokens ?? 0) + (requestSummary?.output_tokens ?? 0))} token</p></div>
-          <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary">经过 Gateway</p><p className="mt-1 text-xl font-semibold">{requestSummary?.requests ?? 0}</p><p className="text-xs text-text-secondary">OpenTalos 账本</p></div>
-          <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary">不经过 Gateway</p><p className="mt-1 text-xl font-semibold">0</p><p className="text-xs text-text-secondary">仅显示 Gateway 可观测请求</p></div>
+          <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary">经过 Gateway</p><p className="mt-1 text-xl font-semibold">{requestSummary?.gateway_requests ?? 0}</p><p className="text-xs text-text-secondary">OpenTalos 账本</p></div>
+          <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary">不经过 Gateway</p><p className="mt-1 text-xl font-semibold">{requestSummary?.session_requests ?? 0}</p><p className="text-xs text-text-secondary">Codex / Claude / Pi 会话日志</p></div>
         </div>
 
         <div className="mb-3 grid gap-2 lg:grid-cols-2">
@@ -751,14 +751,19 @@ export default function UsagePage() {
             </thead>
             <tbody>
               {requestRows.map((request) => {
-                const hit = request.cached_tokens && request.input_tokens + request.cached_tokens > 0
-                  ? (request.cached_tokens / (request.input_tokens + request.cached_tokens)) * 100
+                const hit = request.cached_tokens && request.input_tokens > 0
+                  ? (request.cached_tokens / request.input_tokens) * 100
                   : 0;
                 const speed = request.duration_ms ? request.output_tokens / (request.duration_ms / 1000) : 0;
                 return (
                   <tr key={request.id} className="border-b border-border last:border-0">
                     <td className="px-3 py-2 font-mono text-[10px] text-text-secondary">{request.created_at.slice(11, 19)}</td>
-                    <td className="px-3 py-2">{request.client_name ?? request.client ?? "—"}</td>
+                    <td className="px-3 py-2">
+                      <span>{request.client_name ?? request.client ?? "—"}</span>
+                      <span className={`ml-1.5 rounded px-1 py-0.5 text-[9px] ${request.source === "session" ? "bg-amber-500/10 text-amber-600" : "bg-emerald-500/10 text-emerald-600"}`}>
+                        {request.source === "session" ? "会话日志" : "Gateway"}
+                      </span>
+                    </td>
                     <td className="px-3 py-2 font-mono">{request.model_requested}</td>
                     <td className="px-3 py-2">{request.provider ?? "—"} · {request.account_name ?? "—"}</td>
                     <td className="px-3 py-2 font-mono">{request.model_requested}</td>
@@ -766,7 +771,7 @@ export default function UsagePage() {
                     <td className="px-3 py-2">—</td>
                     <td className="px-3 py-2 tabular-nums">{formatNumber(request.input_tokens)}</td>
                     <td className="px-3 py-2 tabular-nums">{formatNumber(request.output_tokens)}</td>
-                    <td className="px-3 py-2 tabular-nums">0</td>
+                    <td className="px-3 py-2 tabular-nums">{formatNumber(request.cache_write_tokens ?? 0)}</td>
                     <td className="px-3 py-2 tabular-nums">{formatNumber(request.cached_tokens ?? 0)}</td>
                     <td className="px-3 py-2 tabular-nums">{hit.toFixed(2)}%</td>
                     <td className="px-3 py-2 tabular-nums">{request.cost_currency ?? "USD"} {request.cost_usd.toFixed(3)}</td>

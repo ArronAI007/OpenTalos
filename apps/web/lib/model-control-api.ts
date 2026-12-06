@@ -640,10 +640,13 @@ export interface UsageRequestSummary {
   input_tokens: number;
   output_tokens: number;
   cached_tokens: number;
+  cache_write_tokens: number;
   reasoning_tokens: number;
   cost_usd: number;
   duration_ms: number;
   cache_hit_rate: number;
+  gateway_requests: number;
+  session_requests: number;
 }
 
 export interface UsageRequestPage {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Literal
 from urllib.parse import urlparse
 
@@ -21,6 +22,7 @@ from model_platform.quota_readers import ProviderQuotaReader
 from model_platform.otlp import export_usage_otlp
 from model_platform.usage_alerts import check_usage_alerts
 from gateway.request_log import GatewayRequestLog
+from agent_platform.session_usage import SessionUsageScanner
 
 
 class ImportPreviewBody(BaseModel):
@@ -474,6 +476,12 @@ def create_model_control_router(
         if not store.acknowledge_usage_alert(alert_id):
             raise HTTPException(404, "alert not found or already acknowledged")
         return {"ok": True}
+
+    @router.post("/usage/scan-sessions")
+    async def scan_session_usage() -> dict:
+        rows = await asyncio.to_thread(SessionUsageScanner().scan)
+        created = await asyncio.to_thread(usage_log.import_session_usage, rows)
+        return {"scanned": len(rows), "created": created, "total": usage_log.query_requests(limit=1)["total"]}
 
     @router.get("/usage/report")
     async def usage_report(

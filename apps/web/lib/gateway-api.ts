@@ -50,7 +50,9 @@ export interface GatewayRequest {
   output_tokens: number;
   total_tokens: number;
   cached_tokens?: number;
+  cache_write_tokens?: number;
   reasoning_tokens?: number;
+  source?: "gateway" | "session" | string;
   context_window?: number | null;
   cost_usd: number;
   cost_currency?: string;

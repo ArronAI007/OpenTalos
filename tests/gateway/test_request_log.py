@@ -179,7 +179,7 @@ def test_query_requests_filters_and_summary(tmp_path) -> None:
     assert page["requests"][0]["id"] == failed["id"]
     summary = log.query_requests()["summary"]
     assert summary["requests"] == 2
-    assert summary["cache_hit_rate"] == pytest.approx(33.333, abs=0.01)
+    assert summary["cache_hit_rate"] == pytest.approx(50.0)
     assert log.query_requests(search="DS")["total"] == 1
 
 
@@ -215,7 +215,7 @@ def test_usage_report_aggregates_hourly_daily_and_breakdown(tmp_path: Path) -> N
     assert report["summary"]["requests"] == 3
     assert report["summary"]["input_tokens"] == 60
     assert report["summary"]["output_tokens"] == 30
-    assert report["summary"]["cache_hit_rate"] == pytest.approx(6 / 66 * 100)
+    assert report["summary"]["cache_hit_rate"] == pytest.approx(6 / 60 * 100)
     assert sum(item["requests"] for item in report["hourly"]) == 3
     assert sum(item["requests"] for item in report["daily"]) == 3
     assert report["breakdown"][0]["total_tokens"] >= 30

@@ -279,6 +279,22 @@ async def _otlp_loop(control: ControlPlaneStore) -> None:
         await asyncio.sleep(interval)
 
 
+async def _session_usage_loop(control: ControlPlaneStore) -> None:
+    interval = max(
+        30.0,
+        float(os.environ.get("OPENTALOS_SESSION_USAGE_INTERVAL_SECONDS", "120")),
+    )
+    scanner = SessionUsageScanner()
+    usage = GatewayRequestLog(control.path)
+    while True:
+        try:
+            rows = await asyncio.to_thread(scanner.scan)
+            await asyncio.to_thread(usage.import_session_usage, rows)
+        except Exception:
+            pass
+        await asyncio.sleep(interval)
+
+
 async def _warmup_loop(subscriptions: SubscriptionInventory) -> None:
     interval = max(
         5.0,
@@ -358,6 +374,7 @@ def create_app(
         alert_task = None
         otlp_task = None
         quota_task = None
+        session_usage_task = None
         if os.environ.get("OPENTALOS_WARMUP_SCHEDULER", "1") == "1":
             warmup_task = asyncio.create_task(_warmup_loop(subscriptions))
         if os.environ.get("OPENTALOS_ALERT_SCHEDULER", "1") == "1":
@@ -366,6 +383,8 @@ def create_app(
             otlp_task = asyncio.create_task(_otlp_loop(control_store))
         if os.environ.get("OPENTALOS_QUOTA_SCHEDULER", "1") == "1":
             quota_task = asyncio.create_task(_quota_loop(control_store))
+        if os.environ.get("OPENTALOS_SESSION_USAGE_SCHEDULER", "1") == "1":
+            session_usage_task = asyncio.create_task(_session_usage_loop(control_store))
         try:
             yield
         finally:
@@ -385,6 +404,10 @@ def create_app(
                 quota_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await quota_task
+            if session_usage_task is not None:
+                session_usage_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await session_usage_task
             # 进程关闭时释放 runtime 懒构造的模型客户端（httpx 连接池）。
             await app.state.runtime.aclose()
 

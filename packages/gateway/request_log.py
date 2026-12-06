@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS gateway_requests (
   output_tokens INTEGER NOT NULL DEFAULT 0,
   cached_tokens INTEGER NOT NULL DEFAULT 0,
   reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+  source TEXT NOT NULL DEFAULT 'gateway',
   context_window INTEGER,
   cost_usd REAL,
   cost_currency TEXT NOT NULL DEFAULT 'USD',
@@ -77,6 +79,14 @@ class GatewayRequestLog:
             if "context_window" not in columns:
                 connection.execute(
                     "ALTER TABLE gateway_requests ADD COLUMN context_window INTEGER"
+                )
+            if "cache_write_tokens" not in columns:
+                connection.execute(
+                    "ALTER TABLE gateway_requests ADD COLUMN cache_write_tokens INTEGER NOT NULL DEFAULT 0"
+                )
+            if "source" not in columns:
+                connection.execute(
+                    "ALTER TABLE gateway_requests ADD COLUMN source TEXT NOT NULL DEFAULT 'gateway'"
                 )
             for column, statement in (
                 ("session_id", "ALTER TABLE gateway_requests ADD COLUMN session_id TEXT"),
@@ -363,9 +373,12 @@ class GatewayRequestLog:
                 " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
                 " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
                 " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,"
                 " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
-                " COALESCE(SUM(duration_ms), 0) AS duration_ms"
+                " COALESCE(SUM(duration_ms), 0) AS duration_ms,"
+                " COALESCE(SUM(CASE WHEN source = 'session' THEN 1 ELSE 0 END), 0) AS session_requests,"
+                " COALESCE(SUM(CASE WHEN source = 'gateway' THEN 1 ELSE 0 END), 0) AS gateway_requests"
                 f" FROM gateway_requests{where}",
                 values,
             ).fetchone()
@@ -398,12 +411,13 @@ class GatewayRequestLog:
                 "input_tokens": total_in,
                 "output_tokens": int(summary["output_tokens"]),
                 "cached_tokens": cached,
+                "cache_write_tokens": int(summary["cache_write_tokens"]),
+                "session_requests": int(summary["session_requests"]),
+                "gateway_requests": int(summary["gateway_requests"]),
                 "reasoning_tokens": int(summary["reasoning_tokens"]),
                 "cost_usd": float(summary["cost_usd"] or 0),
                 "duration_ms": int(summary["duration_ms"] or 0),
-                "cache_hit_rate": (
-                    cached / (total_in + cached) * 100 if total_in + cached else 0
-                ),
+                "cache_hit_rate": cached / total_in * 100 if total_in else 0,
             },
             "hourly": aggregate("substr(created_at, 1, 13)"),
             "daily": aggregate("substr(created_at, 1, 10)"),
@@ -412,6 +426,47 @@ class GatewayRequestLog:
             "hourly_series": grouped_series("substr(created_at, 1, 13)"),
             "breakdown": [dict(row) for row in breakdown_rows],
         }
+
+    def import_session_usage(self, rows: list[dict[str, Any]]) -> int:
+        if not rows:
+            return 0
+        with self._connect() as connection:
+            before = connection.total_changes
+            connection.executemany(
+                "INSERT OR IGNORE INTO gateway_requests"
+                " (id, created_at, finished_at, model_requested, model_resolved,"
+                " provider, account_name, stream, client, client_name, session_id,"
+                " turn_id, agent_run_id, parent_request_id, attempt, billable,"
+                " status, http_status, duration_ms, input_tokens, output_tokens,"
+                " cached_tokens, cache_write_tokens, reasoning_tokens,"
+                " context_window, cost_usd, cost_currency, source)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, NULL, NULL, NULL, 1, 1,"
+                " 'ok', 200, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 'session')",
+                [
+                    (
+                        row["id"],
+                        row["created_at"],
+                        row["created_at"],
+                        row["model_requested"],
+                        row["model_resolved"],
+                        row["provider"],
+                        row["account_name"],
+                        row["client_name"],
+                        row["client_name"],
+                        row.get("session_id"),
+                        row["duration_ms"],
+                        row["input_tokens"],
+                        row["output_tokens"],
+                        row["cached_tokens"],
+                        row.get("cache_write_tokens", 0),
+                        row.get("reasoning_tokens", 0),
+                        row.get("cost_usd", 0.0),
+                        row.get("cost_currency", "USD"),
+                    )
+                    for row in rows
+                ],
+            )
+            return int(connection.total_changes - before)
 
     def query_requests(
         self,
@@ -456,9 +511,12 @@ class GatewayRequestLog:
                 " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
                 " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
                 " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,"
                 " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
-                " COALESCE(SUM(duration_ms), 0) AS duration_ms"
+                " COALESCE(SUM(duration_ms), 0) AS duration_ms,"
+                " COALESCE(SUM(CASE WHEN source = 'session' THEN 1 ELSE 0 END), 0) AS session_requests,"
+                " COALESCE(SUM(CASE WHEN source = 'gateway' THEN 1 ELSE 0 END), 0) AS gateway_requests"
                 f" FROM gateway_requests{where}",
                 values,
             ).fetchone()
@@ -484,9 +542,7 @@ class GatewayRequestLog:
                 "cost_usd": float(summary["cost_usd"] or 0),
                 "duration_ms": int(summary["duration_ms"] or 0),
                 "cache_hit_rate": (
-                    cached_tokens / (input_tokens + cached_tokens) * 100
-                    if input_tokens + cached_tokens
-                    else 0
+                    cached_tokens / input_tokens * 100 if input_tokens else 0
                 ),
             },
         }
@@ -669,7 +725,9 @@ class GatewayRequestLog:
                 "input_tokens",
                 "output_tokens",
                 "cached_tokens",
+                "cache_write_tokens",
                 "reasoning_tokens",
+                "source",
                 "context_window",
                 "total_tokens",
                 "cost_usd",
@@ -702,7 +760,9 @@ class GatewayRequestLog:
                     value["input_tokens"],
                     value["output_tokens"],
                     value["cached_tokens"],
+                    value["cache_write_tokens"],
                     value["reasoning_tokens"],
+                    value["source"],
                     value["context_window"],
                     value["total_tokens"],
                     value["cost_usd"],
@@ -729,7 +789,9 @@ def _row(row: sqlite3.Row) -> dict[str, Any]:
     value["total_tokens"] = int(value["input_tokens"]) + int(value["output_tokens"])
     value["cost_usd"] = float(value["cost_usd"] or 0)
     value["cached_tokens"] = int(value.get("cached_tokens") or 0)
+    value["cache_write_tokens"] = int(value.get("cache_write_tokens") or 0)
     value["reasoning_tokens"] = int(value.get("reasoning_tokens") or 0)
+    value["source"] = value.get("source") or "gateway"
     trace = value.get("routing_trace")
     value["routing_trace"] = json.loads(trace) if trace else None
     return value
