@@ -372,6 +372,27 @@ export default function UsagePage() {
       ? `${bucket.slice(0, 10).replaceAll("-", "/")} ${bucket.slice(11, 13)}:00`
       : bucket.replaceAll("-", "/");
   const hoveredRow = chartRows.find((row) => row.bucket === hoveredPoint?.bucket) ?? null;
+  const accountTotals = new Map<string, { provider: string; account_name: string; requests: number; total_tokens: number; cost_usd: number }>();
+  const clientTotals = new Map<string, { client_name: string; requests: number; total_tokens: number; cost_usd: number }>();
+  for (const item of report?.breakdown ?? []) {
+    const provider = item.provider ?? "—";
+    const accountName = item.account_name ?? "—";
+    const accountKey = `${provider}/${accountName}`;
+    const account = accountTotals.get(accountKey) ?? { provider, account_name: accountName, requests: 0, total_tokens: 0, cost_usd: 0 };
+    account.requests += item.requests;
+    account.total_tokens += item.total_tokens;
+    account.cost_usd += item.cost_usd;
+    accountTotals.set(accountKey, account);
+    const clientName = item.client_name ?? "—";
+    const client = clientTotals.get(clientName) ?? { client_name: clientName, requests: 0, total_tokens: 0, cost_usd: 0 };
+    client.requests += item.requests;
+    client.total_tokens += item.total_tokens;
+    client.cost_usd += item.cost_usd;
+    clientTotals.set(clientName, client);
+  }
+  const accountRows = [...accountTotals.values()].sort((a, b) => b.total_tokens - a.total_tokens);
+  const clientRows = [...clientTotals.values()].sort((a, b) => b.total_tokens - a.total_tokens);
+
   const heatValue = (item: (typeof heatDays)[number]) =>
     chartMetric === "requests" ? item.requests : chartMetric === "cost" ? item.cost : item.tokens;
   const heatMax = Math.max(...heatDays.map(heatValue), 1);
@@ -672,10 +693,10 @@ export default function UsagePage() {
         <div>
           <h2 className="mb-2 text-sm font-medium">调用记录 · Provider 账号</h2>
           <div className="overflow-hidden rounded-lg border border-border bg-surface">
-            {(usage?.accounts.length ?? 0) === 0 ? (
+            {accountRows.length === 0 ? (
               <p className="px-4 py-8 text-sm text-text-secondary">还没有账号用量。</p>
             ) : (
-              usage?.accounts.map((account, index) => (
+              accountRows.map((account, index) => (
                 <div
                   key={`${account.provider}/${account.account_name}`}
                   className={`grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 px-4 py-3 text-sm ${
@@ -703,10 +724,10 @@ export default function UsagePage() {
         <div>
           <h2 className="mb-2 text-sm font-medium">调用记录 · 客户端</h2>
           <div className="overflow-hidden rounded-lg border border-border bg-surface">
-            {(usage?.clients.length ?? 0) === 0 ? (
+            {clientRows.length === 0 ? (
               <p className="px-4 py-8 text-sm text-text-secondary">还没有客户端调用。</p>
             ) : (
-              usage?.clients.map((client, index) => (
+              clientRows.map((client, index) => (
                 <div
                   key={client.client_name}
                   className={`grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 px-4 py-3 text-sm ${
