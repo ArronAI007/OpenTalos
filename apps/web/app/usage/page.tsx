@@ -287,66 +287,6 @@ export default function UsagePage() {
 
       {error && usageTab === "overview" && <p className="mb-3 text-sm text-red-500">{error}</p>}
 
-      <div className={`grid gap-6 lg:grid-cols-2 ${usageTab === "overview" ? "" : "hidden"}`}>
-        <div>
-          <h2 className="mb-2 text-sm font-medium">Provider 账号</h2>
-          <div className="overflow-hidden rounded-lg border border-border bg-surface">
-            {(usage?.accounts.length ?? 0) === 0 ? (
-              <p className="px-4 py-8 text-sm text-text-secondary">还没有账号用量。</p>
-            ) : (
-              usage?.accounts.map((account, index) => (
-                <div
-                  key={`${account.provider}/${account.account_name}`}
-                  className={`grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 px-4 py-3 text-sm ${
-                    index ? "border-t border-border" : ""
-                  }`}
-                >
-                  <span className="truncate">
-                    {account.provider}/{account.account_name}
-                  </span>
-                  <span className="text-xs text-text-secondary">
-                    {account.requests} req
-                  </span>
-                  <span className="tabular-nums">
-                    {formatNumber(account.total_tokens)}
-                    <span className="ml-2 text-xs text-text-secondary">
-                      {formatMoney(account.cost_usd ?? 0)}
-                    </span>
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-
-        <div>
-          <h2 className="mb-2 text-sm font-medium">客户端</h2>
-          <div className="overflow-hidden rounded-lg border border-border bg-surface">
-            {(usage?.clients.length ?? 0) === 0 ? (
-              <p className="px-4 py-8 text-sm text-text-secondary">还没有客户端调用。</p>
-            ) : (
-              usage?.clients.map((client, index) => (
-                <div
-                  key={client.client_name}
-                  className={`grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 px-4 py-3 text-sm ${
-                    index ? "border-t border-border" : ""
-                  }`}
-                >
-                  <span className="truncate">{client.client_name}</span>
-                  <span className="text-xs text-text-secondary">{client.requests} req</span>
-                  <span className="tabular-nums">
-                    {formatNumber(client.total_tokens)}
-                    <span className="ml-2 text-xs text-text-secondary">
-                      {formatMoney(client.cost_usd ?? 0)}
-                    </span>
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
-
       <div className={usageTab === "requests" ? "" : "hidden"}>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           {(["today", "24h", "7d", "30d", "all"] as const).map((period) => (
@@ -402,6 +342,67 @@ export default function UsagePage() {
           <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary">经过 Gateway</p><p className="mt-1 text-xl font-semibold">{requestSummary?.requests ?? 0}</p><p className="text-xs text-text-secondary">OpenTalos 账本</p></div>
           <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary">不经过 Gateway</p><p className="mt-1 text-xl font-semibold">0</p><p className="text-xs text-text-secondary">仅显示 Gateway 可观测请求</p></div>
         </div>
+
+        <div className="mb-3 grid gap-2 lg:grid-cols-2">
+        <div>
+          <h2 className="mb-2 text-sm font-medium">调用记录 · Provider 账号</h2>
+          <div className="overflow-hidden rounded-lg border border-border bg-surface">
+            {(usage?.accounts.length ?? 0) === 0 ? (
+              <p className="px-4 py-8 text-sm text-text-secondary">还没有账号用量。</p>
+            ) : (
+              usage?.accounts.map((account, index) => (
+                <div
+                  key={`${account.provider}/${account.account_name}`}
+                  className={`grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 px-4 py-3 text-sm ${
+                    index ? "border-t border-border" : ""
+                  }`}
+                >
+                  <span className="truncate">
+                    {account.provider}/{account.account_name}
+                  </span>
+                  <span className="text-xs text-text-secondary">
+                    {account.requests} req
+                  </span>
+                  <span className="tabular-nums">
+                    {formatNumber(account.total_tokens)}
+                    <span className="ml-2 text-xs text-text-secondary">
+                      {formatMoney(account.cost_usd ?? 0)}
+                    </span>
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div>
+          <h2 className="mb-2 text-sm font-medium">调用记录 · 客户端</h2>
+          <div className="overflow-hidden rounded-lg border border-border bg-surface">
+            {(usage?.clients.length ?? 0) === 0 ? (
+              <p className="px-4 py-8 text-sm text-text-secondary">还没有客户端调用。</p>
+            ) : (
+              usage?.clients.map((client, index) => (
+                <div
+                  key={client.client_name}
+                  className={`grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 px-4 py-3 text-sm ${
+                    index ? "border-t border-border" : ""
+                  }`}
+                >
+                  <span className="truncate">{client.client_name}</span>
+                  <span className="text-xs text-text-secondary">{client.requests} req</span>
+                  <span className="tabular-nums">
+                    {formatNumber(client.total_tokens)}
+                    <span className="ml-2 text-xs text-text-secondary">
+                      {formatMoney(client.cost_usd ?? 0)}
+                    </span>
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+
 
         <div className="overflow-x-auto rounded-lg border border-border bg-surface">
           <table className="w-full min-w-[1200px] text-xs">
