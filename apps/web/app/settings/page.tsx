@@ -966,11 +966,17 @@ function applyAppearance(settings: AppSettings) {
   } else {
     root.style.removeProperty("--code-font");
   }
-  document.body.style.backgroundImage = settings.wallpaper
-    ? `url("${settings.wallpaper.replaceAll('"', '')}")`
-    : "";
-  document.body.style.backgroundSize = settings.wallpaper ? "cover" : "";
-  document.body.style.backgroundAttachment = settings.wallpaper ? "fixed" : "";
+  const wallpaper = settings.wallpaper.trim();
+  if (wallpaper) {
+    root.style.setProperty(
+      "--wallpaper-image",
+      `url("${wallpaper.replaceAll('"', '')}")`
+    );
+    root.dataset.wallpaper = "1";
+  } else {
+    root.style.removeProperty("--wallpaper-image");
+    delete root.dataset.wallpaper;
+  }
   if (settings.accent) {
     root.style.setProperty("--color-accent", settings.accent);
   } else {
