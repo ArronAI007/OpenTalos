@@ -78,7 +78,7 @@ export default function UsagePage() {
   useEffect(() => {
     const timer = window.setInterval(() => {
       setRequestTick((value) => value + 1);
-    }, 30000);
+    }, 10000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -238,12 +238,17 @@ export default function UsagePage() {
       status: requestStatus || undefined,
       search: requestQuery.trim() || undefined,
     };
-    Promise.all([
-      listUsageRequests({ ...options, limit: 100, offset: requestOffset }),
-      fetchUsageReport(options),
-    ])
-      .then(([page, nextReport]) => {
-        setRequestPage(page);
+    let retried = false;
+    const retry = () => {
+      if (retried) return;
+      retried = true;
+      window.setTimeout(() => setRequestTick((value) => value + 1), 3000);
+    };
+    listUsageRequests({ ...options, limit: 100, offset: requestOffset })
+      .then(setRequestPage)
+      .catch(retry);
+    fetchUsageReport(options)
+      .then((nextReport) => {
         setReport(nextReport);
         const byDay = new Map((nextReport.heatmap ?? nextReport.daily).map((item) => [item.bucket, item]));
         const today = new Date();
@@ -270,10 +275,7 @@ export default function UsagePage() {
         });
         setHeatMonths(months);
       })
-      .catch(() => {
-        // Keep whatever was already rendered; the API may still be warming up.
-        window.setTimeout(() => setRequestTick((value) => value + 1), 3000);
-      });
+      .catch(retry);
   }, [requestPeriod, customStart, customEnd, requestStatus, requestQuery, requestOffset, requestTick]);
 
   const requestRows = requestPage?.requests ?? [];

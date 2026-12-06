@@ -283,7 +283,7 @@ async def _otlp_loop(control: ControlPlaneStore) -> None:
 async def _session_usage_loop(control: ControlPlaneStore) -> None:
     interval = max(
         30.0,
-        float(os.environ.get("OPENTALOS_SESSION_USAGE_INTERVAL_SECONDS", "300")),
+        float(os.environ.get("OPENTALOS_SESSION_USAGE_INTERVAL_SECONDS", "60")),
     )
     scanner = SessionUsageScanner()
     usage = GatewayRequestLog(control.path)

@@ -98,6 +98,18 @@ class GatewayRequestLog:
                 connection.execute(
                     "ALTER TABLE gateway_requests ADD COLUMN reasoning_effort TEXT"
                 )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_gateway_requests_created"
+                " ON gateway_requests(created_at)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_gateway_requests_parent_created"
+                " ON gateway_requests(parent_request_id, created_at)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_gateway_requests_source_created"
+                " ON gateway_requests(source, created_at)"
+            )
             for column, statement in (
                 ("session_id", "ALTER TABLE gateway_requests ADD COLUMN session_id TEXT"),
                 ("turn_id", "ALTER TABLE gateway_requests ADD COLUMN turn_id TEXT"),
