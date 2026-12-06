@@ -248,11 +248,7 @@ export default function UsagePage() {
 
   const requestRows = requestPage?.requests ?? [];
   const requestSummary = report?.summary ?? requestPage?.summary;
-  const seriesRows = report
-    ? requestPeriod === "today" || requestPeriod === "24h"
-      ? report.hourly_series
-      : report.daily_series
-    : [];
+  const seriesRows = report?.hourly_series ?? [];
   const seriesGroup = (row: (typeof seriesRows)[number]) =>
     splitBy === "provider"
       ? row.provider ?? "未指定供应商"
