@@ -58,7 +58,7 @@ export default function UsagePage() {
   const [splitBy, setSplitBy] = useState<"model" | "model_provider" | "provider" | "agent">("model");
   const [heatDays, setHeatDays] = useState<Array<{ day: string; tokens: number; requests: number; cost: number }>>([]);
   const [heatMonths, setHeatMonths] = useState<Array<{ column: number; label: string }>>([]);
-  const [requestPeriod, setRequestPeriod] = useState<"today" | "24h" | "7d" | "30d" | "all" | "custom">("7d");
+  const [requestPeriod, setRequestPeriod] = useState<"today" | "24h" | "7d" | "30d" | "all" | "custom">("today");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [requestOffset, setRequestOffset] = useState(0);
