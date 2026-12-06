@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/icons";
 import { GATEWAY_URL } from "@/lib/gateway-api";
 import { SecurityCenter } from "@/components/security/SecurityCenter";
+import { Switch } from "@/components/ui/Switch";
 import {
   exportUsageOtlp,
   getAlertSettings,
@@ -581,11 +582,11 @@ export default function SettingsPage() {
                 <SettingRow label="额度剩余 %"><input type="number" min={0} max={100} value={alertSettings.quota_percent ?? ""} onChange={(event) => setAlertSettings({ ...alertSettings, quota_percent: event.target.value ? Number(event.target.value) : null })} className={inputCls} /></SettingRow>
                 <SettingRow label="低余额阈值"><input type="number" min={0} value={alertSettings.balance_threshold ?? ""} onChange={(event) => setAlertSettings({ ...alertSettings, balance_threshold: event.target.value ? Number(event.target.value) : null })} className={inputCls} /></SettingRow>
                 <SettingRow label="重置提醒">
-                  <label className="flex items-center gap-2 text-xs text-text-secondary"><input type="checkbox" checked={Boolean(alertSettings.reset_reminder)} onChange={(event) => setAlertSettings({ ...alertSettings, reset_reminder: event.target.checked })} />提前</label>
+                  <div className="flex items-center gap-2 text-xs text-text-secondary"><Switch label="重置提醒" checked={Boolean(alertSettings.reset_reminder)} onChange={(checked) => setAlertSettings({ ...alertSettings, reset_reminder: checked })} /><span>提前</span></div>
                   <select value={alertSettings.reset_hours} onChange={(event) => setAlertSettings({ ...alertSettings, reset_hours: Number(event.target.value) })} className={inputCls}><option value={12}>12 小时</option><option value={24}>24 小时</option><option value={48}>48 小时</option></select>
                 </SettingRow>
                 <SettingRow label="任务完成提醒">
-                  <label className="flex items-center gap-2 text-xs text-text-secondary"><input type="checkbox" checked={Boolean(alertSettings.task_done_reminder)} onChange={(event) => setAlertSettings({ ...alertSettings, task_done_reminder: event.target.checked })} />延迟</label>
+                  <div className="flex items-center gap-2 text-xs text-text-secondary"><Switch label="任务完成提醒" checked={Boolean(alertSettings.task_done_reminder)} onChange={(checked) => setAlertSettings({ ...alertSettings, task_done_reminder: checked })} /><span>延迟</span></div>
                   <select value={alertSettings.task_done_delay_minutes} onChange={(event) => setAlertSettings({ ...alertSettings, task_done_delay_minutes: Number(event.target.value) })} className={inputCls}><option value={0}>立即</option><option value={1}>1 分钟</option><option value={3}>3 分钟</option><option value={10}>10 分钟</option></select>
                 </SettingRow>
                 <SettingRow label="Webhook URL"><input value={alertSettings.webhook_url ?? ""} onChange={(event) => setAlertSettings({ ...alertSettings, webhook_url: event.target.value })} className={inputCls} /></SettingRow>
@@ -1043,14 +1044,10 @@ function ToggleRow({
 }) {
   return (
     <SettingRow label={label} description={description}>
-      <label className="flex items-center gap-2 text-sm text-text-secondary">
-        <input
-          type="checkbox"
-          checked={checked}
-          onChange={(event) => onChange(event.target.checked)}
-        />
-        {checked ? "开启" : "关闭"}
-      </label>
+      <div className="flex items-center gap-2 text-sm text-text-secondary">
+        <Switch label={label} checked={checked} onChange={onChange} />
+        <span>{checked ? "开启" : "关闭"}</span>
+      </div>
     </SettingRow>
   );
 }

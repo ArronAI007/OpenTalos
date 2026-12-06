@@ -45,6 +45,7 @@ import {
   type SubscriptionAccount,
 } from "@/lib/m7-api";
 import { CheckIcon, CopyIcon, ExternalLinkIcon, TrashIcon } from "@/components/ui/icons";
+import { Switch } from "@/components/ui/Switch";
 import { copyText } from "@/lib/clipboard";
 
 export type SecurityTab =
@@ -441,19 +442,16 @@ export function SecurityCenter({
           </div>
           <div className="flex flex-wrap items-start justify-between gap-3 border-y border-border py-3">
             <p className="text-sm text-text-secondary">{sharing.warning}</p>
-            <label className="flex shrink-0 items-center gap-2 text-sm">
-              <input
-                type="checkbox"
+            <div className="flex shrink-0 items-center gap-2 text-sm">
+              <Switch
+                label="已确认网络暴露风险"
                 checked={sharing.exposure_warning_acknowledged}
-                onChange={(event) =>
-                  setSharing({
-                    ...sharing,
-                    exposure_warning_acknowledged: event.target.checked,
-                  })
+                onChange={(checked) =>
+                  setSharing({ ...sharing, exposure_warning_acknowledged: checked })
                 }
               />
-              已确认网络暴露风险
-            </label>
+              <span>已确认网络暴露风险</span>
+            </div>
           </div>
           <button
             type="button"
@@ -980,24 +978,10 @@ function Toggle({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex items-center gap-2 text-sm">
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        onClick={() => onChange(!checked)}
-        className={`relative h-5 w-9 rounded-full transition-colors ${
-          checked ? "bg-emerald-500" : "bg-border"
-        }`}
-      >
-        <span
-          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
-            checked ? "translate-x-4" : "translate-x-0.5"
-          }`}
-        />
-      </button>
-      {label}
-    </label>
+    <div className="flex min-w-0 items-center gap-2 text-sm">
+      <Switch label={label} checked={checked} onChange={onChange} />
+      <span className="min-w-0">{label}</span>
+    </div>
   );
 }
 
