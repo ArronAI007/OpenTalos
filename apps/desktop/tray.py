@@ -84,7 +84,11 @@ class DesktopTray:
                 self._icon.update_menu()
             except Exception:
                 pass
-            time.sleep(30)
+            try:
+                minutes = int(self._settings.get("tray_refresh_minutes", 30))
+            except (TypeError, ValueError):
+                minutes = 30
+            time.sleep(max(30, min(minutes, 1440) * 60))
 
     def _usage_label(self, _item: Any) -> str:
         if not self._settings.get("tray_show_usage", True):

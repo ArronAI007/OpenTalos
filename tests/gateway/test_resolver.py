@@ -116,3 +116,14 @@ def test_resolver_rejects_ambiguous_bare_models(tmp_path: Path) -> None:
 
     with pytest.raises(ModelResolutionError, match="ambiguous"):
         ModelResolver(store).resolve("same-model")
+
+
+def test_disabled_model_patterns_are_excluded(tmp_path: Path) -> None:
+    from model_platform.app_settings import AppSettingsStore
+
+    store, _primary, _secondary = _store(tmp_path)
+    AppSettingsStore(store).update({"disabled_models": "gpt-*, anthropic/claude-*"})
+    with pytest.raises(ModelResolutionError):
+        ModelResolver(store).resolve("gpt-4o")
+    with pytest.raises(ModelResolutionError):
+        ModelResolver(store).resolve("anthropic/claude-sonnet-5")

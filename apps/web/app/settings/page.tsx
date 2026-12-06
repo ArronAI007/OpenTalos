@@ -542,6 +542,9 @@ export default function SettingsPage() {
                   <option value="chinese">万 / 亿</option>
                 </select>
               </SettingRow>
+              <SettingRow label="菜单栏刷新间隔" description="托盘读取用量的间隔，单位分钟。">
+                <input type="number" min={1} max={1440} value={draft.tray_refresh_minutes} onChange={(event) => patch("tray_refresh_minutes", Number(event.target.value))} className={`${inputCls} w-24`} />
+              </SettingRow>
             </SettingsCard>
 
             <SettingsCard title="刷新" description="自动读取 Provider 配额和余额。">
@@ -556,20 +559,6 @@ export default function SettingsPage() {
               </SettingRow>
             </SettingsCard>
 
-            <SettingsCard title="菜单栏与高级" description="对齐 Magpie 的额度显示和高级选项。">
-              <SettingRow label="菜单栏窗口"><input value={draft.tray_windows} onChange={(event) => patch("tray_windows", event.target.value)} placeholder="例如 5小时, 本周" className={inputCls} /></SettingRow>
-              <SettingRow label="菜单栏刷新间隔"><input type="number" min={1} max={1440} value={draft.tray_refresh_minutes} onChange={(event) => patch("tray_refresh_minutes", Number(event.target.value))} className={inputCls} /></SettingRow>
-              <ToggleRow label="菜单栏显示 Logo" checked={draft.tray_logos} onChange={(value) => patch("tray_logos", value)} />
-              <ToggleRow label="菜单栏显示 Magpie 图标" checked={draft.tray_bird} onChange={(value) => patch("tray_bird", value)} />
-              <ToggleRow label="菜单栏显示 Claude Logo" checked={draft.tray_claude_logo} onChange={(value) => patch("tray_claude_logo", value)} />
-              <ToggleRow label="菜单栏显示 Pace" checked={draft.tray_pace} onChange={(value) => patch("tray_pace", value)} />
-              <ToggleRow label="菜单栏显示金额" checked={draft.tray_show_cost} onChange={(value) => patch("tray_show_cost", value)} />
-              <ToggleRow label="菜单栏显示数字" checked={draft.tray_number} onChange={(value) => patch("tray_number", value)} />
-              <SettingRow label="汇总币种"><input value={draft.total_currency} onChange={(event) => patch("total_currency", event.target.value.toUpperCase())} maxLength={3} className={inputCls} /></SettingRow>
-              <SettingRow label="额度卡详情"><input value={draft.card_details} onChange={(event) => patch("card_details", event.target.value)} placeholder="pace, cost, reset" className={inputCls} /></SettingRow>
-              <ToggleRow label="In 不计缓存" checked={draft.in_uncached} onChange={(value) => patch("in_uncached", value)} />
-              <SettingRow label="时区"><input value={draft.timezone} onChange={(event) => patch("timezone", event.target.value)} placeholder="Asia/Shanghai" className={inputCls} /></SettingRow>
-            </SettingsCard>
           </div>
 
           {alertSettings && (
@@ -616,22 +605,6 @@ export default function SettingsPage() {
                 className={inputCls}
               />
             </SettingRow>
-            <SettingRow label="插件下载代理" description="留空跟随全局代理。">
-              <input
-                value={draft.plugin_proxy}
-                onChange={(event) => patch("plugin_proxy", event.target.value)}
-                placeholder="direct 或代理 URL"
-                className={inputCls}
-              />
-            </SettingRow>
-            <SettingRow label="应用更新代理" description="留空跟随全局代理。">
-              <input
-                value={draft.update_proxy}
-                onChange={(event) => patch("update_proxy", event.target.value)}
-                placeholder="direct 或代理 URL"
-                className={inputCls}
-              />
-            </SettingRow>
             <div className="flex items-center gap-2 pt-1">
               <button
                 type="button"
@@ -674,45 +647,14 @@ export default function SettingsPage() {
             <LinkRow label="Gateway" value="端口、Token、局域网访问" href="/gateway" />
             <LinkRow label="安全与共享" value="局域网分享、密钥和权限" href="/security" />
           </SettingsCard>
-          <SettingsCard title="高级网络" description="对齐 Magpie 的 Network 高级项。">
-            <SettingRow label="GitHub Token"><input value={draft.github_token} onChange={(event) => patch("github_token", event.target.value)} type="password" placeholder="提高 GitHub API 限额" className={inputCls} /></SettingRow>
-            <SettingRow label="命名代理 JSON"><textarea value={draft.named_proxies} onChange={(event) => patch("named_proxies", event.target.value)} rows={3} placeholder='[{"name":"work","url":"http://..."}]' className={inputCls} /></SettingRow>
-            <ToggleRow label="模型 ID 不带 Provider" checked={draft.bare_model_ids} onChange={(value) => patch("bare_model_ids", value)} />
-            <LinkRow label="Gateway 端口/局域网" value="端口、Token、CORS、mTLS" href="/gateway" />
-            <LinkRow label="安全与共享" value="LAN、Passkey、访问控制" href="/security" />
-          </SettingsCard>
         </div>
       )}
 
       {activeTab === "models" && (
         <div className="space-y-5">
-          <SettingsCard title="图片" description="图片生成使用的默认模型。">
-            <SettingRow label="图片模型" description="留空时使用 Provider 自带的默认图片模型。">
-              <input value={draft.image_model} onChange={(event) => patch("image_model", event.target.value)} placeholder="provider/model" className={inputCls} />
-            </SettingRow>
-            <LinkRow label="图片生成工具" value="在对话中使用 generate_image" href="/providers" />
-          </SettingsCard>
-
-          <SettingsCard title="Web 搜索" description="Agent 搜索和网页提取使用的模型与工具。">
-            <SettingRow label="搜索模型" description="留空时使用当前默认聊天模型。">
-              <input value={draft.search_model} onChange={(event) => patch("search_model", event.target.value)} placeholder="provider/model" className={inputCls} />
-            </SettingRow>
-            <LinkRow label="搜索 Key" value="Tavily Key 轮换和失败统计" href="/security" />
-          </SettingsCard>
-
           <SettingsCard title="快速检查" description="验证 Provider 和模型是否真实可用。">
             <LinkRow label="模型检查" value="刷新模型并进行真实请求测试" href="/providers" />
             <LinkRow label="运行健康" value="查看 API、Gateway 和运行记录" href="/runs" />
-          </SettingsCard>
-
-          <SettingsCard title="回复" description="Agent 回复风格偏好。">
-            <SettingRow label="回复风格">
-              <select value={draft.reply_style} onChange={(event) => patch("reply_style", event.target.value)} className={inputCls}>
-                <option value="normal">标准</option>
-                <option value="concise">简洁</option>
-                <option value="detailed">详细</option>
-              </select>
-            </SettingRow>
           </SettingsCard>
 
           <SettingsCard title="路由" description="默认模型、路由策略和路由组。">
@@ -727,11 +669,9 @@ export default function SettingsPage() {
             </SettingRow>
           </SettingsCard>
 
-          <SettingsCard title="高级" description="模型命名和 Provider 目录。">
-            <ToggleRow label="模型 ID 作为名称" checked={draft.model_ids_as_names} onChange={(value) => patch("model_ids_as_names", value)} />
-            <ToggleRow label="名称前显示 Provider" checked={draft.provider_before_model} onChange={(value) => patch("provider_before_model", value)} />
-            <ToggleRow label="模型名称中显示 Provider" checked={draft.provider_in_model_names} onChange={(value) => patch("provider_in_model_names", value)} />
+          <SettingsCard title="高级" description="Provider 目录和模型来源。">
             <LinkRow label="供应商目录" value={`${accounts.length} 个账号 · ${accounts.filter((a) => a.enabled).length} 个启用`} href="/providers" />
+            <LinkRow label="路由设置" value="默认模型、路由组和失败切换" href="/routing" />
           </SettingsCard>
         </div>
       )}
@@ -869,11 +809,6 @@ export default function SettingsPage() {
             <LinkRow label="资源库" value="技能、MCP、记忆、插件和备份" href="/resources" />
             <LinkRow label="供应商" value="Provider 账号和模型配置" href="/providers" />
             <LinkRow label="Agent" value="外部 Agent 配置事务和恢复" href="/agents" />
-          </SettingsCard>
-          <SettingsCard title="同步服务" description="对齐 Magpie 的 WebDAV / S3 / 加密 GitHub 同步。">
-            <SettingRow label="同步方式"><select value={draft.sync_provider} onChange={(event) => patch("sync_provider", event.target.value)} className={inputCls}><option value="">未启用</option><option value="webdav">WebDAV</option><option value="s3">S3 兼容</option><option value="github">加密 GitHub</option></select></SettingRow>
-            <LinkRow label="备份归档" value="导出/导入 Agent 与资源备份" href="/resources" />
-            <LinkRow label="设置备份" value="当前页导出/导入设置 JSON" href="/settings" />
           </SettingsCard>
         </div>
       )}

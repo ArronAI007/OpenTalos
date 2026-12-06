@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from fnmatch import fnmatch
 
 from model_platform.app_settings import AppSettingsStore
 from model_platform.control_plane import ControlPlaneStore
@@ -44,6 +45,21 @@ class ModelResolver:
         if not requested:
             raise ModelResolutionError("model is required")
         records = self.store.list_routable_models()
+        patterns = [
+            pattern.strip()
+            for pattern in str(self.settings.get().get("disabled_models") or "").split(",")
+            if pattern.strip()
+        ]
+        if patterns:
+            records = [
+                row
+                for row in records
+                if not any(
+                    fnmatch(row["model_id"], pattern)
+                    or fnmatch(f"{row['provider']}/{row['model_id']}", pattern)
+                    for pattern in patterns
+                )
+            ]
         if not records:
             raise ModelResolutionError("no enabled account has discovered models")
 
