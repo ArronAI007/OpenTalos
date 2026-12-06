@@ -433,7 +433,9 @@ class GatewayRequestLog:
                 "cost_usd": float(summary["cost_usd"] or 0),
                 "duration_ms": int(summary["duration_ms"] or 0),
                 "timed_output_tokens": int(summary["timed_output_tokens"] or 0),
-                "cache_hit_rate": cached / total_in * 100 if total_in else 0,
+                "cache_hit_rate": (
+                    cached / (total_in + cached) * 100 if total_in + cached else 0
+                ),
             },
             "hourly": aggregate("substr(created_at, 1, 13)"),
             "daily": aggregate("substr(created_at, 1, 10)"),
@@ -489,11 +491,11 @@ class GatewayRequestLog:
                 " (id, created_at, finished_at, model_requested, model_resolved,"
                 " provider, account_name, stream, client, client_name, session_id,"
                 " turn_id, agent_run_id, parent_request_id, attempt, billable,"
-                " status, http_status, duration_ms, input_tokens, output_tokens,"
+                " status, http_status, duration_ms, ttft_ms, input_tokens, output_tokens,"
                 " cached_tokens, cache_write_tokens, reasoning_tokens,"
                 " context_window, cost_usd, cost_currency, source, reasoning_effort)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, NULL, NULL, NULL, 1, 1,"
-                " 'ok', 200, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 'session', ?)",
+                " 'ok', 200, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 'session', ?)",
                 [
                     (
                         row["id"],
@@ -507,6 +509,7 @@ class GatewayRequestLog:
                         row["client_name"],
                         row.get("session_id"),
                         row["duration_ms"],
+                        row.get("ttft_ms"),
                         row["input_tokens"],
                         row["output_tokens"],
                         row["cached_tokens"],
@@ -596,7 +599,9 @@ class GatewayRequestLog:
                 "cost_usd": float(summary["cost_usd"] or 0),
                 "duration_ms": int(summary["duration_ms"] or 0),
                 "cache_hit_rate": (
-                    cached_tokens / input_tokens * 100 if input_tokens else 0
+                    cached_tokens / (input_tokens + cached_tokens) * 100
+                    if input_tokens + cached_tokens
+                    else 0
                 ),
             },
         }

@@ -154,6 +154,11 @@ class SessionUsageScanner:
                 model = _text(payload.get("model")) or model
                 effort = _text(payload.get("effort")) or effort
                 continue
+            if kind == "event_msg" and payload.get("type") == "task_complete":
+                if rows:
+                    rows[-1]["duration_ms"] = _int(payload.get("duration"))
+                    rows[-1]["ttft_ms"] = _int(payload.get("first_token")) or None
+                continue
             if kind != "event_msg" or payload.get("type") != "token_count":
                 continue
             info = payload.get("info")
@@ -180,9 +185,13 @@ class SessionUsageScanner:
                         for key in current
                     }
                     previous_total = current
-            input_tokens = _int(usage.get("input_tokens"))
+            cached_tokens = _int(usage.get("cached_input_tokens"))
+            cache_write_tokens = _int(usage.get("cache_write_input_tokens"))
+            input_tokens = max(
+                0, _int(usage.get("input_tokens")) - cached_tokens - cache_write_tokens
+            )
             output_tokens = _int(usage.get("output_tokens"))
-            if input_tokens + output_tokens <= 0:
+            if input_tokens + output_tokens + cached_tokens <= 0:
                 continue
             resolved = model or "codex"
             rows.append(
@@ -193,10 +202,11 @@ class SessionUsageScanner:
                     model=resolved,
                     input_tokens=input_tokens,
                     output_tokens=output_tokens,
-                    cached_tokens=_int(usage.get("cached_input_tokens")),
-                    cache_write_tokens=_int(usage.get("cache_write_input_tokens")),
+                    cached_tokens=cached_tokens,
+                    cache_write_tokens=cache_write_tokens,
                     reasoning_tokens=_int(usage.get("reasoning_output_tokens")),
                     reasoning_effort=effort,
+                    duration_ms=_int(payload.get("duration")) or None,
                 )
             )
         return rows
@@ -219,11 +229,7 @@ class SessionUsageScanner:
                 if message_id in seen:
                     continue
                 seen.add(message_id)
-            input_tokens = (
-                _int(usage.get("input_tokens"))
-                + _int(usage.get("cache_read_input_tokens"))
-                + _int(usage.get("cache_creation_input_tokens"))
-            )
+            input_tokens = _int(usage.get("input_tokens"))
             output_tokens = _int(usage.get("output_tokens"))
             if input_tokens + output_tokens <= 0:
                 continue
@@ -240,6 +246,7 @@ class SessionUsageScanner:
                     cached_tokens=_int(usage.get("cache_read_input_tokens")),
                     cache_write_tokens=_int(usage.get("cache_creation_input_tokens")),
                     reasoning_tokens=reasoning_tokens,
+                    duration_ms=_int(row.get("durationMs") or message.get("durationMs")) or None,
                 )
             )
         return rows
@@ -248,7 +255,32 @@ class SessionUsageScanner:
         session_id = _session_id(path)
         rows: list[dict[str, Any]] = []
         seen: set[str] = set()
+        model: str | None = None
         for row in _json_lines(path):
+            if row.get("type") == "compaction":
+                usage = row.get("usage")
+                if not isinstance(usage, dict):
+                    continue
+                cached = _int(usage.get("cacheRead"))
+                cache_write = _int(usage.get("cacheWrite"))
+                cost = usage.get("cost")
+                cost_usd = _float(cost.get("total")) if isinstance(cost, dict) else 0.0
+                rows.append(
+                    self._row(
+                        source="pi",
+                        session_id=session_id,
+                        timestamp=_local_time(_text(row.get("timestamp")), path),
+                        model=model or "pi",
+                        input_tokens=_int(usage.get("input")),
+                        output_tokens=_int(usage.get("output")),
+                        cached_tokens=cached,
+                        cache_write_tokens=cache_write,
+                        reasoning_tokens=_int(usage.get("reasoning")),
+                        cost_usd=cost_usd,
+                        duration_ms=None,
+                    )
+                )
+                continue
             if row.get("type") != "message":
                 continue
             message = row.get("message")
@@ -257,6 +289,7 @@ class SessionUsageScanner:
             usage = message.get("usage")
             if not isinstance(usage, dict):
                 continue
+            model = _text(message.get("model")) or model
             message_id = _text(row.get("id"))
             if message_id:
                 if message_id in seen:
@@ -264,9 +297,9 @@ class SessionUsageScanner:
                 seen.add(message_id)
             cached = _int(usage.get("cacheRead"))
             cache_write = _int(usage.get("cacheWrite"))
-            input_tokens = _int(usage.get("input")) + cached + cache_write
+            input_tokens = _int(usage.get("input"))
             output_tokens = _int(usage.get("output"))
-            if input_tokens + output_tokens <= 0:
+            if input_tokens + output_tokens + cached + cache_write <= 0:
                 continue
             cost = usage.get("cost")
             cost_usd = _float(cost.get("total")) if isinstance(cost, dict) else 0.0
@@ -282,6 +315,7 @@ class SessionUsageScanner:
                     cache_write_tokens=cache_write,
                     reasoning_tokens=_int(usage.get("reasoning")),
                     cost_usd=cost_usd,
+                    duration_ms=_int(message.get("durationMs") or row.get("durationMs")) or None,
                 )
             )
         return rows
@@ -300,6 +334,8 @@ class SessionUsageScanner:
         reasoning_tokens: int = 0,
         reasoning_effort: str | None = None,
         cost_usd: float = 0.0,
+        duration_ms: int | None = None,
+        ttft_ms: int | None = None,
     ) -> dict[str, Any]:
         label = _SOURCE_LABELS[source]
         provider = _provider(model, source)
@@ -326,7 +362,8 @@ class SessionUsageScanner:
             "account_name": label,
             "client_name": label,
             "session_id": session_id,
-            "duration_ms": 0,
+            "duration_ms": int(duration_ms or 0),
+            "ttft_ms": ttft_ms,
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,
             "cached_tokens": cached_tokens,

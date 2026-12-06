@@ -652,7 +652,7 @@ export default function UsagePage() {
 
             <div className="w-full shrink-0 border-border lg:w-80 lg:border-l lg:pl-5">
               {chartGroups.slice(0, 5).map((group, index) => {
-                const hitRate = group.values.input_tokens > 0 ? group.values.cached_tokens / group.values.input_tokens * 100 : 0;
+                const hitRate = group.values.input_tokens + group.values.cached_tokens > 0 ? group.values.cached_tokens / (group.values.input_tokens + group.values.cached_tokens) * 100 : 0;
                 return (
                   <div key={group.label} className="mb-4 last:mb-0">
                     <div className="flex items-center justify-between gap-3 text-sm">
@@ -823,8 +823,8 @@ export default function UsagePage() {
             </thead>
             <tbody>
               {requestRows.map((request) => {
-                const hit = request.cached_tokens && request.input_tokens > 0
-                  ? (request.cached_tokens / request.input_tokens) * 100
+                const hit = request.cached_tokens && request.input_tokens + request.cached_tokens > 0
+                  ? (request.cached_tokens / (request.input_tokens + request.cached_tokens)) * 100
                   : 0;
                 const speed = request.duration_ms ? request.output_tokens / (request.duration_ms / 1000) : 0;
                 return (

@@ -57,9 +57,9 @@ def estimate_cost(
     reasoning_rate = float(
         price.get("reasoning", price.get("reasoning_per_mtok", output_rate)) or 0
     )
-    cached = max(0, min(input_tokens, int(cached_tokens)))
-    cache_write = max(0, min(input_tokens - cached, int(cache_write_tokens)))
-    uncached = max(0, int(input_tokens) - cached - cache_write)
+    cached = max(0, int(cached_tokens))
+    cache_write = max(0, int(cache_write_tokens))
+    uncached = max(0, int(input_tokens))
     reasoning = max(0, min(output_tokens, int(reasoning_tokens)))
     plain_output = max(0, int(output_tokens) - reasoning)
     return (

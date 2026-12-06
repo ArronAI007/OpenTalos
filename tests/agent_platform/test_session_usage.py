@@ -120,15 +120,15 @@ def test_scanner_reads_codex_claude_and_pi(tmp_path: Path) -> None:
     assert len(rows) == 4
     assert {row["client_name"] for row in rows} == {"Codex", "Claude Code", "Pi"}
     codex = [row for row in rows if row["client_name"] == "Codex"]
-    assert [row["input_tokens"] for row in codex] == [100, 200]
+    assert [row["input_tokens"] for row in codex] == [75, 150]
     assert codex[0]["cached_tokens"] == 20
     assert codex[0]["cache_write_tokens"] == 5
     claude = next(row for row in rows if row["client_name"] == "Claude Code")
-    assert claude["input_tokens"] == 35
+    assert claude["input_tokens"] == 10
     assert claude["cached_tokens"] == 20
     assert claude["cache_write_tokens"] == 5
     pi = next(row for row in rows if row["client_name"] == "Pi")
-    assert pi["input_tokens"] == 17
+    assert pi["input_tokens"] == 10
     assert pi["cost_usd"] == 0.5
 
 
