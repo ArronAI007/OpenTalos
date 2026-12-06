@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -114,7 +115,7 @@ def _skill(name: str, arguments: Any) -> str | None:
 class SessionMetadataScanner:
     def __init__(self, home: Path | None = None) -> None:
         self.home = Path(home or Path.home()).expanduser()
-        self._cache: dict[str, tuple[int, int, dict[str, Any]]] = {}
+        self._cache: dict[str, tuple[int, int, float, dict[str, Any]]] = {}
 
     def scan(self) -> list[dict[str, Any]]:
         result: list[dict[str, Any]] = []
@@ -129,14 +130,22 @@ class SessionMetadataScanner:
                 except OSError:
                     continue
                 cached = self._cache.get(str(path))
-                if cached and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
-                    result.append(dict(cached[2]))
+                if cached and (
+                    (cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size)
+                    or time.monotonic() - cached[2] < 60
+                ):
+                    result.append(dict(cached[3]))
                     continue
                 try:
                     item = parser(path)
                 except OSError:
                     continue
-                self._cache[str(path)] = (stat.st_mtime_ns, stat.st_size, item)
+                self._cache[str(path)] = (
+                    stat.st_mtime_ns,
+                    stat.st_size,
+                    time.monotonic(),
+                    item,
+                )
                 result.append(dict(item))
         return result
 
