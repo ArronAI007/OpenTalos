@@ -72,8 +72,19 @@ async def test_google_oauth_paste_callback_saves_account(tmp_path: Path) -> None
     assert account["signed_in"] is True
 
 
+def _enable_google(monkeypatch: pytest.MonkeyPatch) -> None:
+    import subscriptions.oauth as module
+
+    monkeypatch.setitem(
+        module.GOOGLE_APPS,
+        "gemini",
+        {**module.GOOGLE_APPS["gemini"], "client_id": "cid", "client_secret": "secret"},
+    )
+
+
 @pytest.mark.asyncio
-async def test_oauth_rejects_wrong_state(tmp_path: Path) -> None:
+async def test_oauth_rejects_wrong_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _enable_google(monkeypatch)
     store = SubscriptionStore(tmp_path / "subs.db")
     inventory = SubscriptionInventory(store, home=tmp_path)
     oauth = SubscriptionOAuth(inventory, tmp_path / "credentials")
@@ -85,7 +96,8 @@ async def test_oauth_rejects_wrong_state(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_oauth_flow_can_be_cancelled(tmp_path: Path) -> None:
+async def test_oauth_flow_can_be_cancelled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _enable_google(monkeypatch)
     store = SubscriptionStore(tmp_path / "subs.db")
     inventory = SubscriptionInventory(store, home=tmp_path)
     oauth = SubscriptionOAuth(inventory, tmp_path / "credentials")

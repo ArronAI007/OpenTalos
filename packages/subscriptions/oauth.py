@@ -317,6 +317,12 @@ class SubscriptionOAuth:
 
     def _start_google(self, provider: str) -> dict[str, Any]:
         app = GOOGLE_APPS[provider]
+        if not app.get("client_id") or not app.get("client_secret"):
+            env_prefix = "OPENTALOS_GEMINI" if provider == "gemini" else "OPENTALOS_ANTIGRAVITY"
+            raise OAuthError(
+                f"{provider} OAuth is not configured; set "
+                f"{env_prefix}_CLIENT_ID and {env_prefix}_CLIENT_SECRET"
+            )
         verifier = secrets.token_urlsafe(48)
         challenge = base64.urlsafe_b64encode(
             hashlib.sha256(verifier.encode()).digest()
@@ -388,6 +394,8 @@ class SubscriptionOAuth:
         if not code or state != flow["state_value"]:
             raise OAuthError("callback URL has no valid code/state")
         app = GOOGLE_APPS[flow["provider"]]
+        if not app.get("client_id") or not app.get("client_secret"):
+            raise OAuthError("Google OAuth client is not configured")
         async with self._client() as client:
             token = await client.post(
                 "https://oauth2.googleapis.com/token",
@@ -457,6 +465,8 @@ class SubscriptionOAuth:
             return self.inventory.store.get_account(account_id)
         elif provider in GOOGLE_APPS and data.get("refresh_token"):
             app = GOOGLE_APPS[provider]
+            if not app.get("client_id") or not app.get("client_secret"):
+                raise OAuthError("Google OAuth client is not configured")
             async with self._client() as client:
                 response = await client.post(
                     "https://oauth2.googleapis.com/token",
