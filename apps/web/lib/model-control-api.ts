@@ -644,6 +644,7 @@ export interface UsageRequestSummary {
   reasoning_tokens: number;
   cost_usd: number;
   duration_ms: number;
+  timed_output_tokens?: number;
   cache_hit_rate: number;
   gateway_requests: number;
   session_requests: number;

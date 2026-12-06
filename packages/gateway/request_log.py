@@ -376,7 +376,8 @@ class GatewayRequestLog:
                 " COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,"
                 " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
-                " COALESCE(SUM(duration_ms), 0) AS duration_ms,"
+                " COALESCE(SUM(CASE WHEN source = 'gateway' THEN output_tokens ELSE 0 END), 0) AS timed_output_tokens,"
+                " COALESCE(SUM(CASE WHEN source = 'gateway' THEN duration_ms ELSE 0 END), 0) AS duration_ms,"
                 " COALESCE(SUM(CASE WHEN source = 'session' THEN 1 ELSE 0 END), 0) AS session_requests,"
                 " COALESCE(SUM(CASE WHEN source = 'gateway' THEN 1 ELSE 0 END), 0) AS gateway_requests"
                 f" FROM gateway_requests{where}",
@@ -417,6 +418,7 @@ class GatewayRequestLog:
                 "reasoning_tokens": int(summary["reasoning_tokens"]),
                 "cost_usd": float(summary["cost_usd"] or 0),
                 "duration_ms": int(summary["duration_ms"] or 0),
+                "timed_output_tokens": int(summary["timed_output_tokens"] or 0),
                 "cache_hit_rate": cached / total_in * 100 if total_in else 0,
             },
             "hourly": aggregate("substr(created_at, 1, 13)"),
@@ -514,7 +516,8 @@ class GatewayRequestLog:
                 " COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,"
                 " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
-                " COALESCE(SUM(duration_ms), 0) AS duration_ms,"
+                " COALESCE(SUM(CASE WHEN source = 'gateway' THEN output_tokens ELSE 0 END), 0) AS timed_output_tokens,"
+                " COALESCE(SUM(CASE WHEN source = 'gateway' THEN duration_ms ELSE 0 END), 0) AS duration_ms,"
                 " COALESCE(SUM(CASE WHEN source = 'session' THEN 1 ELSE 0 END), 0) AS session_requests,"
                 " COALESCE(SUM(CASE WHEN source = 'gateway' THEN 1 ELSE 0 END), 0) AS gateway_requests"
                 f" FROM gateway_requests{where}",

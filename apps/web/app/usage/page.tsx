@@ -493,7 +493,7 @@ export default function UsagePage() {
           </div>
           <div className="border-t border-border px-4 py-4 sm:border-l sm:border-t-0">
             <p className="text-xs text-text-secondary">输出速度</p>
-            <p className="mt-1 text-3xl font-semibold tabular-nums">{requestSummary && requestSummary.duration_ms > 0 ? `${(requestSummary.output_tokens / (requestSummary.duration_ms / 1000)).toFixed(1)}` : "—"}</p>
+            <p className="mt-1 text-3xl font-semibold tabular-nums">{requestSummary && requestSummary.duration_ms > 0 ? `${((requestSummary.timed_output_tokens ?? 0) / (requestSummary.duration_ms / 1000)).toFixed(1)}` : "—"}</p>
             <p className="mt-1 text-xs text-text-secondary">{requestSummary && requestSummary.duration_ms > 0 ? "tok/s · 按账本耗时估算" : "没有可计时的流式回复"}</p>
           </div>
         </div>
