@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import datetime
 from typing import Literal
 from urllib.parse import urlparse
 
@@ -22,6 +23,7 @@ from model_platform.quota_readers import ProviderQuotaReader
 from model_platform.otlp import export_usage_otlp
 from model_platform.usage_alerts import check_usage_alerts
 from gateway.request_log import GatewayRequestLog
+from agent_platform.session_metadata import scan_session_metadata
 from agent_platform.session_usage import SessionUsageScanner
 
 
@@ -482,6 +484,206 @@ def create_model_control_router(
         rows = await asyncio.to_thread(SessionUsageScanner().scan)
         created = await asyncio.to_thread(usage_log.import_session_usage, rows)
         return {"scanned": len(rows), "created": created, "total": usage_log.query_requests(limit=1)["total"]}
+
+    @router.get("/usage/sessions")
+    async def usage_sessions(
+        start: str | None = None,
+        end: str | None = None,
+        agent: str | None = None,
+        model: str | None = None,
+        project: str | None = None,
+        search: str | None = None,
+        limit: int = Query(50, ge=1, le=500),
+        offset: int = Query(0, ge=0),
+    ) -> dict:
+        raw = usage_log.session_usage_report(start=start, end=end)
+        metadata = await asyncio.to_thread(scan_session_metadata)
+        meta_by_id: dict[str, dict] = {}
+        for item in metadata:
+            meta_by_id.setdefault(item["session_id"], item)
+
+        def total(row: dict) -> int:
+            return int(row["input_tokens"]) + int(row["output_tokens"]) + int(row["cached_tokens"]) + int(row["cache_write_tokens"])
+
+        sessions: dict[str, dict] = {}
+        for row in raw["session_rows"]:
+            sid = row["session_id"]
+            item = sessions.setdefault(
+                sid,
+                {
+                    "session_id": sid,
+                    "id": f"{row['agent']}:{sid}",
+                    "agent": row["agent"],
+                    "models": set(),
+                    "account_name": row["account_name"],
+                    "requests": 0,
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "cached_tokens": 0,
+                    "cache_write_tokens": 0,
+                    "reasoning_tokens": 0,
+                    "cost_usd": 0.0,
+                    "duration_ms": 0,
+                    "started_at": row["started_at"],
+                    "finished_at": row["finished_at"],
+                },
+            )
+            item["models"].add(row["model_resolved"] or "unknown")
+            item["requests"] += int(row["requests"])
+            item["input_tokens"] += int(row["input_tokens"])
+            item["output_tokens"] += int(row["output_tokens"])
+            item["cached_tokens"] += int(row["cached_tokens"])
+            item["cache_write_tokens"] += int(row["cache_write_tokens"])
+            item["reasoning_tokens"] += int(row["reasoning_tokens"])
+            item["cost_usd"] += float(row["cost_usd"] or 0)
+            item["duration_ms"] += int(row["duration_ms"] or 0)
+            item["started_at"] = min(item["started_at"], row["started_at"])
+            item["finished_at"] = max(item["finished_at"], row["finished_at"])
+
+        all_agents = sorted({item["agent"] for item in sessions.values()})
+        all_models = sorted({m for item in sessions.values() for m in item["models"]})
+        all_projects = sorted({(meta_by_id.get(item["session_id"]) or {}).get("project") or "未分组" for item in sessions.values()})
+        needle = (search or "").strip().lower()
+
+        def matches(item: dict) -> bool:
+            meta = meta_by_id.get(item["session_id"]) or {}
+            title = str(meta.get("title") or "")
+            proj = str(meta.get("project") or "未分组")
+            if agent and item["agent"].lower() != agent.lower() and str(meta.get("source") or "").lower() != agent.lower():
+                return False
+            if model and model not in item["models"]:
+                return False
+            if project and proj != project:
+                return False
+            if needle and needle not in f"{title} {item['session_id']} {proj} {' '.join(item['models'])}".lower():
+                return False
+            return True
+
+        allowed = {sid: item for sid, item in sessions.items() if matches(item)}
+        allowed_ids = set(allowed)
+        for item in allowed.values():
+            meta = meta_by_id.get(item["session_id"]) or {}
+            item["title"] = meta.get("title") or f"会话 {item['session_id'][:8]}"
+            item["project"] = meta.get("project") or "未分组"
+            item["source"] = meta.get("source") or item["agent"].lower()
+            item["user_messages"] = int(meta.get("user_messages") or 0)
+            item["assistant_messages"] = int(meta.get("assistant_messages") or 0)
+            item["messages"] = int(meta.get("messages") or 0)
+            item["tool_calls"] = int(meta.get("tool_calls") or 0)
+            item["tokens"] = total(item)
+            item["active_seconds"] = item["duration_ms"] / 1000
+
+        daily_map: dict[str, dict] = {}
+        hourly_map: dict[tuple[str, int], dict] = {}
+        for row in raw.get("session_daily", []):
+            if row["session_id"] not in allowed_ids:
+                continue
+            day = row["day"]
+            item = daily_map.setdefault(day, {"day": day, "requests": 0, "sessions": set(), "input_tokens": 0, "output_tokens": 0, "cached_tokens": 0, "cache_write_tokens": 0, "cost_usd": 0.0, "duration_ms": 0})
+            item["requests"] += int(row["requests"])
+            item["sessions"].add(row["session_id"])
+            for key in ("input_tokens", "output_tokens", "cached_tokens", "cache_write_tokens", "duration_ms"):
+                item[key] += int(row[key])
+            item["cost_usd"] += float(row["cost_usd"] or 0)
+        for row in raw.get("session_hourly", []):
+            if row["session_id"] not in allowed_ids:
+                continue
+            key = (str(row["weekday"]), int(row["hour"]))
+            item = hourly_map.setdefault(key, {"weekday": key[0], "hour": key[1], "requests": 0, "sessions": set(), "tokens": 0})
+            item["requests"] += int(row["requests"])
+            item["sessions"].add(row["session_id"])
+            item["tokens"] += int(row["total_tokens"])
+        daily = []
+        for item in sorted(daily_map.values(), key=lambda value: value["day"]):
+            daily.append({**item, "sessions": len(item["sessions"]), "tokens": item["input_tokens"] + item["output_tokens"] + item["cached_tokens"] + item["cache_write_tokens"]})
+        hourly = [{**item, "sessions": len(item["sessions"])} for item in hourly_map.values()]
+
+        model_map: dict[str, dict] = {}
+        project_map: dict[str, dict] = {}
+        skill_map: dict[str, dict] = {}
+        tool_map: dict[str, dict] = {}
+        tool_week_map: dict[tuple[str, str], int] = {}
+        for item in allowed.values():
+            meta = meta_by_id.get(item["session_id"]) or {}
+            for name in item["models"]:
+                value = model_map.setdefault(name, {"model": name, "sessions": 0, "requests": 0, "tokens": 0, "cost_usd": 0.0})
+                value["sessions"] += 1
+                value["requests"] += item["requests"]
+                value["tokens"] += item["tokens"]
+                value["cost_usd"] += item["cost_usd"]
+            proj = item["project"]
+            value = project_map.setdefault(proj, {"project": proj, "sessions": 0, "tokens": 0, "cost_usd": 0.0})
+            value["sessions"] += 1
+            value["tokens"] += item["tokens"]
+            value["cost_usd"] += item["cost_usd"]
+            for skill, calls in (meta.get("skills") or {}).items():
+                value = skill_map.setdefault(skill, {"name": skill, "calls": 0, "sessions": 0, "last_used": "", "agents": set(), "projects": set()})
+                value["calls"] += int(calls)
+                value["sessions"] += 1
+                value["last_used"] = max(value["last_used"], item["finished_at"])
+                value["agents"].add(item["agent"])
+                value["projects"].add(proj)
+            for tool, calls in (meta.get("tools") or {}).items():
+                value = tool_map.setdefault(tool, {"name": tool, "calls": 0, "sessions": 0})
+                value["calls"] += int(calls)
+                value["sessions"] += 1
+            for raw_key, calls in (meta.get("tool_days") or {}).items():
+                tool, day = raw_key.split("|", 1)
+                try:
+                    date = datetime.date.fromisoformat(day)
+                except ValueError:
+                    continue
+                week = (date - datetime.timedelta(days=date.weekday())).isoformat()
+                tool_week_map[(week, tool)] = tool_week_map.get((week, tool), 0) + int(calls)
+
+        session_rows = sorted(allowed.values(), key=lambda item: item["tokens"], reverse=True)
+        summary_tokens = sum(item["tokens"] for item in session_rows)
+        summary_cost = sum(item["cost_usd"] for item in session_rows)
+        summary_input = sum(item["input_tokens"] for item in session_rows)
+        summary_output = sum(item["output_tokens"] for item in session_rows)
+        summary_cached = sum(item["cached_tokens"] for item in session_rows)
+        active_seconds = sum(item["active_seconds"] for item in session_rows)
+        unpriced = sum(1 for item in model_map.values() if item["tokens"] > 0 and item["cost_usd"] == 0)
+        shape_buckets = [(1, 5), (6, 15), (16, 30), (31, 60), (61, 120), (121, None)]
+        shape = []
+        for low, high in shape_buckets:
+            count = sum(1 for item in session_rows if item["messages"] >= low and (high is None or item["messages"] <= high))
+            shape.append({"label": f"{low}+" if high is None else f"{low}–{high}", "sessions": count})
+        tool_total = sum(item["calls"] for item in tool_map.values())
+        tools = sorted(tool_map.values(), key=lambda item: item["calls"], reverse=True)
+        for item in tools:
+            item["share"] = item["calls"] / tool_total * 100 if tool_total else 0
+        skills = sorted(skill_map.values(), key=lambda item: item["calls"], reverse=True)
+        for item in skills:
+            item["agents"] = sorted(item["agents"])
+            item["projects"] = sorted(item["projects"])
+        return {
+            "summary": {
+                "sessions": len(session_rows),
+                "tokens": summary_tokens,
+                "input_tokens": summary_input,
+                "output_tokens": summary_output,
+                "cached_tokens": summary_cached,
+                "cost_usd": summary_cost,
+                "active_seconds": active_seconds,
+                "projects": len(project_map),
+                "unpriced_models": unpriced,
+            },
+            "filters": {"agents": all_agents, "models": all_models, "projects": all_projects},
+            "daily": daily,
+            "hourly": hourly,
+            "models": sorted(model_map.values(), key=lambda item: item["tokens"], reverse=True),
+            "projects": sorted(project_map.values(), key=lambda item: item["tokens"], reverse=True),
+            "sessions": session_rows[offset: offset + limit],
+            "total": len(session_rows),
+            "shape": shape,
+            "skills": skills,
+            "tools": tools,
+            "tool_series": [
+                {"week": week, "tool": tool, "calls": calls}
+                for (week, tool), calls in sorted(tool_week_map.items())
+            ],
+        }
 
     @router.get("/usage/report")
     async def usage_report(

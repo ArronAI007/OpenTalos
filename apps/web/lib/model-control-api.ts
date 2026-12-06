@@ -734,3 +734,71 @@ export async function fetchUsageReport(options?: {
     { cache: "no-store" }
   );
 }
+
+export interface UsageSessionRow {
+  id: string;
+  session_id: string;
+  agent: string;
+  source: string;
+  title: string;
+  project: string;
+  models: string[];
+  requests: number;
+  tokens: number;
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens: number;
+  cost_usd: number;
+  active_seconds: number;
+  messages: number;
+  user_messages: number;
+  assistant_messages: number;
+  tool_calls: number;
+  started_at: string;
+  finished_at: string;
+}
+
+export interface UsageSessionsResponse {
+  summary: {
+    sessions: number;
+    tokens: number;
+    input_tokens: number;
+    output_tokens: number;
+    cached_tokens: number;
+    cost_usd: number;
+    active_seconds: number;
+    projects: number;
+    unpriced_models: number;
+  };
+  filters: { agents: string[]; models: string[]; projects: string[] };
+  daily: Array<{ day: string; requests: number; sessions: number; tokens: number; input_tokens: number; output_tokens: number; cached_tokens: number; cost_usd: number; duration_ms: number }>;
+  hourly: Array<{ weekday: string; hour: number; requests: number; sessions: number; tokens: number }>;
+  models: Array<{ model: string; sessions: number; requests: number; tokens: number; cost_usd: number }>;
+  projects: Array<{ project: string; sessions: number; tokens: number; cost_usd: number }>;
+  sessions: UsageSessionRow[];
+  total: number;
+  shape: Array<{ label: string; sessions: number }>;
+  skills: Array<{ name: string; calls: number; sessions: number; last_used: string; agents: string[]; projects: string[] }>;
+  tools: Array<{ name: string; calls: number; sessions: number; share: number }>;
+  tool_series: Array<{ week: string; tool: string; calls: number }>;
+}
+
+export async function fetchUsageSessions(options?: {
+  start?: string;
+  end?: string;
+  agent?: string;
+  model?: string;
+  project?: string;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<UsageSessionsResponse> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(options ?? {})) {
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  return fetchJson<UsageSessionsResponse>(
+    `${API_URL}/api/model-control/usage/sessions?${params.toString()}`,
+    { cache: "no-store" }
+  );
+}

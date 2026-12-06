@@ -493,6 +493,108 @@ class GatewayRequestLog:
                 )
             return len(updates)
 
+    def session_usage_report(
+        self,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+    ) -> dict[str, Any]:
+        clauses = ["parent_request_id IS NULL", "source = 'session'", "session_id IS NOT NULL"]
+        values: list[Any] = []
+        if start:
+            clauses.append("created_at >= ?")
+            values.append(start)
+        if end:
+            clauses.append("created_at <= ?")
+            values.append(end)
+        where = " WHERE " + " AND ".join(clauses)
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT session_id, client_name AS agent, model_resolved, provider,"
+                " account_name, COUNT(*) AS requests,"
+                " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
+                " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,"
+                " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COALESCE(SUM(duration_ms), 0) AS duration_ms,"
+                " MIN(created_at) AS started_at, MAX(created_at) AS finished_at"
+                f" FROM gateway_requests{where}"
+                " GROUP BY session_id, client_name, model_resolved, provider, account_name",
+                values,
+            ).fetchall()
+            daily = connection.execute(
+                "SELECT substr(created_at, 1, 10) AS day,"
+                " COUNT(*) AS requests,"
+                " COUNT(DISTINCT session_id) AS sessions,"
+                " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
+                " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COALESCE(SUM(duration_ms), 0) AS duration_ms"
+                f" FROM gateway_requests{where}"
+                " GROUP BY substr(created_at, 1, 10) ORDER BY day",
+                values,
+            ).fetchall()
+            hourly = connection.execute(
+                "SELECT strftime('%w', created_at) AS weekday,"
+                " CAST(substr(created_at, 12, 2) AS INTEGER) AS hour,"
+                " COUNT(*) AS requests,"
+                " COUNT(DISTINCT session_id) AS sessions,"
+                " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0) AS total_tokens"
+                f" FROM gateway_requests{where}"
+                " GROUP BY weekday, hour ORDER BY weekday, hour",
+                values,
+            ).fetchall()
+            session_daily = connection.execute(
+                "SELECT session_id, client_name AS agent, substr(created_at, 1, 10) AS day,"
+                " COUNT(*) AS requests,"
+                " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
+                " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COALESCE(SUM(duration_ms), 0) AS duration_ms"
+                f" FROM gateway_requests{where}"
+                " GROUP BY session_id, client_name, substr(created_at, 1, 10)",
+                values,
+            ).fetchall()
+            session_hourly = connection.execute(
+                "SELECT session_id, client_name AS agent,"
+                " strftime('%w', created_at) AS weekday,"
+                " CAST(substr(created_at, 12, 2) AS INTEGER) AS hour,"
+                " COUNT(*) AS requests,"
+                " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0) AS total_tokens"
+                f" FROM gateway_requests{where}"
+                " GROUP BY session_id, client_name, weekday, hour",
+                values,
+            ).fetchall()
+            models = connection.execute(
+                "SELECT model_resolved, provider,"
+                " COUNT(*) AS requests, COUNT(DISTINCT session_id) AS sessions,"
+                " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0) AS total_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd"
+                f" FROM gateway_requests{where}"
+                " GROUP BY model_resolved, provider ORDER BY total_tokens DESC",
+                values,
+            ).fetchall()
+            tools = connection.execute(
+                "SELECT COUNT(*) AS requests FROM gateway_requests"
+                f"{where}",
+                values,
+            ).fetchone()
+        return {
+            "session_rows": [dict(row) for row in rows],
+            "daily": [dict(row) for row in daily],
+            "hourly": [dict(row) for row in hourly],
+            "models": [dict(row) for row in models],
+            "session_daily": [dict(row) for row in session_daily],
+            "session_hourly": [dict(row) for row in session_hourly],
+            "requests": int(tools["requests"] if tools else 0),
+        }
+
     def import_session_usage(self, rows: list[dict[str, Any]]) -> int:
         if not rows:
             return 0
