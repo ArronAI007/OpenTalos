@@ -759,6 +759,7 @@ export interface UsageSessionRow {
 }
 
 export interface UsageSessionsResponse {
+  metadata_ready?: boolean;
   summary: {
     sessions: number;
     tokens: number;

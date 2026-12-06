@@ -23,7 +23,7 @@ from model_platform.quota_readers import ProviderQuotaReader
 from model_platform.otlp import export_usage_otlp
 from model_platform.usage_alerts import check_usage_alerts
 from gateway.request_log import GatewayRequestLog
-from agent_platform.session_metadata import scan_session_metadata
+from agent_platform.session_metadata import cached_session_metadata
 from agent_platform.session_usage import SessionUsageScanner
 
 
@@ -497,7 +497,7 @@ def create_model_control_router(
         offset: int = Query(0, ge=0),
     ) -> dict:
         raw = usage_log.session_usage_report(start=start, end=end)
-        metadata = await asyncio.to_thread(scan_session_metadata)
+        metadata = cached_session_metadata() or []
         meta_by_id: dict[str, dict] = {}
         for item in metadata:
             meta_by_id.setdefault(item["session_id"], item)
@@ -669,6 +669,7 @@ def create_model_control_router(
                 "projects": len(project_map),
                 "unpriced_models": unpriced,
             },
+            "metadata_ready": bool(metadata),
             "filters": {"agents": all_agents, "models": all_models, "projects": all_projects},
             "daily": daily,
             "hourly": hourly,

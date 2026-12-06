@@ -316,13 +316,19 @@ class SessionMetadataScanner:
 
 
 _DEFAULT_SCANNER: SessionMetadataScanner | None = None
+_LAST_RESULT: list[dict[str, Any]] | None = None
 
 
 def scan_session_metadata(home: Path | None = None) -> list[dict[str, Any]]:
-    global _DEFAULT_SCANNER
+    global _DEFAULT_SCANNER, _LAST_RESULT
     if home is not None or _DEFAULT_SCANNER is None:
         _DEFAULT_SCANNER = SessionMetadataScanner(home)
-    return _DEFAULT_SCANNER.scan()
+    _LAST_RESULT = _DEFAULT_SCANNER.scan()
+    return _LAST_RESULT
 
 
-__all__ = ["SessionMetadataScanner", "scan_session_metadata"]
+def cached_session_metadata() -> list[dict[str, Any]] | None:
+    return _LAST_RESULT
+
+
+__all__ = ["SessionMetadataScanner", "cached_session_metadata", "scan_session_metadata"]
