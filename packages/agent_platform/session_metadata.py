@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from agent_platform.sessions import _clean_prompt
+
+_SESSION_UUID = re.compile(
+    r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
+    re.IGNORECASE,
+)
 _SOURCE_LABELS = {"codex": "Codex", "claude": "Claude Code", "pi": "Pi"}
 _CORE_TOOLS = {
     "bash", "read", "write", "edit", "apply_patch", "exec_command",
@@ -36,10 +43,8 @@ def _text(value: Any) -> str:
 
 
 def _session_id(path: Path) -> str:
-    for part in path.stem.split("_"):
-        if len(part) == 36 and part.count("-") == 4:
-            return part.lower()
-    return path.stem
+    match = _SESSION_UUID.search(path.stem)
+    return match.group(1).lower() if match else path.stem
 
 
 def _content_text(content: Any) -> str:
@@ -61,7 +66,7 @@ def _content_text(content: Any) -> str:
 
 
 def _title(text: str, fallback: str) -> str:
-    value = " ".join(text.split())
+    value = " ".join(_clean_prompt(text).split())
     if not value:
         return fallback
     return value[:120] + ("…" if len(value) > 120 else "")
@@ -203,6 +208,7 @@ class SessionMetadataScanner:
                             item["skills"][skill] += 1
         item["title"] = _title(first_user, f"Codex 会话 {item['session_id'][:8]}")
         item["project"] = Path(item["cwd"]).name if item["cwd"] else "未分组"
+        item["updated_at"] = _time(item.get("updated_at"), path, path.stat().st_mtime)
         item["models"] = [model] if model else []
         return item
 

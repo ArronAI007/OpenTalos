@@ -10,9 +10,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
+
+_SESSION_UUID = re.compile(
+    r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
+    re.IGNORECASE,
+)
 
 _SOURCE_LABELS = {
     "codex": "Codex",
@@ -82,10 +88,9 @@ def _provider(model: str, source: str) -> str:
 
 
 def _session_id(path: Path) -> str:
-    stem = path.stem
-    for part in stem.split("_"):
-        if len(part) == 36 and part.count("-") == 4:
-            return part.lower()
+    match = _SESSION_UUID.search(path.stem)
+    if match:
+        return match.group(1).lower()
     return hashlib.sha1(str(path).encode()).hexdigest()[:16]
 
 

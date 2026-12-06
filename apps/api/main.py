@@ -280,6 +280,14 @@ async def _otlp_loop(control: ControlPlaneStore) -> None:
         await asyncio.sleep(interval)
 
 
+async def _session_metadata_warmup() -> None:
+    await asyncio.sleep(5)
+    try:
+        await asyncio.to_thread(scan_session_metadata)
+    except Exception:
+        pass
+
+
 async def _session_usage_loop(control: ControlPlaneStore) -> None:
     interval = max(
         30.0,
@@ -386,6 +394,7 @@ def create_app(
         otlp_task = None
         quota_task = None
         session_usage_task = None
+        metadata_task = None
         if os.environ.get("OPENTALOS_WARMUP_SCHEDULER", "1") == "1":
             warmup_task = asyncio.create_task(_warmup_loop(subscriptions))
         if os.environ.get("OPENTALOS_ALERT_SCHEDULER", "1") == "1":
@@ -396,6 +405,7 @@ def create_app(
             quota_task = asyncio.create_task(_quota_loop(control_store))
         if os.environ.get("OPENTALOS_SESSION_USAGE_SCHEDULER", "1") == "1":
             session_usage_task = asyncio.create_task(_session_usage_loop(control_store))
+            metadata_task = asyncio.create_task(_session_metadata_warmup())
         try:
             yield
         finally:
@@ -415,6 +425,10 @@ def create_app(
                 quota_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await quota_task
+            if metadata_task is not None:
+                metadata_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await metadata_task
             if session_usage_task is not None:
                 session_usage_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
