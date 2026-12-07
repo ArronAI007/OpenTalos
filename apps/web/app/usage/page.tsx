@@ -67,6 +67,7 @@ export default function UsagePage() {
   const [gatewayUsage, setGatewayUsage] = useState<GatewayUsageSummary | null>(null);
   const [quotas, setQuotas] = useState<QuotaSnapshot[]>([]);
   const [quotaHistory, setQuotaHistory] = useState<QuotaSnapshot[]>([]);
+  const [quotaHistoryPage, setQuotaHistoryPage] = useState(0);
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [alertSettings, setAlertSettings] = useState<AlertSettings | null>(null);
   const [alerts, setAlerts] = useState<UsageAlert[]>([]);
@@ -216,6 +217,8 @@ export default function UsagePage() {
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
   const formatMoney = (value: number) =>
     `${usage?.currency ?? "USD"} ${value.toFixed(4)}`;
+  const formatQuotaBalance = (quota: QuotaSnapshot) =>
+    `${Number(quota.remaining).toLocaleString("en-US", { maximumFractionDigits: 2 })} ${quota.unit}`;
   const formatNumber = (value: number) =>
     new Intl.NumberFormat(settings?.number_units === "chinese" ? "zh-CN" : "en-US", {
       notation: "compact",
@@ -893,7 +896,7 @@ export default function UsagePage() {
                 <tr className="border-b border-border text-left text-xs text-text-secondary">
                   <th className="px-4 py-2 font-medium">账号</th>
                   <th className="px-3 py-2 font-medium">窗口</th>
-                  <th className="px-3 py-2 font-medium">{settings?.allowance_display === "used" ? "已用" : "剩余"}</th>
+                  <th className="px-3 py-2 font-medium">余额</th>
                   <th className="px-3 py-2 font-medium">重置时间</th>
                   <th className="px-4 py-2 font-medium">读取时间</th>
                 </tr>
@@ -905,11 +908,7 @@ export default function UsagePage() {
                       {accountNames.get(quota.account_id) ?? quota.account_id}
                     </td>
                     <td className="px-3 py-2 text-text-secondary">{quota.window_name}</td>
-                    <td className="px-3 py-2 tabular-nums">
-                      {settings?.allowance_display === "used"
-                        ? `${Math.max(0, quota.limit_value - quota.remaining)} / ${quota.limit_value} ${quota.unit}`
-                        : `${quota.remaining} / ${quota.limit_value} ${quota.unit}`}
-                    </td>
+                    <td className="px-3 py-2 tabular-nums">{formatQuotaBalance(quota)}</td>
                     <td className="px-3 py-2 font-mono text-xs text-text-secondary">
                       {quota.reset_at ?? "—"}
                     </td>
@@ -943,22 +942,18 @@ export default function UsagePage() {
                 <tr className="border-b border-border text-left text-xs text-text-secondary">
                   <th className="px-4 py-2 font-medium">账号</th>
                   <th className="px-3 py-2 font-medium">窗口</th>
-                  <th className="px-3 py-2 font-medium">{settings?.allowance_display === "used" ? "已用" : "剩余"}</th>
+                  <th className="px-3 py-2 font-medium">余额</th>
                   <th className="px-4 py-2 font-medium">读取时间</th>
                 </tr>
               </thead>
               <tbody>
-                {quotaHistory.map((quota) => (
+                {quotaHistory.slice(quotaHistoryPage * 5, quotaHistoryPage * 5 + 5).map((quota) => (
                   <tr key={quota.id} className="border-b border-border last:border-0">
                     <td className="px-4 py-2">
                       {accountNames.get(quota.account_id) ?? quota.account_id}
                     </td>
                     <td className="px-3 py-2 text-text-secondary">{quota.window_name}</td>
-                    <td className="px-3 py-2 tabular-nums">
-                      {settings?.allowance_display === "used"
-                        ? `${Math.max(0, quota.limit_value - quota.remaining)} / ${quota.limit_value} ${quota.unit}`
-                        : `${quota.remaining} / ${quota.limit_value} ${quota.unit}`}
-                    </td>
+                    <td className="px-3 py-2 tabular-nums">{formatQuotaBalance(quota)}</td>
                     <td className="px-4 py-2 font-mono text-xs text-text-secondary">
                       {quota.read_at}
                     </td>
@@ -966,6 +961,11 @@ export default function UsagePage() {
                 ))}
               </tbody>
             </table>
+            <div className="flex items-center justify-between border-t border-border px-4 py-2 text-xs text-text-secondary">
+              <button type="button" onClick={() => setQuotaHistoryPage((page) => Math.max(0, page - 1))} disabled={quotaHistoryPage === 0} className="rounded border border-border px-2 py-1 disabled:opacity-40">上一页</button>
+              <span>第 {quotaHistoryPage + 1} / {Math.max(1, Math.ceil(quotaHistory.length / 5))} 页</span>
+              <button type="button" onClick={() => setQuotaHistoryPage((page) => Math.min(Math.max(0, Math.ceil(quotaHistory.length / 5) - 1), page + 1))} disabled={quotaHistoryPage + 1 >= Math.ceil(quotaHistory.length / 5)} className="rounded border border-border px-2 py-1 disabled:opacity-40">下一页</button>
+            </div>
           </div>
         )}
       </div>
