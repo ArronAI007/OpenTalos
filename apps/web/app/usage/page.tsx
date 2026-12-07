@@ -9,11 +9,13 @@ import {
   fetchUsageSummary,
   getAlertSettings,
   listUsageAlerts,
+  updateAlertSettings,
   listProviderAccounts,
   listQuotaHistory,
   listUsageRequests,
   fetchUsageReport,
   listQuotaSnapshots,
+  refreshProviderQuotas,
   downloadUsageCsv,
   type AlertSettings,
   type ProviderAccount,
@@ -27,7 +29,11 @@ import {
   fetchGatewayUsage,
   type GatewayUsageSummary,
 } from "@/lib/gateway-api";
-import { getAppSettings, type AppSettings } from "@/lib/settings-api";
+import {
+  getAppSettings,
+  updateAppSettings,
+  type AppSettings,
+} from "@/lib/settings-api";
 import { localDateKey, usageRange } from "@/lib/usage-range";
 import { REQUEST_COLUMNS } from "@/lib/usage-columns";
 import { allowanceValue } from "@/lib/allowance";
@@ -88,6 +94,7 @@ export default function UsagePage() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [usageTick, setUsageTick] = useState(0);
+  const [quotaBusy, setQuotaBusy] = useState(false);
 
   useEffect(() => {
     if (!refreshSeconds) return;
@@ -153,6 +160,29 @@ export default function UsagePage() {
     );
   }, [usageTick, refreshTick, usageTab]);
 
+  const patchQuotaSettings = (patch: Partial<AppSettings>) => {
+    setSettings((current) => (current ? { ...current, ...patch } : current));
+    void updateAppSettings(patch).catch(() => undefined);
+  };
+
+  const handleQuotaRefresh = async () => {
+    setQuotaBusy(true);
+    try {
+      await refreshProviderQuotas();
+      const [nextQuotas, nextHistory] = await Promise.all([
+        listQuotaSnapshots(),
+        listQuotaHistory({ limit: 50 }),
+      ]);
+      setQuotas(nextQuotas);
+      setQuotaHistory(nextHistory);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "刷新配额失败");
+    } finally {
+      setQuotaBusy(false);
+    }
+  };
+
   const handleCheckAlerts = async () => {
     setAlertBusy(true);
     setError(null);
@@ -175,6 +205,30 @@ export default function UsagePage() {
           : item
       )
     );
+  };
+
+  const handleSaveAlert = async () => {
+    if (!alertSettings) return;
+    setAlertBusy(true);
+    setError(null);
+    try {
+      setAlertSettings(
+        await updateAlertSettings({
+          enabled: alertSettings.enabled,
+          daily_cost: alertSettings.daily_cost ?? undefined,
+          daily_tokens: alertSettings.daily_tokens ?? undefined,
+          quota_percent: alertSettings.quota_percent ?? undefined,
+          webhook_url: alertSettings.webhook_url ?? undefined,
+          channels_json: alertSettings.channels_json || "{}",
+          reset_reminder: Boolean(alertSettings.reset_reminder),
+          task_done_reminder: Boolean(alertSettings.task_done_reminder),
+        })
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存告警设置失败");
+    } finally {
+      setAlertBusy(false);
+    }
   };
 
   const usage = gatewayUsage ?? controlUsage;
@@ -863,7 +917,51 @@ export default function UsagePage() {
       </div>
 
       <div className={usageTab === "overview" ? "mt-6" : "hidden"}>
-        <h2 className="mb-2 text-sm font-medium">配额余额</h2>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-medium">配额余额</h2>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+            <label className="flex items-center gap-1">
+              自动刷新
+              <select
+                value={settings?.quota_refresh_mode ?? "manual"}
+                onChange={(event) =>
+                  patchQuotaSettings({
+                    quota_refresh_mode: event.target.value as AppSettings["quota_refresh_mode"],
+                  })
+                }
+                className="rounded-md border border-border bg-surface px-1.5 py-0.5"
+              >
+                <option value="auto">自动</option>
+                <option value="manual">仅手动</option>
+              </select>
+            </label>
+            {settings?.quota_refresh_mode === "auto" && (
+              <label className="flex items-center gap-1">
+                间隔（分钟）
+                <input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  value={settings.quota_refresh_minutes}
+                  onChange={(event) =>
+                    patchQuotaSettings({
+                      quota_refresh_minutes: Number(event.target.value) || 30,
+                    })
+                  }
+                  className="w-16 rounded-md border border-border bg-surface px-1.5 py-0.5"
+                />
+              </label>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleQuotaRefresh()}
+              disabled={quotaBusy}
+              className="rounded-md border border-border px-2 py-1 hover:bg-sidebar disabled:opacity-50"
+            >
+              {quotaBusy ? "刷新中…" : "立即刷新"}
+            </button>
+          </div>
+        </div>
         {quotas.length === 0 ? (
           <p className="text-sm text-text-secondary">还没有配额快照。</p>
         ) : (
@@ -955,12 +1053,14 @@ export default function UsagePage() {
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-medium">用量告警</h2>
           <div className="flex gap-2">
-            <Link
-              href="/settings?tab=usage"
-              className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar"
+            <button
+              type="button"
+              onClick={() => void handleSaveAlert()}
+              disabled={alertBusy || !alertSettings}
+              className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-50"
             >
-              提醒设置
-            </Link>
+              保存设置
+            </button>
             <button
               type="button"
               onClick={() => void handleCheckAlerts()}
@@ -971,35 +1071,97 @@ export default function UsagePage() {
             </button>
           </div>
         </div>
-        {alertSettings ? (
-          <div className="grid gap-x-6 gap-y-1 rounded-lg border border-border bg-surface px-3 py-2 text-xs text-text-secondary md:grid-cols-3">
-            <p>状态：{alertSettings.enabled ? "已启用" : "未启用"}</p>
-            <p>每日成本阈值：{alertSettings.daily_cost != null ? `$${alertSettings.daily_cost}` : "未设置"}</p>
-            <p>每日 Token 阈值：{alertSettings.daily_tokens != null ? formatNumber(alertSettings.daily_tokens) : "未设置"}</p>
-            <p>配额剩余阈值：{alertSettings.quota_percent != null ? `${alertSettings.quota_percent}%` : "未设置"}</p>
-            <p>
-              通知：
-              {alertSettings.webhook_url ||
-              (alertSettings.channels_json && alertSettings.channels_json !== "{}")
-                ? "已配置"
-                : "未配置"}
-            </p>
-            <p>
-              提醒：
-              {[alertSettings.reset_reminder ? "配额重置" : "", alertSettings.task_done_reminder ? "任务完成" : ""]
-                .filter(Boolean)
-                .join(" / ") || "未启用"}
-            </p>
-            <p className="md:col-span-3">
-              阈值与通知方式在{" "}
-              <Link className="text-accent underline" href="/settings?tab=usage">
-                设置 → 额度 → 提醒
-              </Link>{" "}
-              中修改；这里只显示状态与触发记录。
-            </p>
+        {alertSettings && (
+          <div className="grid gap-2 text-sm md:grid-cols-5">
+            <label className="flex items-center gap-2 rounded-lg border border-border px-3 py-1.5">
+              <input
+                type="checkbox"
+                checked={alertSettings.enabled}
+                onChange={(event) =>
+                  setAlertSettings({ ...alertSettings, enabled: event.target.checked })
+                }
+              />
+              启用
+            </label>
+            <input
+              value={alertSettings.daily_cost ?? ""}
+              onChange={(event) =>
+                setAlertSettings({
+                  ...alertSettings,
+                  daily_cost: event.target.value ? Number(event.target.value) : null,
+                })
+              }
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="每日成本阈值"
+              className="rounded-lg border border-border px-3 py-1.5"
+            />
+            <input
+              value={alertSettings.daily_tokens ?? ""}
+              onChange={(event) =>
+                setAlertSettings({
+                  ...alertSettings,
+                  daily_tokens: event.target.value ? Number(event.target.value) : null,
+                })
+              }
+              type="number"
+              min="0"
+              placeholder="每日 token 阈值"
+              className="rounded-lg border border-border px-3 py-1.5"
+            />
+            <input
+              value={alertSettings.quota_percent ?? ""}
+              onChange={(event) =>
+                setAlertSettings({
+                  ...alertSettings,
+                  quota_percent: event.target.value ? Number(event.target.value) : null,
+                })
+              }
+              type="number"
+              min="0"
+              max="100"
+              placeholder="剩余配额 % 阈值"
+              className="rounded-lg border border-border px-3 py-1.5"
+            />
+            <input
+              value={alertSettings.webhook_url ?? ""}
+              onChange={(event) =>
+                setAlertSettings({ ...alertSettings, webhook_url: event.target.value })
+              }
+              placeholder="Webhook URL（可选）"
+              className="rounded-lg border border-border px-3 py-1.5"
+            />
+            <textarea
+              value={alertSettings.channels_json || "{}"}
+              onChange={(event) =>
+                setAlertSettings({ ...alertSettings, channels_json: event.target.value })
+              }
+              placeholder='通知通道 JSON：bark_url、telegram_bot_token、discord_webhook、pushover_token、dingtalk_webhook、serverchan_key'
+              rows={2}
+              className="rounded-lg border border-border px-3 py-1.5 font-mono text-xs md:col-span-5"
+            />
+            <label className="flex items-center gap-2 text-xs text-text-secondary">
+              <input
+                type="checkbox"
+                checked={Boolean(alertSettings.reset_reminder)}
+                onChange={(event) =>
+                  setAlertSettings({ ...alertSettings, reset_reminder: event.target.checked })
+                }
+              />
+              配额重置提醒
+            </label>
+            <label className="flex items-center gap-2 text-xs text-text-secondary">
+              <input
+                type="checkbox"
+                checked={Boolean(alertSettings.task_done_reminder)}
+                onChange={(event) =>
+                  setAlertSettings({ ...alertSettings, task_done_reminder: event.target.checked })
+                }
+              />
+              任务完成提醒
+            </label>
           </div>
-        ) : (
-          <p className="text-xs text-text-secondary">无法读取提醒设置。</p>
         )}
         <div className="mt-3 divide-y divide-border rounded-lg border border-border bg-surface">
           {alerts.length === 0 ? (
