@@ -116,6 +116,7 @@ class SessionMetadataScanner:
     def __init__(self, home: Path | None = None) -> None:
         self.home = Path(home or Path.home()).expanduser()
         self._cache: dict[str, tuple[int, int, float, dict[str, Any]]] = {}
+        self._codex_titles: dict[str, str] | None = None
 
     def scan(self) -> list[dict[str, Any]]:
         result: list[dict[str, Any]] = []
@@ -179,6 +180,18 @@ class SessionMetadataScanner:
             "tool_days": Counter(),
         }
 
+    def _codex_index(self) -> dict[str, str]:
+        if self._codex_titles is None:
+            titles: dict[str, str] = {}
+            index = self.home / ".codex" / "session_index.jsonl"
+            for row in _json_lines(index):
+                session_id = _text(row.get("id"))
+                title = _text(row.get("thread_name"))
+                if session_id and title:
+                    titles[session_id] = title
+            self._codex_titles = titles
+        return self._codex_titles
+
     def _codex(self, path: Path) -> dict[str, Any]:
         item = self._base("codex", path)
         model = ""
@@ -215,9 +228,9 @@ class SessionMetadataScanner:
                         skill = _skill(name, payload.get("arguments"))
                         if skill:
                             item["skills"][skill] += 1
-        item["title"] = _title(first_user, f"Codex 会话 {item['session_id'][:8]}")
+        indexed_title = self._codex_index().get(item["session_id"], "")
+        item["title"] = indexed_title or _title(first_user, f"Codex 会话 {item['session_id'][:8]}")
         item["project"] = Path(item["cwd"]).name if item["cwd"] else "未分组"
-        item["updated_at"] = _time(item.get("updated_at"), path, path.stat().st_mtime)
         item["models"] = [model] if model else []
         return item
 

@@ -34,6 +34,18 @@ function duration(seconds: number): string {
   return hours ? `${hours}小时 ${minutes}分` : `${minutes}分`;
 }
 
+function relativeTime(value: string): string {
+  if (!value) return "";
+  const timestamp = new Date(value).getTime();
+  if (!Number.isFinite(timestamp)) return "";
+  const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60000));
+  if (minutes < 1) return "刚刚";
+  if (minutes < 60) return `${minutes} 分钟前`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  return `${Math.floor(hours / 24)} 天前`;
+}
+
 function localStamp(period: string): { start?: string } {
   const now = new Date();
   const start = new Date(now);
@@ -76,6 +88,9 @@ export function SessionsPanel() {
   const [project, setProject] = useState("");
   const [search, setSearch] = useState("");
   const [tick, setTick] = useState(0);
+  const [refreshSeconds, setRefreshSeconds] = useState(5);
+  const [includeCache, setIncludeCache] = useState(false);
+  const [hoveredDay, setHoveredDay] = useState<{ day: string; x: number; y: number } | null>(null);
   const [data, setData] = useState<UsageSessionsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [trendMetric, setTrendMetric] = useState("tokens");
@@ -84,9 +99,10 @@ export function SessionsPanel() {
   const [expanded, setExpanded] = useState<string | null>(null);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setTick((value) => value + 1), 15000);
+    if (!refreshSeconds) return;
+    const timer = window.setInterval(() => setTick((value) => value + 1), refreshSeconds * 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [refreshSeconds]);
 
   useEffect(() => {
     fetchUsageSessions({
@@ -110,7 +126,11 @@ export function SessionsPanel() {
   }, [data, agent, model]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  const dailyMax = Math.max(...(data?.daily.map((item) => trendValue(item, trendMetric)) ?? [1]), 1);
+  const dailyValue = (item: UsageSessionsResponse["daily"][number]) =>
+    trendMetric === "tokens"
+      ? item.tokens + (includeCache ? item.cached_tokens : 0)
+      : trendValue(item, trendMetric);
+  const dailyMax = Math.max(...(data?.daily.map(dailyValue) ?? [1]), 1);
   const hourMax = Math.max(...(data?.hourly.map((item) => item.tokens) ?? [1]), 1);
   const projectMax = Math.max(...(data?.projects.map((item) => item.tokens) ?? [1]), 1);
   const modelMax = Math.max(...(data?.models.map((item) => item.tokens) ?? [1]), 1);
@@ -131,6 +151,14 @@ export function SessionsPanel() {
     return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-10);
   }, [data?.tool_series]);
 
+  const sortedTokens = [...(data?.sessions ?? [])].map((item) => item.tokens).sort((a, b) => a - b);
+  const medianTokens = sortedTokens.length ? sortedTokens[Math.floor(sortedTokens.length / 2)] : 0;
+  const p90Tokens = sortedTokens.length ? sortedTokens[Math.min(sortedTokens.length - 1, Math.floor(sortedTokens.length * 0.9))] : 0;
+  const summaryTokens = (data?.summary.tokens ?? 0) + (includeCache ? (data?.summary.cached_tokens ?? 0) : 0);
+  const busiest = (data?.hourly ?? []).reduce<{ weekday: string; hour: number; tokens: number } | null>((best, item) => !best || item.tokens > best.tokens ? item : best, null);
+  const weekdayNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+  const topProjectShare = data && data.projects.length && data.summary.tokens > 0 ? Math.round((data.projects[0].tokens / data.summary.tokens) * 100) : 0;
+
   if (error && !data) return <p className="rounded-lg border border-border bg-surface p-6 text-sm text-red-500">{error}</p>;
   if (!data) return <p className="p-6 text-sm text-text-secondary">正在加载会话数据…</p>;
 
@@ -148,16 +176,18 @@ export function SessionsPanel() {
         <span className="flex-1" />
         <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索会话" className="w-48 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs" />
         <button type="button" onClick={() => setTick((value) => value + 1)} className="rounded-lg border border-border px-3 py-1.5 text-xs">刷新</button>
+        <select value={refreshSeconds} onChange={(event) => setRefreshSeconds(Number(event.target.value))} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs" title="刷新周期"><option value={5}>5 秒</option><option value={10}>10 秒</option><option value={30}>30 秒</option><option value={60}>1 分钟</option><option value={300}>5 分钟</option><option value={900}>15 分钟</option><option value={1800}>30 分钟</option><option value={0}>关闭</option></select>
+        <select value={includeCache ? "1" : "0"} onChange={(event) => setIncludeCache(event.target.value === "1")} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs" title="Token 汇总"><option value="0">Token: 不含缓存</option><option value="1">Token: 含缓存</option></select>
         <span className="text-xs text-text-secondary">≈{money(data.summary.cost_usd)}{data.summary.unpriced_models ? `+ ${data.summary.unpriced_models} 个模型未计价` : ""}</span>
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-6">
-        <Stat label="会话数" value={data.summary.sessions} detail={`项目 ${data.summary.projects}`} />
-        <Stat label="Token" value={compact(data.summary.tokens)} detail={`输入 ${compact(data.summary.input_tokens)} · 输出 ${compact(data.summary.output_tokens)}`} />
+        <Stat label="会话数" value={data.summary.sessions} detail={`中位 ${compact(medianTokens)} · p90 ${compact(p90Tokens)}`} />
+        <Stat label="Token" value={compact(summaryTokens)} detail={`${includeCache ? "含缓存" : "不含缓存"} · 输入 ${compact(data.summary.input_tokens)} · 输出 ${compact(data.summary.output_tokens)}`} />
         <Stat label="费用" value={money(data.summary.cost_usd)} detail={data.summary.unpriced_models ? `${data.summary.unpriced_models} 个模型未计价` : "全部已计价"} />
         <Stat label="缓存读取" value={compact(data.summary.cached_tokens)} detail={`命中率 ${data.summary.input_tokens + data.summary.cached_tokens ? (data.summary.cached_tokens / (data.summary.input_tokens + data.summary.cached_tokens) * 100).toFixed(1) : 0}%`} />
-        <Stat label="活跃时长" value={duration(data.summary.active_seconds)} detail="按请求耗时累计" />
-        <Stat label="项目" value={data.summary.projects} detail="按会话工作目录" />
+        <Stat label="活跃时长" value={duration(data.summary.active_seconds)} detail={`共 ${data.daily.length} 天`} />
+        <Stat label="项目" value={data.summary.projects} detail={data.projects[0] ? `${data.projects[0].project} 占 ${topProjectShare}%` : "按会话工作目录"} />
       </div>
 
       <div className="rounded-lg border border-border bg-surface p-4">
@@ -165,9 +195,14 @@ export function SessionsPanel() {
           {[["tokens", "Token"], ["output", "输出 Token"], ["messages", "消息"], ["sessions", "会话"], ["cost", "费用"], ["active", "活跃"]].map(([id, label]) => <button key={id} type="button" onClick={() => setTrendMetric(id)} className={`rounded-lg px-2.5 py-1 text-xs ${trendMetric === id ? "bg-sidebar font-medium" : "text-text-secondary"}`}>{label}</button>)}
         </div>
         <div className="flex h-44 items-end gap-1">
-          {data.daily.map((item) => <div key={item.day} className="flex h-full flex-1 flex-col justify-end gap-1" title={`${item.day}: ${compact(trendValue(item, trendMetric))}`}><div className="rounded-t-sm bg-accent/70" style={{ height: `${Math.max(1, (trendValue(item, trendMetric) / dailyMax) * 150)}px` }} /><span className="text-center text-[9px] text-text-secondary">{item.day.slice(5)}</span></div>)}
+          {data.daily.map((item) => <div key={item.day} className="flex h-full flex-1 flex-col justify-end gap-1" onMouseEnter={(event) => setHoveredDay({ day: item.day, x: event.clientX, y: event.clientY })} onMouseMove={(event) => setHoveredDay({ day: item.day, x: event.clientX, y: event.clientY })} onMouseLeave={() => setHoveredDay(null)}><div className="rounded-t-sm bg-accent/70" style={{ height: `${Math.max(1, (dailyValue(item) / dailyMax) * 150)}px` }} /><span className="text-center text-[9px] text-text-secondary">{item.day.slice(5)}</span></div>)}
           {data.daily.length === 0 && <p className="text-xs text-text-secondary">当前范围没有会话。</p>}
         </div>
+        {hoveredDay && (() => {
+          const item = data.daily.find((row) => row.day === hoveredDay.day);
+          if (!item) return null;
+          return <div className="pointer-events-none fixed z-50 w-72 rounded-xl border border-border bg-surface p-3 shadow-xl" style={{ left: Math.min(window.innerWidth - 300, hoveredDay.x + 16), top: Math.max(12, hoveredDay.y - 140) }}><p className="text-sm font-semibold">{item.day}</p><p className="mt-1 text-xs text-text-secondary">{compact(item.tokens + (includeCache ? item.cached_tokens : 0))} Token · {money(item.cost_usd)} · {item.requests} 个请求 · {item.sessions} 个会话 · 活跃 {duration(item.duration_ms / 1000)}</p></div>;
+        })()}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -176,10 +211,10 @@ export function SessionsPanel() {
       </div>
 
       <div className="rounded-lg border border-border bg-surface p-4">
-        <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-medium">按周几 · 小时</h3><span className="text-[10px] text-text-secondary">颜色越深，Token 越多</span></div>
+        <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-medium">按周几 · 小时</h3><span className="text-[10px] text-text-secondary">{busiest ? `最忙：${weekdayNames[Number(busiest.weekday)]} ${String(busiest.hour).padStart(2, "0")}:00` : "颜色越深，Token 越多"}</span></div>
         <div className="overflow-x-auto"><div className="grid min-w-[720px] grid-cols-[40px_repeat(24,minmax(18px,1fr))] gap-0.5">
           {["周一", "周二", "周三", "周四", "周五", "周六", "周日"].map((label, day) => <div key={label} className="contents"><span className="py-0.5 text-[9px] text-text-secondary">{label}</span>{Array.from({ length: 24 }, (_, hour) => { const item = data.hourly.find((row) => Number(row.weekday) === (day + 1) % 7 && row.hour === hour); return <div key={`${day}-${hour}`} title={`${label} ${hour}:00 · ${item?.sessions ?? 0} 会话 · ${compact(item?.tokens ?? 0)} Token`} className="h-4 rounded-[2px] bg-accent" style={{ opacity: item?.tokens ? 0.15 + (item.tokens / hourMax) * 0.85 : 0.05 }} />; })}</div>)}
-        </div></div>
+        </div><div className="mt-1 grid grid-cols-[40px_repeat(24,minmax(18px,1fr))] text-[8px] text-text-secondary"><span /><span>0</span><span /><span /><span /><span /><span>6</span><span /><span /><span /><span /><span>12</span><span /><span /><span /><span /><span>18</span><span /><span /><span /><span /><span /><span /><span>23</span><span /></div></div>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -226,5 +261,5 @@ function Ranking({ title, rows, max, active, onSelect }: { title: string; rows: 
 
 function SessionLine({ item, metric, onClick, expanded }: { item: UsageSessionRow; metric: string; onClick?: () => void; expanded?: boolean }) {
   const value = metric === "cost" ? money(item.cost_usd) : metric === "active" ? duration(item.active_seconds) : compact(item.tokens);
-  return <div className="border-b border-border py-2 last:border-0"><button type="button" onClick={onClick} className="flex w-full items-center justify-between gap-3 text-left"><span className="min-w-0"><span className="block truncate text-xs font-medium">{item.title}</span><span className="mt-0.5 block truncate text-[10px] text-text-secondary">{item.project} · {item.agent} · {item.models.join(", ")} · {item.requests} 请求</span></span><span className="shrink-0 text-right"><span className="block text-xs font-semibold tabular-nums">{value}</span><span className="text-[10px] text-text-secondary">{compact(item.input_tokens)}/{compact(item.output_tokens)} · 缓存 {compact(item.cached_tokens)}</span></span></button>{expanded && <div className="mt-2 grid grid-cols-2 gap-2 rounded bg-sidebar p-2 text-[10px] text-text-secondary"><span>消息 {item.messages}（用户 {item.user_messages} / 助手 {item.assistant_messages}）</span><span>工具调用 {item.tool_calls}</span><span>开始 {item.started_at.slice(0, 16)}</span><span>结束 {item.finished_at.slice(0, 16)}</span></div>}</div>;
+  return <div className="border-b border-border py-2 last:border-0"><button type="button" onClick={onClick} className="flex w-full items-center justify-between gap-3 text-left"><span className="min-w-0"><span className="block truncate text-xs font-medium">{item.title}</span><span className="mt-0.5 block truncate text-[10px] text-text-secondary">{item.project} · {item.agent} · {item.models.join(", ")} · {relativeTime(item.finished_at)}</span></span><span className="shrink-0 text-right"><span className="block text-xs font-semibold tabular-nums">{value}</span><span className="text-[10px] text-text-secondary">{compact(item.input_tokens)}/{compact(item.output_tokens)} · 缓存 {compact(item.cached_tokens)}</span></span></button>{expanded && <div className="mt-2 grid grid-cols-2 gap-2 rounded bg-sidebar p-2 text-[10px] text-text-secondary"><span>消息 {item.messages}（用户 {item.user_messages} / 助手 {item.assistant_messages}）</span><span>工具调用 {item.tool_calls}</span><span>开始 {item.started_at.slice(0, 16)}</span><span>结束 {item.finished_at.slice(0, 16)}</span></div>}</div>;
 }
