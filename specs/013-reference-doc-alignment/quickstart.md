@@ -36,6 +36,16 @@ sqlite3 .data/chat.db ".tables" | tr ' ' '\n' | grep -x plugin_records
 
 期望：前三条非 404；最后一条输出 `plugin_records`，且不存在 `plugins` 表。
 
+## 3.5 CI 接入示例（可选，未纳入本特性范围）
+
+```yaml
+# 任意 PR 流水线中的一个步骤
+- run: .venv/bin/python scripts/check_doc_mappings.py
+```
+
+退出码 `1` 表示文档漂移，`2` 表示脚本无法运行（文档章节锚点缺失）。接入 CI 本身是后续任务
+（plan R6）；本特性只提供可运行脚本与其测试。
+
 ## 4. 故意破坏验证（SC-003）
 
 ```bash

@@ -26,7 +26,7 @@ contracts/doc-mapping.md、quickstart.md
 
 **Purpose**: 用两份最小文档（正确 / 含漂移）驱动脚本设计。
 
-- [ ] T001 [P] `tests/test_check_doc_mappings.py`：新增夹具与首个失败用例（**红**）——正确文档 → `findings=[]`；缺失一条路由 → 1 条 `missing_api` 且带行号（`data-model.md` → `Finding`、匹配规则）
+- [x] T001 [P] `tests/test_check_doc_mappings.py`：新增夹具与首个失败用例（**红**）——正确文档 → `findings=[]`；缺失一条路由 → 1 条 `missing_api` 且带行号（`data-model.md` → `Finding`、匹配规则）
 
 **Checkpoint**: 测试就位且为红。
 
@@ -36,10 +36,10 @@ contracts/doc-mapping.md、quickstart.md
 
 **Purpose**: 路由/表/文档三种解析与匹配规则，是 US1–US3 的共同基础。
 
-- [ ] T002 `scripts/check_doc_mappings.py`：实现 `extract_routes()`（`APIRouter(prefix=…)` + `@router.<m>` + `@app.<m>`）（`data-model.md` → `RouteEntry`）
-- [ ] T003 `scripts/check_doc_mappings.py`：实现 `extract_tables()`（`CREATE TABLE IF NOT EXISTS`）与 `parse_doc()`（§10.1 表格 + §7.4 代码块，记录行号）（`data-model.md` → `DocApiEntry`、`DocTableEntry`、`TableEntry`）
-- [ ] T004 `scripts/check_doc_mappings.py`：实现匹配器——精确、`*` 前缀（至少 1 条真实路由）、`{id}`/`<task_id>` 占位符逐段匹配、方法缺省时任一方法命中（`contracts/doc-mapping.md` §2–§3）
-- [ ] T005 `scripts/check_doc_mappings.py`：实现 CLI（`--doc`、`--root`、`--json`）与退出码 0/1/2（`contracts/doc-mapping.md` §1）
+- [x] T002 `scripts/check_doc_mappings.py`：实现 `extract_routes()`（`APIRouter(prefix=…)` + `@router.<m>` + `@app.<m>`）（`data-model.md` → `RouteEntry`）
+- [x] T003 `scripts/check_doc_mappings.py`：实现 `extract_tables()`（`CREATE TABLE IF NOT EXISTS`）与 `parse_doc()`（§10.1 表格 + §7.4 代码块，记录行号）（`data-model.md` → `DocApiEntry`、`DocTableEntry`、`TableEntry`）
+- [x] T004 `scripts/check_doc_mappings.py`：实现匹配器——精确、`*` 前缀（至少 1 条真实路由）、`{id}`/`<task_id>` 占位符逐段匹配、方法缺省时任一方法命中（`contracts/doc-mapping.md` §2–§3）
+- [x] T005 `scripts/check_doc_mappings.py`：实现 CLI（`--doc`、`--root`、`--json`）与退出码 0/1/2（`contracts/doc-mapping.md` §1）
 
 **Checkpoint**: 脚本可跑；T001 由红转绿。
 
@@ -53,12 +53,12 @@ contracts/doc-mapping.md、quickstart.md
 
 ### Implementation for User Story 1
 
-- [ ] T006 [P] [US1] `tests/test_check_doc_mappings.py`：新增用例——通配前缀下 0 条路由必须报 `missing_api`（防止用 `*` 掩盖缺失）
-- [ ] T007 [US1] `specs/009-product-functional-reference/spec.md` §10.1：修正 Provider 导入为 `/api/model-control/import/preview`、`/api/model-control/import/apply`
-- [ ] T008 [US1] `specs/009-product-functional-reference/spec.md` §10.1：把安全与共享改为 `/api/m7/sharing/keys`、`/api/m7/tools/search-keys/*`
-- [ ] T009 [US1] `specs/009-product-functional-reference/spec.md` §10.1：把资源库插件改为 `/api/m7/plugins`
-- [ ] T010 [US1] `specs/009-product-functional-reference/spec.md` §10.1：在第三列路径后用括注标注所属服务（API 8400 / Gateway 3421 / DeepResearch 8441 / AgentRL 8420），不新增列（`contracts/doc-mapping.md` §2）
-- [ ] T011 [US1] 运行 `.venv/bin/python scripts/check_doc_mappings.py`，确认 §10.1 全部通过
+- [x] T006 [P] [US1] `tests/test_check_doc_mappings.py`：新增用例——通配前缀下 0 条路由必须报 `missing_api`（防止用 `*` 掩盖缺失）
+- [x] T007 [US1] `specs/009-product-functional-reference/spec.md` §10.1：修正 Provider 导入为 `/api/model-control/import/preview`、`/api/model-control/import/apply`
+- [x] T008 [US1] `specs/009-product-functional-reference/spec.md` §10.1：把安全与共享改为 `/api/m7/sharing/keys`、`/api/m7/tools/search-keys/*`
+- [x] T009 [US1] `specs/009-product-functional-reference/spec.md` §10.1：把资源库插件改为 `/api/m7/plugins`
+- [x] T010 [US1] `specs/009-product-functional-reference/spec.md` §10.1：在第三列路径后用括注标注所属服务（API 8400 / Gateway 3421 / DeepResearch 8441 / AgentRL 8420），不新增列（`contracts/doc-mapping.md` §2）
+- [x] T011 [US1] 运行 `.venv/bin/python scripts/check_doc_mappings.py`，确认 §10.1 全部通过
 
 **Checkpoint**: US1 独立可验收（quickstart §2–§3）。
 
@@ -72,9 +72,9 @@ contracts/doc-mapping.md、quickstart.md
 
 ### Implementation for User Story 2
 
-- [ ] T012 [US2] `specs/009-product-functional-reference/spec.md` §7.4：`plugins` → `plugin_records`，并说明其为插件登记表
-- [ ] T013 [P] [US2] `tests/test_check_doc_mappings.py`：新增表名用例——写错表名 → `missing_table`；`<!-- external -->` 标注的表跳过（`data-model.md` → `DocTableEntry.external`）
-- [ ] T014 [US2] 输出"未文档化表"清单；逐条决定补入 §7.4 或标注 `<!-- external -->`，并把决定写进提交说明
+- [x] T012 [US2] `specs/009-product-functional-reference/spec.md` §7.4：`plugins` → `plugin_records`，并说明其为插件登记表
+- [x] T013 [P] [US2] `tests/test_check_doc_mappings.py`：新增表名用例——写错表名 → `missing_table`；`<!-- external -->` 标注的表跳过（`data-model.md` → `DocTableEntry.external`）
+- [x] T014 [US2] 输出"未文档化表"清单；逐条决定补入 §7.4 或标注 `<!-- external -->`，并把决定写进提交说明
 
 **Checkpoint**: US2 独立可验收（quickstart §3）。
 
@@ -88,10 +88,10 @@ contracts/doc-mapping.md、quickstart.md
 
 ### Implementation for User Story 3
 
-- [ ] T015 [P] [US3] `tests/test_check_doc_mappings.py`：新增 `--json` 输出用例（`{ok, findings[], counts}`）与退出码 2 用例（锚点缺失）（`contracts/doc-mapping.md` §1）
-- [ ] T016 [US3] `scripts/check_doc_mappings.py`：实现锚点缺失/文件缺失时的清晰错误信息与退出码 2
-- [ ] T017 [US3] `scripts/check_doc_mappings.py`：报告排序稳定（按行号），重复运行输出一致（可复现）
-- [ ] T018 [P] [US3] `specs/013-reference-doc-alignment/quickstart.md`：补充 CI 接入示例命令（仅文档，不修改工作流）
+- [x] T015 [P] [US3] `tests/test_check_doc_mappings.py`：新增 `--json` 输出用例（`{ok, findings[], counts}`）与退出码 2 用例（锚点缺失）（`contracts/doc-mapping.md` §1）
+- [x] T016 [US3] `scripts/check_doc_mappings.py`：实现锚点缺失/文件缺失时的清晰错误信息与退出码 2
+- [x] T017 [US3] `scripts/check_doc_mappings.py`：报告排序稳定（按行号），重复运行输出一致（可复现）
+- [x] T018 [P] [US3] `specs/013-reference-doc-alignment/quickstart.md`：补充 CI 接入示例命令（仅文档，不修改工作流）
 
 **Checkpoint**: US3 独立可验收（quickstart §4）。
 
@@ -105,10 +105,10 @@ contracts/doc-mapping.md、quickstart.md
 
 ### Implementation for User Story 4
 
-- [ ] T019 [P] [US4] `specs/009-product-functional-reference/spec.md` §5.1.3：核对日界线为 `day_start`（24h 例外），与 010 一致
-- [ ] T020 [P] [US4] `specs/009-product-functional-reference/spec.md` §5.1.4：核对"总请求 = 根请求数（含失败根请求）"
-- [ ] T021 [US4] `specs/009-product-functional-reference/spec.md` §5.1.3/§5.1.5：核对未计价（`null`，不得写 0）与拒绝请求（计入请求数、不计费）表述
-- [ ] T022 [P] [US4] `specs/009-product-functional-reference/spec.md` §7.6：补"53 周热力图固定 370 天、不受时间范围裁剪"的例外说明
+- [x] T019 [P] [US4] `specs/009-product-functional-reference/spec.md` §5.1.3：核对日界线为 `day_start`（24h 例外），与 010 一致
+- [x] T020 [P] [US4] `specs/009-product-functional-reference/spec.md` §5.1.4：核对"总请求 = 根请求数（含失败根请求）"
+- [x] T021 [US4] `specs/009-product-functional-reference/spec.md` §5.1.3/§5.1.5：核对未计价（`null`，不得写 0）与拒绝请求（计入请求数、不计费）表述
+- [x] T022 [P] [US4] `specs/009-product-functional-reference/spec.md` §7.6：补"53 周热力图固定 370 天、不受时间范围裁剪"的例外说明
 
 **Checkpoint**: US4 独立可验收（quickstart §5）。
 
@@ -116,10 +116,10 @@ contracts/doc-mapping.md、quickstart.md
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T023 [P] `specs/009-product-functional-reference/spec.md` §6：**只校验不改写**——断言 §6 列出的键集合等于 `012-settings-hygiene` 的 21 键；发现不一致时报告给 012 的 T024，不直接编辑该节
-- [ ] T024 全量回归：`.venv/bin/pytest -q tests/test_check_doc_mappings.py` + `.venv/bin/python scripts/check_doc_mappings.py`，并记录校验耗时（`time` / `pytest --durations`），断言 < 10s（SC-005）
-- [ ] T025 [P] 在 `tests/test_check_doc_mappings.py` 增加断言：Gateway/DeepResearch/AgentRL 条目不计入 findings，且 `<service>` 形式不触发 `missing_api`（`contracts/doc-mapping.md` §4）
-- [ ] T026 [P] 在 `specs/009-product-functional-reference/spec.md` 顶部维护规则处补一句"路径/表名/口径变更必须同次更新并由脚本校验"
+- [x] T023 [P] `specs/009-product-functional-reference/spec.md` §6：**只校验不改写**——断言 §6 列出的键集合等于 `012-settings-hygiene` 的 21 键；发现不一致时报告给 012 的 T024，不直接编辑该节
+- [x] T024 全量回归：`.venv/bin/pytest -q tests/test_check_doc_mappings.py` + `.venv/bin/python scripts/check_doc_mappings.py`，并记录校验耗时（`time` / `pytest --durations`），断言 < 10s（SC-005）
+- [x] T025 [P] 在 `tests/test_check_doc_mappings.py` 增加断言：Gateway/DeepResearch/AgentRL 条目不计入 findings，且 `<service>` 形式不触发 `missing_api`（`contracts/doc-mapping.md` §4）
+- [x] T026 [P] 在 `specs/009-product-functional-reference/spec.md` 顶部维护规则处补一句"路径/表名/口径变更必须同次更新并由脚本校验"
 
 ---
 

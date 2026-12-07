@@ -3,7 +3,9 @@
 **状态**：Current Product Reference  
 **用途**：作为 spec-kit / SDD 的需求基线，描述当前已实现的产品菜单、子功能、指标口径、技术实现和验收边界。  
 **产品形态**：本地优先的 Provider Hub + 多 Agent 客户端 + 观测台。  
-**技术栈**：Next.js + FastAPI + SQLite + 本地 Gateway + pywebview 桌面壳。
+**技术栈**：Next.js + FastAPI + SQLite + 本地 Gateway + pywebview 桌面壳。  
+**维护规则**：任何 API 路径 / 表名 / 指标口径变更，必须在同一次提交里更新本文件，并运行
+`.venv/bin/python scripts/check_doc_mappings.py` 通过（§10.1 与 §7.4 由脚本校验）。
 
 ---
 
@@ -725,7 +727,11 @@ agent_runs / agent_platform_*
 subscription_accounts / subscription_warmups
 quota_snapshots / usage_alerts / usage_alert_settings
 privacy_* / gateway_keys / gateway_key_usage / gateway_key_audit
-mcp_servers / memories / plugins
+mcp_servers / memories / plugin_records
+agents / eval_runs / media_jobs / provider_configs / control_profiles
+otlp_settings / search_api_keys / gateway_sharing_config
+gateway_active_reservations / routing_groups / routing_group_members
+routing_state / routing_session_bindings / session_capability_policies
 ```
 
 会话外部缓存：
@@ -753,7 +759,9 @@ mcp_servers / memories / plugins
 4. 会话活动时间按 5 分钟空闲阈值。
 5. CSV 导出必须与当前筛选条件一致且不离开应用。
 6. 运行 trace Token 不能作为 Provider 账单。
-7. 无价格模型必须标记未计价。
+7. 无价格模型必须标记未计价（`cost_usd = NULL`），拒绝请求不计费但计入请求数。
+8. 53 周热力图的时间轴固定为最近 370 天，不受时间范围裁剪，但必须服从状态/Agent/模型/搜索筛选。
+9. 日界线由「一天从几点开始」（`day_start`）决定，24h 滚动窗口是唯一例外。
 
 ---
 
@@ -802,25 +810,25 @@ mcp_servers / memories / plugins
 
 | 菜单 | 路由 | 主要 API / 服务 |
 |---|---|---|
-| 对话 | `/`、`/t/<task_id>` | `/api/tasks`、`/api/tasks/{id}/messages`、`/api/tasks/{id}/stop`、`/api/tasks/{id}/steer` |
-| Agent | `/agents` | `/api/agents`、`/api/agent-platform/*`、外部 Agent supervisor |
-| 订阅 | `/subscriptions` | `/api/m7/subscriptions/*`、OAuth start/complete/cancel |
-| 会话 | `/conversations` | `/api/local-sessions`、`/api/local-sessions/{source}/{id}` |
-| 资源库 | `/resources`、`/skills`、`/mcp`、`/memory`、`/plugins` | `/api/skills`、`/api/mcp/servers`、`/api/memories`、`/api/plugins` |
-| DeepResearch | `/deepresearch` | DeepResearch 独立服务 `:8441` |
-| AgentRL | `/agentrl` | AgentRL 独立服务 `:8420` |
-| Agent 评估 | `/eval` | `/api/eval/cases`、`/api/eval/runs` |
-| 用量 | `/usage` | `/api/model-control/usage*`、`/api/model-control/quotas*` |
-| 运行记录 | `/runs` | `/api/runs`、`/api/runs/{session_id}/report` |
-| 设置 | `/settings` | `/api/settings`、`/api/model-control/*`、`/api/release/*` |
-| 供应商 | `/providers` | `/api/model-control/accounts`、`/models`、`/discover` |
-| Provider 导入 | `/providers/import` | `/api/model-control/import/preview`、`/import` |
-| 路由 | `/routing` | `/api/model-control/routing*` |
-| 路由组 | `/routing-groups` | `/api/model-control/routing-groups` |
-| 网关 | `/gateway` | `/api/model-control/gateway*`、Gateway `:3421/v1` |
-| 隐私与脱敏 | `/privacy` | `/api/m7/privacy/*` |
-| 安全与共享 | `/security` | `/api/m7/access/*`、Gateway keys |
-| Quick Panel | `/quick` | 桌面托盘 / 快捷面板接口（如已启用） |
+| 对话 | `/`、`/t/<task_id>` | `/api/tasks`、`/api/tasks/{id}/messages`、`/api/tasks/{id}/stop`、`/api/tasks/{id}/steer`（API 8400） |
+| Agent | `/agents` | `/api/agents`、`/api/agent-platform/*`（API 8400）、外部 Agent supervisor |
+| 订阅 | `/subscriptions` | `/api/m7/subscriptions/*`、OAuth start/complete/cancel（API 8400） |
+| 会话 | `/conversations` | `/api/local-sessions`、`/api/local-sessions/{source}/{id}`（API 8400） |
+| 资源库 | `/resources`、`/skills`、`/mcp`、`/memory`、`/plugins` | `/api/skills`、`/api/mcp/servers`、`/api/memories`、`/api/m7/plugins`（API 8400） |
+| DeepResearch | `/deepresearch` | DeepResearch 独立服务 `:8441`（DeepResearch 8441） |
+| AgentRL | `/agentrl` | AgentRL 独立服务 `:8420`（AgentRL 8420） |
+| Agent 评估 | `/eval` | `/api/eval/cases`、`/api/eval/runs`（API 8400） |
+| 用量 | `/usage` | `/api/model-control/usage*`、`/api/model-control/quotas*`（API 8400） |
+| 运行记录 | `/runs` | `/api/runs`、`/api/runs/{session_id}/report`（API 8400） |
+| 设置 | `/settings` | `/api/settings`、`/api/model-control/*`、`/api/release/*`（API 8400） |
+| 供应商 | `/providers` | `/api/model-control/accounts`、`/api/model-control/models`、`/api/model-control/accounts/{id}/discover`（API 8400） |
+| Provider 导入 | `/providers/import` | `/api/model-control/import/preview`、`/api/model-control/import/apply`（API 8400） |
+| 路由 | `/routing` | `/api/model-control/routing*`（API 8400） |
+| 路由组 | `/routing-groups` | `/api/model-control/routing-groups`（API 8400） |
+| 网关 | `/gateway` | Gateway `:3421/health`、`:3421/usage`、`:3421/v1`（Gateway 3421） |
+| 隐私与脱敏 | `/privacy` | `/api/m7/privacy/*`（API 8400） |
+| 安全与共享 | `/security` | `/api/m7/sharing/*`、`/api/m7/tools/search-keys/*`、Gateway keys（API 8400） |
+| Quick Panel | `/quick` | 桌面托盘 / 快捷面板接口（API 8400，如已启用） |
 
 ## 10.2 用量 API 契约
 
