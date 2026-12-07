@@ -44,6 +44,12 @@ class TableEntry:
 | 文档未写方法 | 任一方法命中即可 |
 | 表名 | 精确等于某条 `TableEntry.name`（大小写敏感） |
 
+**解析边界**
+
+- §7.4 代码块中以 `~`、`/`、`.` 开头的行视为**文件路径**（如 `~/.cache/opentalos/session-metadata.json`），不参与表名解析。
+- 表名通配（`privacy_*`、`agent_platform_*`）按前缀匹配，且要求至少命中 1 张真实表（与 API 通配同一规则）。
+- 行内 `<!-- external -->` 或 `# external` 表示外部服务表，跳过存在性检查。
+
 ## 4. 校验报告
 
 ```python

@@ -32,7 +32,7 @@
 
 **Constraints**: 不新增依赖；不启动服务；不改 API 前缀；不为旧路径加兼容别名；脚本自身可单独运行
 
-**Scale/Scope**: 009 §10.1 约 20 行表格、§7.4 约 30 张表；`apps/api` 约 160 条路由
+**Scale/Scope**: 009 §10.1 共 19 行表格、§7.4 共 40 张表；被校验的 API 路径 32 条（`apps/api` 全部路由约 160 条）
 
 ## Constitution Check
 
