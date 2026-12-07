@@ -7,6 +7,8 @@ import { TopBar } from "@/components/TopBar";
 import { MenuIcon } from "@/components/ui/icons";
 import { RouteBreadcrumb } from "./RouteBreadcrumb";
 import { useLocalizedDom } from "@/lib/use-localized-dom";
+import { hydrateAppearance } from "@/lib/appearance";
+import { getAppSettings } from "@/lib/settings-api";
 
 const SIDEBAR_COLLAPSED_KEY = "opentalos.sidebarCollapsed";
 
@@ -22,6 +24,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // "新建任务"都读它），只在会用到它的页面显示：首页（创建新任务）和任务页（查看当前任务）；
   // /agents /skills /eval 等管理页与"新建任务"无关，不显示。
   const showTopBar = pathname === "/" || pathname.startsWith("/t/");
+
+  // Apply the saved look before the settings API answers, then reconcile.
+  useEffect(() => {
+    hydrateAppearance(() => getAppSettings());
+  }, []);
 
   useEffect(() => {
     const readLanguage = () => {

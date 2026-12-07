@@ -92,9 +92,9 @@ contracts/（local-sessions-api、appearance-cache）、quickstart.md
 
 ### Tests & Implementation for User Story 3
 
-- [ ] T016 [P] [US3] `apps/web/lib/usage-columns.test.ts`：断言请求明细列键唯一、且不含两个指向 `model_requested` 的列（`data-model.md` → 请求明细列）
-- [ ] T017 [US3] `apps/web/lib/usage-columns.ts`：新增列定义（键 + 中文表头，16 列）
-- [ ] T018 [US3] `apps/web/app/usage/page.tsx`：表头改为从列定义生成，删除"发送模型"单元格
+- [x] T016 [P] [US3] `apps/web/lib/usage-columns.test.ts`：断言请求明细列键唯一、且不含两个指向 `model_requested` 的列（`data-model.md` → 请求明细列）
+- [x] T017 [US3] `apps/web/lib/usage-columns.ts`：新增列定义（键 + 中文表头，16 列）
+- [x] T018 [US3] `apps/web/app/usage/page.tsx`：表头改为从列定义生成，删除"发送模型"单元格
 
 **Checkpoint**: US3 独立可验收（quickstart §3.3）。
 
@@ -108,10 +108,10 @@ contracts/（local-sessions-api、appearance-cache）、quickstart.md
 
 ### Implementation for User Story 4
 
-- [ ] T019 [US4] `apps/web/lib/appearance.ts`：实现 `readCachedAppearance` / `applyAppearance` / `rememberAppearance` / `toAppearance`（迁移设置页现有 DOM 逻辑；`data-model.md` → 外观本地缓存、`contracts/appearance-cache.md`）
-- [ ] T020 [US4] `apps/web/components/shell/AppShell.tsx`：挂载时先应用本地缓存，再 `getAppSettings()` 应用并回写；失败静默降级
-- [ ] T021 [US4] `apps/web/app/settings/page.tsx`：删除本地 `applyAppearance`，改用共享模块（即时应用 + 写缓存）
-- [ ] T022 [P] [US4] `apps/web/components/shell/AppShell.test.tsx`：预置缓存后渲染，断言 `<html>` 带 `dark`、`data-text-size`、`--color-accent`（`contracts/appearance-cache.md` §3）
+- [x] T019 [US4] `apps/web/lib/appearance.ts`：实现 `readCachedAppearance` / `applyAppearance` / `rememberAppearance` / `toAppearance`（迁移设置页现有 DOM 逻辑；`data-model.md` → 外观本地缓存、`contracts/appearance-cache.md`）
+- [x] T020 [US4] `apps/web/components/shell/AppShell.tsx`：挂载时先应用本地缓存，再 `getAppSettings()` 应用并回写；失败静默降级
+- [x] T021 [US4] `apps/web/app/settings/page.tsx`：删除本地 `applyAppearance`，改用共享模块（即时应用 + 写缓存）
+- [x] T022 [P] [US4] `apps/web/lib/appearance.test.ts`：`hydrateAppearance` 预置缓存后断言 `<html>` 带 `dark`、`data-text-size`、`--color-accent`，服务端值覆盖并回写缓存，失败时保留缓存（`contracts/appearance-cache.md` §3）
 
 **Checkpoint**: US4 独立可验收（quickstart §3.4）。
 
@@ -125,9 +125,9 @@ contracts/（local-sessions-api、appearance-cache）、quickstart.md
 
 ### Implementation for User Story 5
 
-- [ ] T023 [US5] `apps/web/lib/appearance.ts`：缓存同时写入 `opentalos.language`（供 `useLocalizedDom` 消费），并保留 `opentalos.theme` 兼容键
-- [ ] T024 [US5] `apps/web/components/shell/AppShell.tsx`：语言优先读外观缓存，其次旧键；`opentalos-settings-changed` 事件保持不变
-- [ ] T025 [P] [US5] `apps/web/lib/appearance.test.ts`：断言 `rememberAppearance` 同时写入两个兼容键且不写非外观字段
+- [x] T023 [US5] `apps/web/lib/appearance.ts`：缓存同时写入 `opentalos.language`（供 `useLocalizedDom` 消费），并保留 `opentalos.theme` 兼容键
+- [x] T024 [US5] `apps/web/components/shell/AppShell.tsx`：语言优先读外观缓存，其次旧键；`opentalos-settings-changed` 事件保持不变
+- [x] T025 [P] [US5] `apps/web/lib/appearance.test.ts`：断言 `rememberAppearance` 同时写入两个兼容键且不写非外观字段
 
 **Checkpoint**: US5 独立可验收。
 

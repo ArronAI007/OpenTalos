@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { applyAppearance, rememberAppearance, toAppearance } from "@/lib/appearance";
+
 import {
   ActivityIcon,
   ArchiveRestoreIcon,
@@ -250,7 +252,9 @@ export default function SettingsPage() {
   }, [otlp]);
 
   useEffect(() => {
-    applyAppearance(draft);
+    const appearance = toAppearance(draft);
+    applyAppearance(appearance);
+    rememberAppearance(appearance);
   }, [draft]);
 
   const patch = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
@@ -873,56 +877,6 @@ export default function SettingsPage() {
       </div>
     </section>
   );
-}
-
-function applyAppearance(settings: AppSettings) {
-  const root = document.documentElement;
-  const dark =
-    settings.theme === "dark" ||
-    (settings.theme === "system" &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches);
-  root.classList.toggle("dark", dark);
-  root.classList.toggle("reduce-motion", settings.reduce_motion);
-  root.classList.toggle("colorblind", settings.colorblind);
-  root.dataset.textSize = settings.text_size;
-  root.lang = settings.language === "en" ? "en" : "zh-CN";
-  root.dataset.contrast = settings.contrast;
-  root.classList.toggle("contrast-more", settings.contrast === "more");
-  if (settings.ui_font) {
-    root.style.setProperty("--ui-font", settings.ui_font);
-  } else {
-    root.style.removeProperty("--ui-font");
-  }
-  if (settings.code_font) {
-    root.style.setProperty("--code-font", settings.code_font);
-  } else {
-    root.style.removeProperty("--code-font");
-  }
-  const wallpaper = settings.wallpaper.trim();
-  if (wallpaper) {
-    root.style.setProperty(
-      "--wallpaper-image",
-      `url("${wallpaper.replaceAll('"', '')}")`
-    );
-    root.dataset.wallpaper = "1";
-  } else {
-    root.style.removeProperty("--wallpaper-image");
-    delete root.dataset.wallpaper;
-  }
-  if (settings.accent) {
-    root.style.setProperty("--color-accent", settings.accent);
-  } else {
-    root.style.removeProperty("--color-accent");
-  }
-  try {
-    localStorage.setItem("opentalos.theme", dark ? "dark" : "light");
-    localStorage.setItem("opentalos.language", settings.language);
-    localStorage.setItem("opentalos.showProjects", settings.show_projects ? "1" : "0");
-    localStorage.setItem("opentalos.showProviderSearch", settings.show_provider_search ? "1" : "0");
-    window.dispatchEvent(new CustomEvent("opentalos-settings-changed"));
-  } catch {
-    // localStorage may be unavailable in private windows.
-  }
 }
 
 const inputCls =

@@ -30,6 +30,7 @@ import {
 } from "@/lib/gateway-api";
 import { getAppSettings, type AppSettings } from "@/lib/settings-api";
 import { localDateKey, usageRange } from "@/lib/usage-range";
+import { REQUEST_COLUMNS } from "@/lib/usage-columns";
 import { ContextPanel } from "@/components/usage/ContextPanel";
 import { SessionsPanel } from "@/components/usage/SessionsPanel";
 import {
@@ -811,23 +812,11 @@ export default function UsagePage() {
           <table className="w-full min-w-[1680px] text-xs" style={{ zoom: tableScale }}>
             <thead>
               <tr className="border-b border-border text-left text-text-secondary">
-                <th className="px-3 py-2 font-medium">时间</th>
-                <th className="px-3 py-2 font-medium">Agent</th>
-                <th className="px-3 py-2 font-medium">请求模型</th>
-                <th className="px-3 py-2 font-medium">供应商 · 账号</th>
-                <th className="px-3 py-2 font-medium">发送模型</th>
-                <th className="px-3 py-2 font-medium">实际模型</th>
-                <th className="px-3 py-2 font-medium">推理强度</th>
-                <th className="px-3 py-2 font-medium">输入</th>
-                <th className="px-3 py-2 font-medium">输出</th>
-                <th className="px-3 py-2 font-medium">缓存写入</th>
-                <th className="px-3 py-2 font-medium">缓存读取</th>
-                <th className="px-3 py-2 font-medium">命中率</th>
-                <th className="px-3 py-2 font-medium">费用</th>
-                <th className="px-3 py-2 font-medium">首字耗时</th>
-                <th className="px-3 py-2 font-medium">耗时</th>
-                <th className="px-3 py-2 font-medium">速度</th>
-                <th className="px-3 py-2 font-medium">状态</th>
+                {REQUEST_COLUMNS.map((column) => (
+                  <th key={column.key} className="px-3 py-2 font-medium">
+                    {column.label}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -842,7 +831,6 @@ export default function UsagePage() {
                     <td className="px-3 py-2">{request.client_name ?? request.client ?? "—"}</td>
                     <td className="px-3 py-2 font-mono">{request.model_requested}</td>
                     <td className="px-3 py-2">{request.provider ?? "—"} · {request.account_name ?? "—"}</td>
-                    <td className="px-3 py-2 font-mono">{request.model_requested}</td>
                     <td className="px-3 py-2 font-mono">{request.model_resolved ?? "—"}</td>
                     <td
                       className="px-3 py-2"
