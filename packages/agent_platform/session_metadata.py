@@ -159,6 +159,8 @@ class SessionMetadataScanner:
                     item = parser(path)
                 except OSError:
                     continue
+                except Exception:  # noqa: BLE001 - a broken log must not kill the scan
+                    continue
                 self._cache[str(path)] = (
                     stat.st_mtime_ns,
                     stat.st_size,
@@ -458,43 +460,87 @@ class SessionMetadataScanner:
         return item
 
 
-_DEFAULT_SCANNER: SessionMetadataScanner | None = None
-_LAST_RESULT: list[dict[str, Any]] | None = None
-_CACHE_PATH = Path.home() / ".cache" / "opentalos" / "session-metadata.json"
+_CACHE_VERSION = 2
+_CACHE_TTL_SECONDS = 86400
+# (home, cache_path) -> scanned sessions. Keeps tests and alternate data
+# directories isolated instead of one process-wide snapshot.
+_MEMORY: dict[tuple[str, str], list[dict[str, Any]]] = {}
 
 
-def _load_cache() -> list[dict[str, Any]] | None:
+def default_cache_path() -> Path:
+    from apps.runtime_paths import user_data_dir
+
+    return user_data_dir() / "cache" / "session-metadata.json"
+
+
+def _resolve(cache_path: Path | None, home: Path | None) -> tuple[Path, Path]:
+    return (
+        Path(home or Path.home()).expanduser(),
+        Path(cache_path) if cache_path is not None else default_cache_path(),
+    )
+
+
+def _load_cache(path: Path, home: Path) -> list[dict[str, Any]] | None:
     try:
-        if time.time() - _CACHE_PATH.stat().st_mtime > 86400:
-            return None
-        value = json.loads(_CACHE_PATH.read_text(encoding="utf-8"))
-        return value if isinstance(value, list) else None
+        payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    if not isinstance(payload, dict) or payload.get("version") != _CACHE_VERSION:
+        return None
+    if payload.get("home") != str(home):
+        return None
+    scanned_at = int(payload.get("scanned_at") or 0)
+    if time.time() - scanned_at > _CACHE_TTL_SECONDS:
+        return None
+    sessions = payload.get("sessions")
+    return sessions if isinstance(sessions, list) else None
 
 
-def _save_cache(value: list[dict[str, Any]]) -> None:
+def _save_cache(path: Path, home: Path, sessions: list[dict[str, Any]]) -> None:
+    payload = {
+        "version": _CACHE_VERSION,
+        "home": str(home),
+        "scanned_at": int(time.time()),
+        "sessions": sessions,
+    }
     try:
-        _CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        _CACHE_PATH.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        staging = path.with_suffix(path.suffix + ".tmp")
+        staging.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        staging.replace(path)
     except OSError:
         pass
 
 
-_LAST_RESULT = _load_cache()
+def scan_session_metadata(
+    home: Path | None = None,
+    cache_path: Path | None = None,
+) -> list[dict[str, Any]]:
+    resolved_home, resolved_cache = _resolve(cache_path, home)
+    sessions = SessionMetadataScanner(resolved_home).scan()
+    _MEMORY[(str(resolved_home), str(resolved_cache))] = sessions
+    _save_cache(resolved_cache, resolved_home, sessions)
+    return sessions
 
 
-def scan_session_metadata(home: Path | None = None) -> list[dict[str, Any]]:
-    global _DEFAULT_SCANNER, _LAST_RESULT
-    if home is not None or _DEFAULT_SCANNER is None:
-        _DEFAULT_SCANNER = SessionMetadataScanner(home)
-    _LAST_RESULT = _DEFAULT_SCANNER.scan()
-    _save_cache(_LAST_RESULT)
-    return _LAST_RESULT
+def cached_session_metadata(
+    cache_path: Path | None = None,
+    *,
+    home: Path | None = None,
+) -> list[dict[str, Any]] | None:
+    resolved_home, resolved_cache = _resolve(cache_path, home)
+    key = (str(resolved_home), str(resolved_cache))
+    if key in _MEMORY:
+        return _MEMORY[key]
+    sessions = _load_cache(resolved_cache, resolved_home)
+    if sessions is not None:
+        _MEMORY[key] = sessions
+    return sessions
 
 
-def cached_session_metadata() -> list[dict[str, Any]] | None:
-    return _LAST_RESULT
-
-
-__all__ = ["SessionMetadataScanner", "cached_session_metadata", "scan_session_metadata"]
+__all__ = [
+    "SessionMetadataScanner",
+    "cached_session_metadata",
+    "default_cache_path",
+    "scan_session_metadata",
+]

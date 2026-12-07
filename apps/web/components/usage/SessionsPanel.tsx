@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
+import { type UsagePeriod, tokenPercentiles, usageRange } from "@/lib/usage-range";
 import {
   fetchUsageSessions,
   type UsageSessionRow,
@@ -53,20 +54,8 @@ function relativeTime(value: string): string {
   return `${Math.floor(hours / 24)} 天前`;
 }
 
-function localStamp(period: string): { start?: string } {
-  const now = new Date();
-  const start = new Date(now);
-  if (period === "all") return {};
-  if (period === "today") start.setHours(0, 0, 0, 0);
-  else {
-    const days = period === "7d" ? 7 : period === "30d" ? 30 : 90;
-    start.setDate(start.getDate() - days);
-    start.setHours(0, 0, 0, 0);
-  }
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return {
-    start: `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}T${pad(start.getHours())}:${pad(start.getMinutes())}:${pad(start.getSeconds())}`,
-  };
+function localStamp(period: string, dayStart: number): { start?: string } {
+  return usageRange(period as UsagePeriod, dayStart);
 }
 
 function trendValue(item: UsageSessionsResponse["daily"][number], metric: string): number {
@@ -75,7 +64,7 @@ function trendValue(item: UsageSessionsResponse["daily"][number], metric: string
   if (metric === "sessions") return item.sessions;
   if (metric === "cost") return item.cost_usd;
   if (metric === "active") return item.duration_ms / 1000;
-  return item.tokens;
+  return item.tokens ?? 0;
 }
 
 function shapeRows(data: UsageSessionsResponse, metric: string) {
@@ -90,7 +79,7 @@ function shapeRows(data: UsageSessionsResponse, metric: string) {
   }));
 }
 
-export function SessionsPanel({ refreshTick, active }: { refreshTick: number; active: boolean }) {
+export function SessionsPanel({ refreshTick, active, dayStart = 0 }: { refreshTick: number; active: boolean; dayStart?: number }) {
   const [period, setPeriod] = useState<(typeof PERIODS)[number][0]>("30d");
   const [agent, setAgent] = useState("");
   const [model, setModel] = useState("");
@@ -109,7 +98,7 @@ export function SessionsPanel({ refreshTick, active }: { refreshTick: number; ac
   useEffect(() => {
     if (!active) return;
     fetchUsageSessions({
-      ...localStamp(period),
+      ...localStamp(period, dayStart),
       agent: agent || undefined,
       model: model || undefined,
       project: project || undefined,
@@ -118,7 +107,7 @@ export function SessionsPanel({ refreshTick, active }: { refreshTick: number; ac
     })
       .then((value) => { setData(value); setError(null); setLastUpdated(new Date()); })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "加载会话失败"));
-  }, [period, agent, model, project, refreshTick, active]);
+  }, [period, agent, model, project, refreshTick, active, dayStart]);
 
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
@@ -130,7 +119,9 @@ export function SessionsPanel({ refreshTick, active }: { refreshTick: number; ac
 
   const dailyValue = (item: UsageSessionsResponse["daily"][number]) =>
     trendMetric === "tokens"
-      ? item.tokens + (includeCache ? item.cached_tokens : 0)
+      ? includeCache
+        ? item.total_tokens
+        : item.tokens ?? 0
       : trendValue(item, trendMetric);
   const dailyMax = Math.max(...(data?.daily.map(dailyValue) ?? [1]), 1);
   const hourMax = Math.max(...(data?.hourly.map((item) => item.tokens) ?? [1]), 1);
@@ -165,10 +156,11 @@ export function SessionsPanel({ refreshTick, active }: { refreshTick: number; ac
     return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-10);
   }, [data?.tool_series]);
 
-  const sortedTokens = [...(data?.sessions ?? [])].map((item) => item.tokens).sort((a, b) => a - b);
-  const medianTokens = sortedTokens.length ? sortedTokens[Math.floor(sortedTokens.length / 2)] : 0;
-  const p90Tokens = sortedTokens.length ? sortedTokens[Math.min(sortedTokens.length - 1, Math.floor(sortedTokens.length * 0.9))] : 0;
-  const summaryTokens = (data?.summary.tokens ?? 0) + (includeCache ? (data?.summary.cached_tokens ?? 0) : 0);
+  // Missing usage stays out of the aggregates instead of counting as 0 (FR-006).
+  const { median: medianTokens, p90: p90Tokens } = tokenPercentiles(
+    (data?.sessions ?? []).map((item) => item.tokens)
+  );
+  const summaryTokens = includeCache ? data?.summary.total_tokens ?? 0 : data?.summary.tokens ?? 0;
   const busiest = (data?.hourly ?? []).reduce<{ weekday: string; hour: number; tokens: number } | null>((best, item) => !best || item.tokens > best.tokens ? item : best, null);
   const weekdayNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
   const topProjectShare = data && data.projects.length && data.summary.tokens > 0 ? Math.round((data.projects[0].tokens / data.summary.tokens) * 100) : 0;
@@ -197,7 +189,7 @@ export function SessionsPanel({ refreshTick, active }: { refreshTick: number; ac
         <Stat label="Token" value={compact(summaryTokens)} detail={`${includeCache ? "含缓存" : "不含缓存"} · 输入 ${compact(data.summary.input_tokens)} · 输出 ${compact(data.summary.output_tokens)}`} action={<select value={includeCache ? "1" : "0"} onChange={(event) => setIncludeCache(event.target.value === "1")} className="rounded-md border border-border bg-surface px-1.5 py-0.5 text-[10px]"><option value="0">不含缓存</option><option value="1">含缓存</option></select>} />
         <Stat label="费用" value={money(data.summary.cost_usd)} detail={data.summary.unpriced_models ? `${data.summary.unpriced_models} 个模型未计价` : "全部已计价"} />
         <Stat label="缓存读取" value={compact(data.summary.cached_tokens)} detail={`命中率 ${data.summary.input_tokens + data.summary.cached_tokens ? (data.summary.cached_tokens / (data.summary.input_tokens + data.summary.cached_tokens) * 100).toFixed(1) : 0}%`} />
-        <Stat label="活跃时长" value={duration(data.summary.active_seconds)} detail={`共 ${data.daily.length} 天`} />
+        <Stat label="活跃时长" value={duration(data.summary.active_seconds)} detail={`估算：相邻请求间隔 ≤5 分钟 · 共 ${data.daily.length} 天`} />
         <Stat label="项目" value={data.summary.projects} detail={data.projects[0] ? `${data.projects[0].project} 占 ${topProjectShare}%` : "按会话工作目录"} />
       </div>
 
@@ -212,13 +204,13 @@ export function SessionsPanel({ refreshTick, active }: { refreshTick: number; ac
         {hoveredDay && (() => {
           const item = data.daily.find((row) => row.day === hoveredDay.day);
           if (!item) return null;
-          return <div className="pointer-events-none fixed z-50 w-72 rounded-xl border border-border bg-surface p-3 shadow-xl" style={{ left: Math.min(window.innerWidth - 300, hoveredDay.x + 16), top: Math.max(12, hoveredDay.y - 140) }}><p className="text-sm font-semibold">{item.day}</p><p className="mt-1 text-xs text-text-secondary">{compact(item.tokens + (includeCache ? item.cached_tokens : 0))} Token · {money(item.cost_usd)} · {item.requests} 个请求 · {item.sessions} 个会话 · 活跃 {duration(item.duration_ms / 1000)}</p></div>;
+          return <div className="pointer-events-none fixed z-50 w-72 rounded-xl border border-border bg-surface p-3 shadow-xl" style={{ left: Math.min(window.innerWidth - 300, hoveredDay.x + 16), top: Math.max(12, hoveredDay.y - 140) }}><p className="text-sm font-semibold">{item.day}</p><p className="mt-1 text-xs text-text-secondary">{compact(includeCache ? item.total_tokens : item.tokens ?? 0)} Token · {money(item.cost_usd)} · {item.requests} 个请求 · {item.sessions} 个会话 · 活跃 {duration(item.duration_ms / 1000)}</p></div>;
         })()}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Ranking title="项目" rows={data.projects.map((item) => ({ label: item.project, value: item.tokens, cost: item.cost_usd, detail: `${item.sessions} 个会话` }))} max={projectMax} active={project} onSelect={(value) => setProject(project === value ? "" : value)} />
-        <Ranking title="模型" rows={data.models.map((item) => ({ label: item.model, value: item.tokens, cost: item.cost_usd, detail: `${item.sessions} 个会话` }))} max={modelMax} active={model} onSelect={(value) => setModel(model === value ? "" : value)} />
+        <Ranking title="项目" rows={data.projects.map((item) => ({ label: item.project, value: item.tokens ?? 0, cost: item.cost_usd, detail: `${item.sessions} 个会话` }))} max={projectMax} active={project} onSelect={(value) => setProject(project === value ? "" : value)} />
+        <Ranking title="模型" rows={data.models.map((item) => ({ label: item.model, value: item.tokens ?? 0, cost: item.cost_usd, detail: `${item.sessions} 个会话` }))} max={modelMax} active={model} onSelect={(value) => setModel(model === value ? "" : value)} />
       </div>
 
       <div className="rounded-lg border border-border bg-surface p-4">
@@ -267,12 +259,18 @@ function Stat({ label, value, detail, action }: { label: string; value: string |
 }
 
 function Ranking({ title, rows, max, active, onSelect }: { title: string; rows: Array<{ label: string; value: number; cost: number; detail: string }>; max: number; active?: string; onSelect?: (value: string) => void }) {
-  return <div className="rounded-lg border border-border bg-surface p-4"><h3 className="mb-3 text-sm font-medium">{title}</h3><div className="space-y-1">{rows.slice(0, 8).map((item) => <button key={item.label} type="button" onClick={() => onSelect?.(item.label)} className={`w-full rounded-md px-2 py-2 text-left transition-colors hover:bg-sidebar ${active === item.label ? "bg-accent/10 ring-1 ring-accent/30" : ""}`}><div className="flex justify-between gap-3 text-xs"><span className="truncate">{item.label}</span><span className="shrink-0 tabular-nums">{compact(item.value)} <span className="text-emerald-600">{money(item.cost)}</span></span></div><div className="mt-1 h-1.5 rounded-full bg-sidebar"><div className="h-full rounded-full bg-accent" style={{ width: `${(item.value / max) * 100}%` }} /></div><p className="mt-1 text-[10px] text-text-secondary">{item.detail}</p></button>)}{rows.length === 0 && <p className="text-xs text-text-secondary">没有数据。</p>}</div></div>;
+  return <div className="rounded-lg border border-border bg-surface p-4"><h3 className="mb-3 text-sm font-medium">{title}</h3><div className="space-y-1">{rows.slice(0, 8).map((item) => <button key={item.label} type="button" onClick={() => onSelect?.(item.label)} title="点击只看这一项" className={`w-full rounded-md px-2 py-2 text-left transition-colors hover:bg-sidebar ${active === item.label ? "bg-accent/10 ring-1 ring-accent/30" : ""}`}><div className="flex justify-between gap-3 text-xs"><span className="truncate">{item.label}</span><span className="shrink-0 tabular-nums">{compact(item.value)} <span className="text-emerald-600">{money(item.cost)}</span></span></div><div className="mt-1 h-1.5 rounded-full bg-sidebar"><div className="h-full rounded-full bg-accent" style={{ width: `${(item.value / max) * 100}%` }} /></div><p className="mt-1 text-[10px] text-text-secondary">{item.detail}</p></button>)}{rows.length === 0 && <p className="text-xs text-text-secondary">没有数据。</p>}</div></div>;
 }
 
 function SessionLine({ item, metric, onClick, expanded }: { item: UsageSessionRow; metric: string; onClick?: () => void; expanded?: boolean }) {
   const [copied, setCopied] = useState(false);
-  const value = metric === "cost" ? money(item.cost_usd) : metric === "active" ? duration(item.active_seconds) : compact(item.tokens);
+  const value = metric === "cost"
+    ? money(item.cost_usd)
+    : metric === "active"
+      ? duration(item.active_seconds)
+      : item.tokens === null
+        ? "未知"
+        : compact(item.tokens);
   const models = Object.entries(item.model_tokens ?? {});
   const resume = item.agent === "Codex"
     ? `cd '${item.cwd ?? ""}' && codex resume ${item.session_id}`

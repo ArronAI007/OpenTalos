@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { fetchUsageContext, type UsageContextResponse } from "@/lib/model-control-api";
+import { type UsagePeriod, usageRange } from "@/lib/usage-range";
 
 const PERIODS = [["today", "今天"], ["7d", "7 天"], ["30d", "30 天"]] as const;
 
@@ -17,16 +18,8 @@ function money(value: number): string {
   return `$${value.toFixed(value < 0.01 ? 3 : 2)}`;
 }
 
-function localStart(period: string): string | undefined {
-  if (period === "all") return undefined;
-  const now = new Date();
-  if (period === "today") now.setHours(0, 0, 0, 0);
-  else {
-    now.setDate(now.getDate() - (period === "7d" ? 7 : 30));
-    now.setHours(0, 0, 0, 0);
-  }
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+function localStart(period: string, dayStart: number): string | undefined {
+  return usageRange(period as UsagePeriod, dayStart).start;
 }
 
 function AgentCard({ agent }: { agent: UsageContextResponse["agents"][number] }) {
@@ -56,7 +49,7 @@ function AgentCard({ agent }: { agent: UsageContextResponse["agents"][number] })
   );
 }
 
-export function ContextPanel({ refreshTick, active }: { refreshTick: number; active: boolean }) {
+export function ContextPanel({ refreshTick, active, dayStart = 0 }: { refreshTick: number; active: boolean; dayStart?: number }) {
   const [period, setPeriod] = useState<(typeof PERIODS)[number][0]>("7d");
   const [data, setData] = useState<UsageContextResponse | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -67,7 +60,7 @@ export function ContextPanel({ refreshTick, active }: { refreshTick: number; act
     fetchUsageContext({ start: localStart(period) })
       .then((value) => { setData(value); setLastUpdated(new Date()); setError(null); })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "加载上下文失败"));
-  }, [period, refreshTick, active]);
+  }, [period, refreshTick, active, dayStart]);
 
   return (
     <div className="mt-6 space-y-6">

@@ -29,6 +29,7 @@ import {
   type GatewayUsageSummary,
 } from "@/lib/gateway-api";
 import { getAppSettings, type AppSettings } from "@/lib/settings-api";
+import { localDateKey, usageRange } from "@/lib/usage-range";
 import { ContextPanel } from "@/components/usage/ContextPanel";
 import { SessionsPanel } from "@/components/usage/SessionsPanel";
 import {
@@ -40,6 +41,7 @@ function periodRange(
   period: "today" | "24h" | "7d" | "30d" | "all" | "custom",
   customStart: string,
   customEnd: string,
+  dayStart = 0,
 ): { start?: string; end?: string } {
   if (period === "custom") {
     return {
@@ -47,19 +49,7 @@ function periodRange(
       end: customEnd ? `${customEnd}T23:59:59` : undefined,
     };
   }
-  if (period === "all") return {};
-  const now = new Date();
-  const start = new Date(now);
-  if (period === "today") start.setHours(0, 0, 0, 0);
-  else if (period === "24h") start.setTime(now.getTime() - 24 * 3600_000);
-  else {
-    start.setDate(start.getDate() - (period === "7d" ? 7 : 30));
-    start.setHours(0, 0, 0, 0);
-  }
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return {
-    start: `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}T${pad(start.getHours())}:${pad(start.getMinutes())}:${pad(start.getSeconds())}`,
-  };
+  return usageRange(period, dayStart);
 }
 
 export default function UsagePage() {
@@ -118,6 +108,12 @@ export default function UsagePage() {
   }, []);
 
   useEffect(() => {
+    getAppSettings()
+      .then(setSettings)
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
     if (usageTab !== "overview") return;
     Promise.allSettled([
       fetchUsageSummary(),
@@ -127,7 +123,6 @@ export default function UsagePage() {
       listQuotaHistory({ limit: 50 }),
       getAlertSettings(),
       listUsageAlerts(50),
-      getAppSettings(),
     ]).then(
       ([
         control,
@@ -137,7 +132,6 @@ export default function UsagePage() {
         nextHistory,
         nextAlertSettings,
         nextAlerts,
-        nextSettings,
       ]) => {
       if (control.status === "fulfilled") setControlUsage(control.value);
       if (gateway.status === "fulfilled") setGatewayUsage(gateway.value);
@@ -148,7 +142,6 @@ export default function UsagePage() {
         setAlertSettings(nextAlertSettings.value);
       }
       if (nextAlerts.status === "fulfilled") setAlerts(nextAlerts.value);
-      if (nextSettings.status === "fulfilled") setSettings(nextSettings.value);
       if (control.status === "rejected" && gateway.status === "rejected") {
         setError("无法加载用量数据");
         window.setTimeout(() => setUsageTick((value) => value + 1), 3000);
@@ -208,8 +201,9 @@ export default function UsagePage() {
   };
 
   const usage = gatewayUsage ?? controlUsage;
+  const dayStart = settings?.day_start ?? 0;
   const csvOptions = {
-    ...periodRange(requestPeriod, customStart, customEnd),
+    ...periodRange(requestPeriod, customStart, customEnd, dayStart),
     status: requestStatus || undefined,
     agent: requestAgent || undefined,
     model: requestModel || undefined,
@@ -225,7 +219,7 @@ export default function UsagePage() {
     }).format(value);
 
   useEffect(() => {
-    const range = periodRange(requestPeriod, customStart, customEnd);
+    const range = periodRange(requestPeriod, customStart, customEnd, dayStart);
     const options = {
       start: range.start,
       end: range.end,
@@ -251,7 +245,7 @@ export default function UsagePage() {
         for (let index = 370; index >= 0; index -= 1) {
           const date = new Date(today);
           date.setDate(today.getDate() - index);
-          const key = date.toISOString().slice(0, 10);
+          const key = localDateKey(date);
           const bucket = byDay.get(key);
           days.push({
             day: key,
@@ -271,7 +265,7 @@ export default function UsagePage() {
         setHeatMonths(months);
       })
       .catch(retry);
-  }, [requestPeriod, customStart, customEnd, requestStatus, requestAgent, requestModel, requestOffset, requestTick, refreshTick, usageTab]);
+  }, [requestPeriod, customStart, customEnd, dayStart, requestStatus, requestAgent, requestModel, requestOffset, requestTick, refreshTick, usageTab]);
 
   const requestRows = requestPage?.requests ?? [];
   const requestSummary = report?.summary ?? requestPage?.summary;
@@ -532,11 +526,11 @@ export default function UsagePage() {
           <button type="button" onClick={() => void downloadUsageCsv(csvOptions).catch((reason) => setError(reason instanceof Error ? reason.message : "导出失败"))} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">导出 CSV</button>
         </div>
 
-        <p className="mb-2 text-xs text-text-secondary">统计网关调用与会话日志调用；本地拒绝的请求不计入汇总。</p>
+        <p className="mb-2 text-xs text-text-secondary">统计网关调用与会话日志调用；被拒绝的请求计入请求数，但不计费。</p>
         <div className="mb-3 grid overflow-hidden rounded-lg border border-border bg-surface sm:grid-cols-2 xl:grid-cols-5">
           <div className="px-4 py-4">
             <p className="text-xs text-text-secondary">Token</p>
-            <p className="mt-1 text-3xl font-semibold tabular-nums">{formatNumber((requestSummary?.input_tokens ?? 0) + (requestSummary?.output_tokens ?? 0) + (requestSummary?.cached_tokens ?? 0) + (requestSummary?.cache_write_tokens ?? 0))}</p>
+            <p className="mt-1 text-3xl font-semibold tabular-nums">{formatNumber(requestSummary?.total_tokens ?? 0)}</p>
             <p className="mt-1 text-xs text-text-secondary">输入 {formatNumber(requestSummary?.input_tokens ?? 0)} · 输出 {formatNumber(requestSummary?.output_tokens ?? 0)} · 缓存 {formatNumber(requestSummary?.cached_tokens ?? 0)}</p>
           </div>
           <div className="border-t border-border px-4 py-4 sm:border-l sm:border-t-0">
@@ -547,7 +541,7 @@ export default function UsagePage() {
           <div className="border-t border-border px-4 py-4 sm:border-l sm:border-t-0">
             <p className="text-xs text-text-secondary">费用</p>
             <p className="mt-1 text-3xl font-semibold tabular-nums text-emerald-600">{formatMoney(requestSummary?.cost_usd ?? 0)}</p>
-            <p className="mt-1 text-xs text-text-secondary">按模型价格估算</p>
+            <p className="mt-1 text-xs text-text-secondary">{(requestSummary?.unpriced_requests ?? 0) > 0 ? `按模型价格估算 · ${requestSummary?.unpriced_requests} 条未计价` : "按模型价格估算"}</p>
           </div>
           <div className="border-t border-border px-4 py-4 sm:border-l sm:border-t-0">
             <p className="text-xs text-text-secondary">缓存命中率</p>
@@ -861,7 +855,7 @@ export default function UsagePage() {
                     <td className="px-3 py-2 tabular-nums" title="0 表示本次请求没有写入缓存">{formatNumber(request.cache_write_tokens ?? 0)}</td>
                     <td className="px-3 py-2 tabular-nums">{formatNumber(request.cached_tokens ?? 0)}</td>
                     <td className="px-3 py-2 tabular-nums">{hit.toFixed(2)}%</td>
-                    <td className="px-3 py-2 tabular-nums">{request.cost_currency ?? "USD"} {request.cost_usd > 0 && request.cost_usd < 0.0001 ? request.cost_usd.toExponential(2) : request.cost_usd.toFixed(4)}</td>
+                    <td className="px-3 py-2 tabular-nums">{request.unpriced || request.cost_usd === null ? <span className="text-amber-600">未计价</span> : `${request.cost_currency ?? "USD"} ${request.cost_usd > 0 && request.cost_usd < 0.0001 ? request.cost_usd.toExponential(2) : request.cost_usd.toFixed(4)}`}</td>
                     <td
                       className="px-3 py-2 tabular-nums"
                       title={request.ttft_ms != null ? "从发起请求到收到第一个响应片段" : request.stream ? (request.source === "session" ? "会话日志不记录首字耗时" : "该请求没有记录首字耗时（旧账本或上游未提供）") : "非流式请求没有首字耗时"}
@@ -876,7 +870,11 @@ export default function UsagePage() {
               })}
             </tbody>
           </table>
-          {requestRows.length === 0 && <p className="px-4 py-8 text-sm text-text-secondary">没有匹配的 Gateway 请求。</p>}
+          {requestRows.length === 0 && (
+            <p className="px-4 py-8 text-sm text-text-secondary">
+              当前筛选没有匹配的请求。可放宽时间范围，或清除状态 / Agent / 模型筛选。
+            </p>
+          )}
           <div className="flex items-center justify-between border-t border-border px-4 py-2 text-xs text-text-secondary">
             <button type="button" onClick={() => setRequestOffset(Math.max(0, requestOffset - 100))} disabled={requestOffset === 0} className="rounded border border-border px-2 py-1 disabled:opacity-40">较新</button>
             <span>第 {requestOffset + 1}-{Math.min(requestOffset + 100, requestPage?.total ?? 0)} 条，共 {requestPage?.total ?? 0} 条</span>
@@ -924,11 +922,11 @@ export default function UsagePage() {
       </div>
 
       <div className={usageTab === "context" ? "" : "hidden"}>
-        <ContextPanel refreshTick={refreshTick} active={usageTab === "context"} />
+        <ContextPanel refreshTick={refreshTick} active={usageTab === "context"} dayStart={dayStart} />
       </div>
 
       <div className={usageTab === "sessions" ? "" : "hidden"}>
-        <SessionsPanel refreshTick={refreshTick} active={usageTab === "sessions"} />
+        <SessionsPanel refreshTick={refreshTick} active={usageTab === "sessions"} dayStart={dayStart} />
       </div>
 
       <div className={usageTab === "overview" ? "mt-6" : "hidden"}>

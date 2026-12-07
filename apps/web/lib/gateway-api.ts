@@ -56,7 +56,9 @@ export interface GatewayRequest {
   ttft_ms?: number | null;
   source?: "gateway" | "session" | string;
   context_window?: number | null;
-  cost_usd: number;
+  /** null = no price is known for this model (unpriced), never a fake 0. */
+  cost_usd: number | null;
+  unpriced?: boolean;
   cost_currency?: string;
   session_id?: string | null;
   turn_id?: string | null;

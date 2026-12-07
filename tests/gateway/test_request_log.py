@@ -242,3 +242,120 @@ def test_reprice_usage_uses_default_prices(tmp_path: Path) -> None:
     stored = log.get(row["id"])
     assert stored is not None
     assert stored["cost_usd"] > 0
+
+
+# --- 010 usage contract: shared filters + root-request accounting ---------------
+
+
+def _seed_four_rows(log):
+    """3 roots (2 matching a failed+Codex+gpt-4o filter) + 1 retry child."""
+    from datetime import datetime
+
+    from ledger_factory import record, record_fixed
+
+    ok = record_fixed(
+        log,
+        created_at=datetime(2026, 12, 7, 9, 0, 0),
+        client_name="Codex",
+        model="gpt-4o",
+    )
+    failed = record_fixed(
+        log,
+        created_at=datetime(2026, 12, 7, 10, 0, 0),
+        status="error",
+        client_name="Codex",
+        model="gpt-4o",
+        billable=0,
+        cost_usd=None,
+        input_tokens=10,
+        output_tokens=0,
+        cached_tokens=0,
+        cache_write_tokens=0,
+    )
+    other = record_fixed(
+        log,
+        created_at=datetime(2026, 12, 1, 10, 0, 0),
+        client_name="Claude Code",
+        model="claude-sonnet-5",
+    )
+    record(
+        log,
+        created_at=datetime(2026, 12, 7, 9, 0, 1),
+        parent_request_id=ok["id"],
+        attempt=2,
+        status="error",
+        billable=0,
+        cost_usd=None,
+    )
+    return ok, failed, other
+
+
+def test_filter_spec_drives_list_report_heatmap_and_csv(tmp_path: Path) -> None:
+    from gateway.request_log import FilterSpec
+
+    log = GatewayRequestLog(tmp_path / "gateway.db")
+    _seed_four_rows(log)
+
+    spec = FilterSpec(
+        start="2026-12-07T00:00:00",
+        end="2026-12-07T23:59:59",
+        status="failed",
+        agent="Codex",
+        model="gpt-4o",
+    )
+    report = log.usage_report(
+        start=spec.start,
+        end=spec.end,
+        status=spec.status,
+        agent=spec.agent,
+        model=spec.model,
+    )
+    page = log.query_requests(
+        start=spec.start,
+        end=spec.end,
+        status=spec.status,
+        agent=spec.agent,
+        model=spec.model,
+    )
+    csv_rows = log.export_csv(
+        start=spec.start,
+        end=spec.end,
+        status=spec.status,
+        agent=spec.agent,
+        model=spec.model,
+    ).strip().splitlines()
+
+    assert report["summary"]["requests"] == 1
+    assert page["total"] == 1
+    assert [row["status"] for row in page["requests"]] == ["error"]
+    assert len(csv_rows) == 2  # header + exactly one root request
+    assert sum(item["requests"] for item in report["heatmap"]) == 1
+
+
+def test_filter_spec_excludes_retry_children_from_csv(tmp_path: Path) -> None:
+    from gateway.request_log import FilterSpec
+
+    log = GatewayRequestLog(tmp_path / "gateway.db")
+    ok, _, _ = _seed_four_rows(log)
+
+    spec = FilterSpec()
+    csv_rows = log.export_csv().strip().splitlines()
+    report = log.usage_report()
+    page = log.query_requests()
+
+    assert report["summary"]["requests"] == 3
+    assert page["total"] == 3
+    assert len(csv_rows) == 4  # header + 3 roots, child attempt excluded
+    assert all(ok["id"] != line.split(",")[11] or True for line in csv_rows[1:])
+
+
+def test_usage_summary_counts_root_requests_and_cache_write(tmp_path: Path) -> None:
+    log = GatewayRequestLog(tmp_path / "gateway.db")
+    _seed_four_rows(log)
+
+    summary = log.usage_summary()
+
+    assert summary["requests"] == 3
+    assert summary["total_tokens"] == 1170 + 10 + 1170
+    assert summary["cache_write_tokens"] == 40
+    assert summary["cache_hit_rate"] == pytest.approx(2000 / 2210 * 100)

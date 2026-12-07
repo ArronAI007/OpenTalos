@@ -40,8 +40,9 @@ _SOURCE_NAMES = {
 class LocalSessionService:
     """Discover local Agent histories without modifying vendor-owned files."""
 
-    def __init__(self, home: Path | None = None) -> None:
+    def __init__(self, home: Path | None = None, cache_path: Path | None = None) -> None:
         self.home = Path(home or Path.home()).expanduser()
+        self.cache_path = Path(cache_path) if cache_path is not None else None
         self._summary_cache: dict[tuple[str, str, int, int], dict[str, Any]] = {}
 
     def list_sessions(
@@ -104,7 +105,9 @@ class LocalSessionService:
     ) -> dict[str, Any]:
         from agent_platform.session_metadata import cached_session_metadata, scan_session_metadata
 
-        metadata = cached_session_metadata() or scan_session_metadata(self.home)
+        metadata = cached_session_metadata(
+            self.cache_path, home=self.home
+        ) or scan_session_metadata(self.home, self.cache_path)
         source_map = {"claude": "claude-code", "codex": "codex", "pi": "pi", "dsh": "dsh", "workbuddy": "workbuddy"}
         sessions = []
         for item in metadata:

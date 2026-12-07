@@ -35,6 +35,14 @@ def price_for(model_id: str | None) -> dict[str, float] | None:
     return None
 
 
+def resolve_price(
+    model_id: str | None,
+    custom_price: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Custom price wins; otherwise the built-in estimate; otherwise unknown."""
+    return custom_price or price_for(model_id)
+
+
 def estimate_cost(
     model_id: str | None,
     *,
@@ -44,10 +52,11 @@ def estimate_cost(
     cache_write_tokens: int = 0,
     reasoning_tokens: int = 0,
     custom_price: dict[str, Any] | None = None,
-) -> float:
-    price = custom_price or price_for(model_id)
+) -> float | None:
+    """Return the call cost, or None when no price is known (never a fake 0)."""
+    price = resolve_price(model_id, custom_price)
     if not price:
-        return 0.0
+        return None
     input_rate = float(price.get("input", price.get("input_per_mtok", 0)) or 0)
     output_rate = float(price.get("output", price.get("output_per_mtok", 0)) or 0)
     cached_rate = float(price.get("cached", price.get("cached_per_mtok", input_rate)) or 0)
@@ -71,4 +80,9 @@ def estimate_cost(
     ) / 1_000_000
 
 
-__all__ = ["DEFAULT_MODEL_PRICES", "estimate_cost", "price_for"]
+__all__ = [
+    "DEFAULT_MODEL_PRICES",
+    "estimate_cost",
+    "price_for",
+    "resolve_price",
+]

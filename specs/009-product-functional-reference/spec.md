@@ -430,15 +430,16 @@ total_tokens      = input + output + cached + cache_write
 #### 时间口径
 
 - UI 时间范围使用本地时间。
-- 今天 = 本地 00:00 起。
-- 7/30/90 天 = 从对应日期本地 00:00 起，不是“当前时刻往前推 N×24h”。
+- 今天 = 最近一次「一天从几点开始」（`day_start`，默认 00:00）起；告警日边界使用同一设置。
+- 7/30/90 天 = 覆盖对应自然日数，起点为（今天 - (N-1) 天）的 `day_start` 时刻，不是“当前时刻往前推 N×24h”。
+- 24h 是唯一例外：按当前时刻往前推 24 小时滚动。
 - 会话活动时长：同一会话相邻请求间隔 ≤ 5 分钟才计入活跃；否则视为空闲。
 
 ### 5.1.4 概览
 
 | 卡片/区域 | 说明 | 口径 |
 |---|---|---|
-| 总请求 | 根请求数 | `parent_request_id IS NULL` |
+| 总请求 | 根请求数（含失败根请求） | `parent_request_id IS NULL`，不按 status 过滤 |
 | Gateway Token | 总 Token | input+output+cached+cache_write |
 | Provider 数量 | 有调用的 Provider 数 | 按 provider 去重 |
 | 估算成本 | 总费用 | Gateway/会话计价结果 |
@@ -868,6 +869,13 @@ Token：
 筛选：
   同一请求在 time/status/agent/model 任一不匹配时不得进入列表、
   汇总、图表、CSV。
+  例外：53 周热力图时间轴固定最近 370 天，不受 time 裁剪，
+  但仍服从 status/agent/model/search。
+
+根请求与未计价：
+  attempt 子行不计入请求数、汇总、图表、CSV。
+  billable=0 的拒绝行计入请求数，但 cost=null 且不计为未计价。
+  无价格模型的 cost 必须为 null（未计价），不得写 0。
 ```
 
 ---

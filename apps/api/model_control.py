@@ -544,7 +544,7 @@ def create_model_control_router(
         limit: int = Query(50, ge=1, le=500),
         offset: int = Query(0, ge=0),
     ) -> dict:
-        raw = usage_log.session_usage_report(start=start, end=end)
+        raw = usage_log.session_usage_report(start=start, end=end, model=model)
         metadata = cached_session_metadata()
         if metadata is None:
             from agent_platform.session_metadata import scan_session_metadata
@@ -635,7 +635,19 @@ def create_model_control_router(
             item["file"] = meta.get("file") or ""
             item["size_bytes"] = int(meta.get("size_bytes") or 0)
             item["tokens"] = total(item)
-            item["active_seconds"] = active_map.get((item["session_id"], item["agent"]), item["duration_ms"] / 1000)
+            # No usage in the log at all: expose null so the UI shows "unknown"
+            # and medians/p90 skip it instead of averaging in fake zeros.
+            item["tokens_missing"] = item["tokens"] == 0
+            if item["tokens_missing"]:
+                item["tokens"] = None
+            item["active_seconds"] = int(
+                round(
+                    active_map.get(
+                        (item["session_id"], item["agent"]),
+                        item["duration_ms"] / 1000,
+                    )
+                )
+            )
 
         daily_map: dict[str, dict] = {}
         hourly_map: dict[tuple[str, int], dict] = {}
@@ -659,7 +671,17 @@ def create_model_control_router(
             item["tokens"] += int(row["total_tokens"])
         daily = []
         for item in sorted(daily_map.values(), key=lambda value: value["day"]):
-            daily.append({**item, "sessions": len(item["sessions"]), "tokens": item["input_tokens"] + item["output_tokens"]})
+            daily.append(
+                {
+                    **item,
+                    "sessions": len(item["sessions"]),
+                    "tokens": item["input_tokens"] + item["output_tokens"],
+                    "total_tokens": item["input_tokens"]
+                    + item["output_tokens"]
+                    + item["cached_tokens"]
+                    + item["cache_write_tokens"],
+                }
+            )
         hourly = [{**item, "sessions": len(item["sessions"])} for item in hourly_map.values()]
 
         model_map: dict[str, dict] = {}
@@ -673,11 +695,13 @@ def create_model_control_router(
                 value = model_map.setdefault(name, {"model": name, "sessions": 0, "requests": 0, "tokens": 0, "cost_usd": 0.0})
                 value["sessions"] += 1
                 value["tokens"] += int(model_tokens)
-                value["cost_usd"] += item["cost_usd"] * (int(model_tokens) / item["tokens"] if item["tokens"] else 0)
+                value["cost_usd"] += item["cost_usd"] * (
+                    int(model_tokens) / item["tokens"] if item["tokens"] else 0
+                )
             proj = item["project"]
             value = project_map.setdefault(proj, {"project": proj, "sessions": 0, "tokens": 0, "cost_usd": 0.0})
             value["sessions"] += 1
-            value["tokens"] += item["tokens"]
+            value["tokens"] += int(item["tokens"] or 0)
             value["cost_usd"] += item["cost_usd"]
             for skill, calls in (meta.get("skills") or {}).items():
                 value = skill_map.setdefault(skill, {"name": skill, "calls": 0, "sessions": 0, "last_used": "", "agents": set(), "projects": set()})
@@ -699,13 +723,21 @@ def create_model_control_router(
                 week = (date - datetime.timedelta(days=date.weekday())).isoformat()
                 tool_week_map[(week, tool)] = tool_week_map.get((week, tool), 0) + int(calls)
 
-        session_rows = sorted(allowed.values(), key=lambda item: item["tokens"], reverse=True)
-        summary_tokens = sum(item["tokens"] for item in session_rows)
+        session_rows = sorted(
+            allowed.values(), key=lambda item: item["tokens"] or 0, reverse=True
+        )
+        summary_tokens = sum(int(item["tokens"] or 0) for item in session_rows)
         summary_cost = sum(item["cost_usd"] for item in session_rows)
         summary_input = sum(item["input_tokens"] for item in session_rows)
         summary_output = sum(item["output_tokens"] for item in session_rows)
         summary_cached = sum(item["cached_tokens"] for item in session_rows)
+        summary_cache_write = sum(item["cache_write_tokens"] for item in session_rows)
         active_seconds = sum(item["active_seconds"] for item in session_rows)
+        unpriced_requests = sum(
+            1
+            for row in raw["session_rows"]
+            if row["cost_usd"] is None and int(row["billable"] or 0) == 1
+        )
         unpriced = sum(1 for item in model_map.values() if item["tokens"] > 0 and item["cost_usd"] == 0)
         shape_buckets = [(1, 5), (6, 15), (16, 30), (31, 60), (61, 120), (121, None)]
         shape = []
@@ -727,10 +759,13 @@ def create_model_control_router(
                 "input_tokens": summary_input,
                 "output_tokens": summary_output,
                 "cached_tokens": summary_cached,
+                "cache_write_tokens": summary_cache_write,
+                "total_tokens": summary_tokens + summary_cached + summary_cache_write,
                 "cost_usd": summary_cost,
                 "active_seconds": active_seconds,
                 "projects": len(project_map),
                 "unpriced_models": unpriced,
+                "unpriced_requests": unpriced_requests,
             },
             "metadata_ready": bool(metadata),
             "filters": {"agents": all_agents, "models": all_models, "projects": all_projects},
@@ -808,11 +843,12 @@ def create_model_control_router(
             account_name=account_name,
             client_name=client_name,
         )
-        return PlainTextResponse(
-            csv_text,
-            media_type="text/csv",
-            headers={"Content-Disposition": 'attachment; filename="opentalos-usage.csv"'},
-        )
+        headers = {"Content-Disposition": 'attachment; filename="opentalos-usage.csv"'}
+        data_rows = max(0, len(csv_text.splitlines()) - 1)
+        if data_rows >= 500_000:
+            # Row cap reached: the file is a newest-first snapshot, not the full set.
+            headers["X-Truncated"] = "1"
+        return PlainTextResponse(csv_text, media_type="text/csv", headers=headers)
 
     @router.get("/prices")
     async def list_prices() -> dict:

@@ -8,10 +8,16 @@ import io
 import json
 import sqlite3
 import uuid
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from storage.sqlite import connect as open_sqlite
+
+# 009 §7.6-2: the only token total formula. SQL and Python both start here.
+TOTAL_TOKENS_SQL = "(input_tokens + output_tokens + cached_tokens + cache_write_tokens)"
+HEATMAP_WINDOW_SQL = "created_at >= date('now', '-370 day')"
+SESSION_ACTIVE_GAP_SECONDS = 300
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS gateway_requests (
@@ -182,6 +188,7 @@ class GatewayRequestLog:
         input_tokens: int = 0,
         output_tokens: int = 0,
         cached_tokens: int = 0,
+        cache_write_tokens: int = 0,
         reasoning_tokens: int = 0,
         context_window: int | None = None,
         cost_usd: float | None = None,
@@ -196,8 +203,9 @@ class GatewayRequestLog:
                 "UPDATE gateway_requests SET finished_at = ?, status = ?,"
                 " model_resolved = ?, provider = ?, account_name = ?,"
                 " http_status = ?, duration_ms = ?, input_tokens = ?,"
-                " output_tokens = ?, cached_tokens = ?, reasoning_tokens = ?,"
-                " context_window = ?, cost_usd = ?, cost_currency = COALESCE(?, cost_currency),"
+                " output_tokens = ?, cached_tokens = ?, cache_write_tokens = ?,"
+                " reasoning_tokens = ?, context_window = ?, cost_usd = ?,"
+                " cost_currency = COALESCE(?, cost_currency),"
                 " error = ?, billable = ?, ttft_ms = ?, reasoning_effort = ? WHERE id = ?",
                 (
                     _now(),
@@ -210,6 +218,7 @@ class GatewayRequestLog:
                     input_tokens,
                     output_tokens,
                     cached_tokens,
+                    cache_write_tokens,
                     reasoning_tokens,
                     context_window,
                     cost_usd,
@@ -347,40 +356,16 @@ class GatewayRequestLog:
         agent: str | None = None,
         model: str | None = None,
     ) -> dict[str, Any]:
-        clauses = ["parent_request_id IS NULL"]
-        values: list[Any] = []
-        if start:
-            clauses.append("created_at >= ?")
-            values.append(start)
-        if end:
-            clauses.append("created_at <= ?")
-            values.append(end)
-        if status == "failed":
-            clauses.append("status != 'ok'")
-        elif status == "retry_success":
-            clauses.append("status = 'ok' AND EXISTS ("
-                          "SELECT 1 FROM gateway_requests child"
-                          " WHERE child.parent_request_id = gateway_requests.id)")
-        elif status:
-            clauses.append("status = ?")
-            values.append(status)
-        if search:
-            needle = f"%{search.strip()}%"
-            clauses.append(
-                "(id LIKE ? OR model_requested LIKE ? OR model_resolved LIKE ?"
-                " OR provider LIKE ? OR account_name LIKE ? OR client_name LIKE ?)"
-            )
-            values.extend([needle] * 6)
-        base_clauses = list(clauses)
-        base_values = list(values)
-        if agent:
-            clauses.append("client_name = ?")
-            values.append(agent)
-        if model:
-            clauses.append("model_resolved = ?")
-            values.append(model)
-        where = " WHERE " + " AND ".join(clauses)
-        filter_where = " WHERE " + " AND ".join(base_clauses)
+        spec = FilterSpec(
+            start=start,
+            end=end,
+            status=status,
+            search=search,
+            agent=agent,
+            model=model,
+        )
+        where, values = spec.build()
+        filter_where, base_values = spec.without_agent_model().build()
 
         def aggregate(expression: str) -> list[dict[str, Any]]:
             with self._connect() as connection:
@@ -441,19 +426,22 @@ class GatewayRequestLog:
                 " COALESCE(SUM(CASE WHEN source = 'gateway' THEN output_tokens ELSE 0 END), 0) AS timed_output_tokens,"
                 " COALESCE(SUM(CASE WHEN source = 'gateway' THEN duration_ms ELSE 0 END), 0) AS duration_ms,"
                 " COALESCE(SUM(CASE WHEN source = 'session' THEN 1 ELSE 0 END), 0) AS session_requests,"
-                " COALESCE(SUM(CASE WHEN source = 'gateway' THEN 1 ELSE 0 END), 0) AS gateway_requests"
+                " COALESCE(SUM(CASE WHEN source = 'gateway' THEN 1 ELSE 0 END), 0) AS gateway_requests,"
+                " COALESCE(SUM(CASE WHEN billable = 1 AND cost_usd IS NULL THEN 1 ELSE 0 END), 0)"
+                " AS unpriced_requests"
                 f" FROM gateway_requests{where}",
                 values,
             ).fetchone()
+            heat_clauses, heat_values = spec.heatmap_clauses()
             heat_rows = connection.execute(
                 "SELECT substr(created_at, 1, 10) AS bucket,"
                 " COUNT(*) AS requests,"
-                " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0) AS total_tokens,"
+                f" COALESCE(SUM({TOTAL_TOKENS_SQL}), 0) AS total_tokens,"
                 " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd"
-                " FROM gateway_requests WHERE parent_request_id IS NULL"
-                " AND created_at >= date('now', '-370 day')"
-                " GROUP BY substr(created_at, 1, 10) ORDER BY bucket"
+                " FROM gateway_requests WHERE " + " AND ".join(heat_clauses)
+                + " GROUP BY substr(created_at, 1, 10) ORDER BY bucket",
+                heat_values,
             ).fetchall()
             breakdown_rows = connection.execute(
                 "SELECT model_resolved, provider, account_name, client_name,"
@@ -481,6 +469,13 @@ class GatewayRequestLog:
                 "cost_usd": float(summary["cost_usd"] or 0),
                 "duration_ms": int(summary["duration_ms"] or 0),
                 "timed_output_tokens": int(summary["timed_output_tokens"] or 0),
+                "total_tokens": token_total(
+                    total_in,
+                    summary["output_tokens"],
+                    cached,
+                    summary["cache_write_tokens"],
+                ),
+                "unpriced_requests": int(summary["unpriced_requests"]),
                 "cache_hit_rate": (
                     cached / (total_in + cached) * 100 if total_in + cached else 0
                 ),
@@ -509,7 +504,7 @@ class GatewayRequestLog:
         with self._connect() as connection:
             rows = connection.execute(
                 "SELECT id, model_resolved, input_tokens, output_tokens,"
-                " cached_tokens, cache_write_tokens, reasoning_tokens"
+                " cached_tokens, cache_write_tokens, reasoning_tokens, billable"
                 " FROM gateway_requests"
                 + ("" if force else " WHERE cost_usd IS NULL OR cost_usd = 0")
             ).fetchall()
@@ -524,11 +519,15 @@ class GatewayRequestLog:
                     reasoning_tokens=int(row["reasoning_tokens"] or 0),
                     custom_price=(custom_prices or {}).get(row["model_resolved"]),
                 )
-                if cost > 0:
-                    updates.append((cost, currency, row["id"]))
+                # Rejected rows are never billed, and unknown prices stay NULL so
+                # deleting a price can roll history back to "unpriced".
+                if int(row["billable"] or 0) == 0:
+                    cost = None
+                updates.append((cost, currency if cost is not None else None, row["id"]))
             if updates:
                 connection.executemany(
-                    "UPDATE gateway_requests SET cost_usd = ?, cost_currency = ? WHERE id = ?",
+                    "UPDATE gateway_requests SET cost_usd = ?, cost_currency = COALESCE(?, cost_currency)"
+                    " WHERE id = ?",
                     updates,
                 )
             return len(updates)
@@ -563,6 +562,7 @@ class GatewayRequestLog:
         *,
         start: str | None = None,
         end: str | None = None,
+        model: str | None = None,
     ) -> dict[str, Any]:
         clauses = ["parent_request_id IS NULL", "source = 'session'", "session_id IS NOT NULL"]
         values: list[Any] = []
@@ -572,6 +572,10 @@ class GatewayRequestLog:
         if end:
             clauses.append("created_at <= ?")
             values.append(end)
+        if model:
+            # Drill-down by model must narrow every aggregate, not just the row list.
+            clauses.append("model_resolved = ?")
+            values.append(model)
         where = " WHERE " + " AND ".join(clauses)
         with self._connect() as connection:
             rows = connection.execute(
@@ -635,7 +639,8 @@ class GatewayRequestLog:
                 f" FROM gateway_requests{where}"
                 " )"
                 " SELECT session_id, client_name,"
-                " COALESCE(SUM(CASE WHEN gap <= 300 THEN gap ELSE 0 END), 0) AS active_seconds"
+                f" ROUND(COALESCE(SUM(CASE WHEN gap <= {SESSION_ACTIVE_GAP_SECONDS}"
+                f" THEN gap ELSE 0 END), 0), 3) AS active_seconds"
                 " FROM ordered GROUP BY session_id, client_name",
                 values,
             ).fetchall()
@@ -644,7 +649,7 @@ class GatewayRequestLog:
                 " strftime('%w', created_at) AS weekday,"
                 " CAST(substr(created_at, 12, 2) AS INTEGER) AS hour,"
                 " COUNT(*) AS requests,"
-                " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens"
+                f" COALESCE(SUM({TOTAL_TOKENS_SQL}), 0) AS total_tokens"
                 f" FROM gateway_requests{where}"
                 " GROUP BY session_id, client_name, weekday, hour",
                 values,
@@ -729,37 +734,15 @@ class GatewayRequestLog:
         limit: int = 100,
         offset: int = 0,
     ) -> dict[str, Any]:
-        clauses = ["parent_request_id IS NULL"]
-        values: list[Any] = []
-        if start:
-            clauses.append("created_at >= ?")
-            values.append(start)
-        if end:
-            clauses.append("created_at <= ?")
-            values.append(end)
-        if status == "failed":
-            clauses.append("status != 'ok'")
-        elif status == "retry_success":
-            clauses.append("status = 'ok' AND EXISTS ("
-                          "SELECT 1 FROM gateway_requests child"
-                          " WHERE child.parent_request_id = gateway_requests.id)")
-        elif status:
-            clauses.append("status = ?")
-            values.append(status)
-        if search:
-            needle = f"%{search.strip()}%"
-            clauses.append(
-                "(id LIKE ? OR model_requested LIKE ? OR model_resolved LIKE ?"
-                " OR provider LIKE ? OR account_name LIKE ? OR client_name LIKE ?)"
-            )
-            values.extend([needle] * 6)
-        if agent:
-            clauses.append("client_name = ?")
-            values.append(agent)
-        if model:
-            clauses.append("model_resolved = ?")
-            values.append(model)
-        where = " WHERE " + " AND ".join(clauses)
+        spec = FilterSpec(
+            start=start,
+            end=end,
+            status=status,
+            search=search,
+            agent=agent,
+            model=model,
+        )
+        where, values = spec.build()
         limit = max(1, min(limit, 500))
         offset = max(0, offset)
         with self._connect() as connection:
@@ -774,7 +757,8 @@ class GatewayRequestLog:
                 " COALESCE(SUM(CASE WHEN source = 'gateway' THEN output_tokens ELSE 0 END), 0) AS timed_output_tokens,"
                 " COALESCE(SUM(CASE WHEN source = 'gateway' THEN duration_ms ELSE 0 END), 0) AS duration_ms,"
                 " COALESCE(SUM(CASE WHEN source = 'session' THEN 1 ELSE 0 END), 0) AS session_requests,"
-                " COALESCE(SUM(CASE WHEN source = 'gateway' THEN 1 ELSE 0 END), 0) AS gateway_requests"
+                " COALESCE(SUM(CASE WHEN source = 'gateway' THEN 1 ELSE 0 END), 0) AS gateway_requests,"
+                " COALESCE(SUM(CASE WHEN billable = 1 AND cost_usd IS NULL THEN 1 ELSE 0 END), 0) AS unpriced_requests"
                 f" FROM gateway_requests{where}",
                 values,
             ).fetchone()
@@ -796,8 +780,16 @@ class GatewayRequestLog:
                 "input_tokens": input_tokens,
                 "output_tokens": int(summary["output_tokens"]),
                 "cached_tokens": cached_tokens,
+                "cache_write_tokens": int(summary["cache_write_tokens"]),
                 "reasoning_tokens": int(summary["reasoning_tokens"]),
+                "total_tokens": token_total(
+                    input_tokens,
+                    summary["output_tokens"],
+                    cached_tokens,
+                    summary["cache_write_tokens"],
+                ),
                 "cost_usd": float(summary["cost_usd"] or 0),
+                "unpriced_requests": int(summary["unpriced_requests"]),
                 "duration_ms": int(summary["duration_ms"] or 0),
                 "cache_hit_rate": (
                     cached_tokens / (input_tokens + cached_tokens) * 100
@@ -853,9 +845,12 @@ class GatewayRequestLog:
                 " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
                 " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
                 " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,"
                 " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
-                " COALESCE(SUM(cost_usd), 0) AS cost_usd"
-                " FROM gateway_requests WHERE status = 'ok'"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COALESCE(SUM(CASE WHEN billable = 1 AND cost_usd IS NULL THEN 1 ELSE 0 END), 0)"
+                " AS unpriced_requests"
+                " FROM gateway_requests WHERE parent_request_id IS NULL"
             ).fetchone()
             by_account = connection.execute(
                 "SELECT provider, account_name,"
@@ -868,6 +863,7 @@ class GatewayRequestLog:
                 " COUNT(*) AS requests"
                 " FROM gateway_requests"
                 " WHERE status = 'ok' AND provider IS NOT NULL"
+                " AND parent_request_id IS NULL"
                 " GROUP BY provider, account_name"
                 " ORDER BY total_tokens DESC"
             ).fetchall()
@@ -882,6 +878,7 @@ class GatewayRequestLog:
                 " COUNT(*) AS requests"
                 " FROM gateway_requests"
                 " WHERE status = 'ok' AND provider IS NOT NULL"
+                " AND parent_request_id IS NULL"
                 " GROUP BY provider"
                 " ORDER BY total_tokens DESC"
             ).fetchall()
@@ -893,6 +890,7 @@ class GatewayRequestLog:
                 " MAX(context_window) AS context_window"
                 " FROM gateway_requests"
                 " WHERE status = 'ok' AND model_resolved IS NOT NULL"
+                " AND parent_request_id IS NULL"
                 " AND context_window IS NOT NULL AND context_window > 0"
                 " GROUP BY model_resolved, provider, account_name"
                 " ORDER BY requests DESC"
@@ -907,17 +905,31 @@ class GatewayRequestLog:
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
                 " COUNT(*) AS requests"
                 " FROM gateway_requests"
-                " WHERE status = 'ok'"
+                " WHERE status = 'ok' AND parent_request_id IS NULL"
                 " GROUP BY COALESCE(client_name, 'unknown')"
                 " ORDER BY total_tokens DESC"
             ).fetchall()
+        input_tokens = int(totals["input_tokens"])
+        cached_tokens = int(totals["cached_tokens"])
         return {
             "requests": int(totals["requests"]),
-            "input_tokens": int(totals["input_tokens"]),
+            "input_tokens": input_tokens,
             "output_tokens": int(totals["output_tokens"]),
-            "cached_tokens": int(totals["cached_tokens"]),
+            "cached_tokens": cached_tokens,
+            "cache_write_tokens": int(totals["cache_write_tokens"]),
             "reasoning_tokens": int(totals["reasoning_tokens"]),
-            "total_tokens": int(totals["input_tokens"]) + int(totals["output_tokens"]) + int(totals["cached_tokens"]),
+            "total_tokens": token_total(
+                input_tokens,
+                totals["output_tokens"],
+                cached_tokens,
+                totals["cache_write_tokens"],
+            ),
+            "cache_hit_rate": (
+                cached_tokens / (input_tokens + cached_tokens) * 100
+                if input_tokens + cached_tokens
+                else 0
+            ),
+            "unpriced_requests": int(totals["unpriced_requests"]),
             "cost_usd": float(totals["cost_usd"] or 0),
             "accounts": [dict(row) for row in by_account],
             "providers": [dict(row) for row in by_provider],
@@ -928,7 +940,7 @@ class GatewayRequestLog:
     def export_csv(
         self,
         *,
-        limit: int = 200000,
+        limit: int = 500000,
         start: str | None = None,
         end: str | None = None,
         status: str | None = None,
@@ -939,8 +951,15 @@ class GatewayRequestLog:
         account_name: str | None = None,
         client_name: str | None = None,
     ) -> str:
-        clauses: list[str] = []
-        values: list[Any] = []
+        spec = FilterSpec(
+            start=start,
+            end=end,
+            status=status,
+            search=search,
+            agent=agent,
+            model=model,
+        )
+        clauses, values = spec.clauses()
         for column, value in (
             ("provider", provider),
             ("account_name", account_name),
@@ -949,37 +968,7 @@ class GatewayRequestLog:
             if value:
                 clauses.append(f"{column} = ?")
                 values.append(value)
-        if start:
-            clauses.append("created_at >= ?")
-            values.append(start)
-        if end:
-            clauses.append("created_at <= ?")
-            values.append(end)
-        if status == "failed":
-            clauses.append("status != 'ok'")
-        elif status == "retry_success":
-            clauses.append(
-                "status = 'ok' AND EXISTS ("
-                "SELECT 1 FROM gateway_requests child"
-                " WHERE child.parent_request_id = gateway_requests.id)"
-            )
-        elif status:
-            clauses.append("status = ?")
-            values.append(status)
-        if search:
-            needle = f"%{search.strip()}%"
-            clauses.append(
-                "(id LIKE ? OR model_requested LIKE ? OR model_resolved LIKE ?"
-                " OR provider LIKE ? OR account_name LIKE ? OR client_name LIKE ?)"
-            )
-            values.extend([needle] * 6)
-        if agent:
-            clauses.append("client_name = ?")
-            values.append(agent)
-        if model:
-            clauses.append("model_resolved = ?")
-            values.append(model)
-        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        where = f" WHERE {' AND '.join(clauses)}"
         values.append(max(1, min(limit, 500000)))
         with self._connect() as connection:
             rows = connection.execute(
@@ -1078,13 +1067,19 @@ class GatewayRequestLog:
 def _row(row: sqlite3.Row) -> dict[str, Any]:
     value = dict(row)
     value["stream"] = bool(value["stream"])
-    value["total_tokens"] = (
-        int(value["input_tokens"])
-        + int(value["output_tokens"])
-        + int(value.get("cached_tokens") or 0)
-        + int(value.get("cache_write_tokens") or 0)
+    value["total_tokens"] = token_total(
+        value.get("input_tokens"),
+        value.get("output_tokens"),
+        value.get("cached_tokens"),
+        value.get("cache_write_tokens"),
     )
-    value["cost_usd"] = float(value["cost_usd"] or 0)
+    # NULL keeps "no price" distinct from "priced, zero tokens".
+    value["cost_usd"] = None if value.get("cost_usd") is None else float(value["cost_usd"])
+    value["billable"] = int(value.get("billable") or 0)
+    value["unpriced"] = value["cost_usd"] is None and value["billable"] == 1
+    # No usage recorded at all: the UI must print "unknown", and aggregates
+    # must not treat the zeros as measured values (FR-006).
+    value["tokens_missing"] = value["total_tokens"] == 0
     value["cached_tokens"] = int(value.get("cached_tokens") or 0)
     value["cache_write_tokens"] = int(value.get("cache_write_tokens") or 0)
     value["reasoning_tokens"] = int(value.get("reasoning_tokens") or 0)
@@ -1092,6 +1087,83 @@ def _row(row: sqlite3.Row) -> dict[str, Any]:
     trace = value.get("routing_trace")
     value["routing_trace"] = json.loads(trace) if trace else None
     return value
+
+
+def token_total(
+    input_tokens: Any = 0,
+    output_tokens: Any = 0,
+    cached_tokens: Any = 0,
+    cache_write_tokens: Any = 0,
+) -> int:
+    """Total tokens including cache reads and cache writes."""
+    return (
+        int(input_tokens or 0)
+        + int(output_tokens or 0)
+        + int(cached_tokens or 0)
+        + int(cache_write_tokens or 0)
+    )
+
+
+@dataclass(frozen=True)
+class FilterSpec:
+    """The one set of usage filters every surface (list/report/heatmap/CSV) shares."""
+
+    start: str | None = None
+    end: str | None = None
+    status: str | None = None
+    search: str | None = None
+    agent: str | None = None
+    model: str | None = None
+
+    def clauses(self) -> tuple[list[str], list[Any]]:
+        clauses = ["parent_request_id IS NULL"]
+        values: list[Any] = []
+        if self.start:
+            clauses.append("created_at >= ?")
+            values.append(self.start)
+        if self.end:
+            clauses.append("created_at <= ?")
+            values.append(self.end)
+        if self.status == "failed":
+            clauses.append("status != 'ok'")
+        elif self.status == "retry_success":
+            clauses.append(
+                "status = 'ok' AND EXISTS ("
+                "SELECT 1 FROM gateway_requests child"
+                " WHERE child.parent_request_id = gateway_requests.id)"
+            )
+        elif self.status:
+            clauses.append("status = ?")
+            values.append(self.status)
+        if self.search:
+            needle = f"%{self.search.strip()}%"
+            clauses.append(
+                "(id LIKE ? OR model_requested LIKE ? OR model_resolved LIKE ?"
+                " OR provider LIKE ? OR account_name LIKE ? OR client_name LIKE ?)"
+            )
+            values.extend([needle] * 6)
+        if self.agent:
+            clauses.append("client_name = ?")
+            values.append(self.agent)
+        if self.model:
+            clauses.append("model_resolved = ?")
+            values.append(self.model)
+        return clauses, values
+
+    def build(self) -> tuple[str, list[Any]]:
+        clauses, values = self.clauses()
+        return " WHERE " + " AND ".join(clauses), values
+
+    def without_agent_model(self) -> "FilterSpec":
+        """Dropdown options ignore the agent/model choice itself."""
+        return replace(self, agent=None, model=None)
+
+    def heatmap_clauses(self) -> tuple[list[str], list[Any]]:
+        """53-week heatmap: fixed window, still honours status/agent/model/search."""
+        heat = replace(self, start=None, end=None)
+        clauses, values = heat.clauses()
+        clauses.insert(1, HEATMAP_WINDOW_SQL)
+        return clauses, values
 
 
 def _now() -> str:

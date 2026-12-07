@@ -704,7 +704,9 @@ export interface UsageRequestSummary {
   cached_tokens: number;
   cache_write_tokens: number;
   reasoning_tokens: number;
+  total_tokens: number;
   cost_usd: number;
+  unpriced_requests?: number;
   duration_ms: number;
   timed_output_tokens?: number;
   cache_hit_rate: number;
@@ -816,10 +818,11 @@ export interface UsageSessionRow {
   file?: string;
   size_bytes?: number;
   requests: number;
-  tokens: number;
+  tokens: number | null;
   input_tokens: number;
   output_tokens: number;
   cached_tokens: number;
+  cache_write_tokens?: number;
   cost_usd: number;
   active_seconds: number;
   messages: number;
@@ -835,16 +838,19 @@ export interface UsageSessionsResponse {
   summary: {
     sessions: number;
     tokens: number;
+    total_tokens: number;
     input_tokens: number;
     output_tokens: number;
     cached_tokens: number;
+    cache_write_tokens: number;
     cost_usd: number;
     active_seconds: number;
     projects: number;
     unpriced_models: number;
+    unpriced_requests: number;
   };
   filters: { agents: string[]; models: string[]; projects: string[] };
-  daily: Array<{ day: string; requests: number; sessions: number; tokens: number; input_tokens: number; output_tokens: number; cached_tokens: number; cost_usd: number; duration_ms: number }>;
+  daily: Array<{ day: string; requests: number; sessions: number; tokens: number; total_tokens: number; input_tokens: number; output_tokens: number; cached_tokens: number; cache_write_tokens: number; cost_usd: number; duration_ms: number }>;
   hourly: Array<{ weekday: string; hour: number; requests: number; sessions: number; tokens: number }>;
   models: Array<{ model: string; sessions: number; requests: number; tokens: number; cost_usd: number }>;
   projects: Array<{ project: string; sessions: number; tokens: number; cost_usd: number }>;
