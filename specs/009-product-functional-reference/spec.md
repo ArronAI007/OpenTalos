@@ -229,9 +229,9 @@ FR-SUB-003 订阅账号可被 Gateway 路由，并可按健康状态跳过。
 |---|---|
 | 来源标签 | Codex / Claude Code / Pi / DeepSeek Harness / WorkBuddy 计数 |
 | 搜索 | 按标题、预览、目录、模型、Agent 搜索 |
-| 会话列表 | 标题、预览、目录、相对时间、轮数、Token |
+| 会话列表 | 标题、预览、目录、相对时间、轮数、Token（账本 `input+output`，无记录显示“未知”，不显示 0） |
 | 详情 | 消息内容、模型、Token、工具调用 |
-| 继续 | 生成/复制 `cd <cwd> && <agent> resume <id>` |
+| 继续 | 生成/复制 `cd <cwd> && <agent> resume <id>`；Codex / Claude Code / Pi 已支持（Pi 用 `--session`）；DSH / WorkBuddy 暂不支持一键继续 |
 | 子代理 | 识别并显示子代理数量 |
 | 缓存索引 | 列表读取持久化 metadata snapshot，详情按需解析 |
 
@@ -460,7 +460,7 @@ total_tokens      = input + output + cached + cache_write
 | 53 周热力图 | Token/请求/费用；hover 显示日期、Token、请求、费用 |
 | 来源卡 | 全部请求 / 经过 Gateway / 不经过 Gateway |
 | Provider/客户端 | 当前筛选范围内聚合 |
-| 明细表 | 时间、Agent、请求模型、供应商·账号、发送/实际模型、推理强度、输入/输出、缓存写/读、命中率、费用、首字耗时、耗时、速度、状态 |
+| 明细表 | 时间、Agent、请求模型、供应商·账号、实际模型、推理强度、输入/输出、缓存写/读、命中率、费用、首字耗时、耗时、速度、状态（无独立“发送模型”列） |
 | 表格缩放 | 随窗口宽度自动等比缩放 |
 | CSV | 导出当前筛选范围全部匹配行，不跳转页面；桌面使用原生保存对话框 |
 

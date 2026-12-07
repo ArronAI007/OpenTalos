@@ -135,10 +135,10 @@ contracts/（local-sessions-api、appearance-cache）、quickstart.md
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T026 [P] `specs/009-product-functional-reference/spec.md`：§3.4.3「Token / 继续」与 §5.1.5 明细列描述与实现对齐
-- [ ] T027 [P] 运行 `quickstart.md` §2 自动化与 §3 手工场景，记录结果
-- [ ] T028 全量回归：`.venv/bin/pytest -q`、`cd apps/web && pnpm test && pnpm lint`
-- [ ] T029 [P] 核对删除内联映射后无死代码：`grep -rn "pi --resume" apps/web` 应为 0 命中
+- [x] T026 [P] `specs/009-product-functional-reference/spec.md`：§3.4.3「Token / 继续」与 §5.1.5 明细列描述与实现对齐
+- [x] T027 [P] 运行 `quickstart.md` §2 自动化与 §3 手工场景，记录结果
+- [x] T028 全量回归：`.venv/bin/pytest -q`、`cd apps/web && pnpm test && pnpm lint`
+- [x] T029 [P] 核对删除内联映射后无死代码：`grep -rn "pi --resume" apps/web` 应为 0 命中
 
 ---
 
