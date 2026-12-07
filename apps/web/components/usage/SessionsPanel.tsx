@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import {
   fetchUsageSessions,
@@ -49,11 +49,13 @@ function relativeTime(value: string): string {
 function localStamp(period: string): { start?: string } {
   const now = new Date();
   const start = new Date(now);
+  if (period === "all") return {};
   if (period === "today") start.setHours(0, 0, 0, 0);
-  else if (period === "7d") start.setTime(now.getTime() - 7 * 86400_000);
-  else if (period === "30d") start.setTime(now.getTime() - 30 * 86400_000);
-  else if (period === "90d") start.setTime(now.getTime() - 90 * 86400_000);
-  else return {};
+  else {
+    const days = period === "7d" ? 7 : period === "30d" ? 30 : 90;
+    start.setDate(start.getDate() - days);
+    start.setHours(0, 0, 0, 0);
+  }
   const pad = (value: number) => String(value).padStart(2, "0");
   return {
     start: `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}T${pad(start.getHours())}:${pad(start.getMinutes())}:${pad(start.getSeconds())}`,
@@ -91,6 +93,7 @@ export function SessionsPanel() {
   const [refreshSeconds, setRefreshSeconds] = useState(5);
   const [includeCache, setIncludeCache] = useState(false);
   const [hoveredDay, setHoveredDay] = useState<{ day: string; x: number; y: number } | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [data, setData] = useState<UsageSessionsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [trendMetric, setTrendMetric] = useState("tokens");
@@ -100,9 +103,9 @@ export function SessionsPanel() {
 
   useEffect(() => {
     if (!refreshSeconds) return;
-    const timer = window.setInterval(() => setTick((value) => value + 1), refreshSeconds * 1000);
-    return () => window.clearInterval(timer);
-  }, [refreshSeconds]);
+    const timer = window.setTimeout(() => setTick((value) => value + 1), refreshSeconds * 1000);
+    return () => window.clearTimeout(timer);
+  }, [refreshSeconds, tick]);
 
   useEffect(() => {
     fetchUsageSessions({
@@ -110,13 +113,12 @@ export function SessionsPanel() {
       agent: agent || undefined,
       model: model || undefined,
       project: project || undefined,
-      search: search.trim() || undefined,
       limit: 100,
       offset: 0,
     })
-      .then((value) => { setData(value); setError(null); })
+      .then((value) => { setData(value); setError(null); setLastUpdated(new Date()); })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "加载会话失败"));
-  }, [period, agent, model, project, search, tick]);
+  }, [period, agent, model, project, tick]);
 
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
@@ -141,10 +143,13 @@ export function SessionsPanel() {
     else rows.sort((a, b) => b.tokens - a.tokens);
     return rows.slice(0, 5);
   }, [data?.sessions, topMetric]);
-  const recentSessions = useMemo(
-    () => [...(data?.sessions ?? [])].sort((a, b) => b.finished_at.localeCompare(a.finished_at)).slice(0, 8),
-    [data?.sessions]
-  );
+  const recentSessions = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return [...(data?.sessions ?? [])]
+      .filter((item) => !needle || `${item.title} ${item.project} ${item.agent} ${item.models.join(" ")}`.toLowerCase().includes(needle))
+      .sort((a, b) => b.finished_at.localeCompare(a.finished_at))
+      .slice(0, 8);
+  }, [data?.sessions, search]);
   const toolWeeks = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of data?.tool_series ?? []) counts.set(item.week, (counts.get(item.week) ?? 0) + item.calls);
@@ -174,16 +179,15 @@ export function SessionsPanel() {
         <select value={model} onChange={(event) => setModel(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"><option value="">全部模型</option>{data.models.map((item) => <option key={item.model}>{item.model}</option>)}</select>
         <select value={project} onChange={(event) => setProject(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"><option value="">全部文件夹</option>{data.filters.projects.map((item) => <option key={item}>{item}</option>)}</select>
         <span className="flex-1" />
-        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索会话" className="w-48 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs" />
         <button type="button" onClick={() => setTick((value) => value + 1)} className="rounded-lg border border-border px-3 py-1.5 text-xs">刷新</button>
+        <span className="text-[10px] text-text-secondary">{lastUpdated ? `更新于 ${lastUpdated.toLocaleTimeString("zh-CN", { hour12: false })}` : ""}</span>
         <select value={refreshSeconds} onChange={(event) => setRefreshSeconds(Number(event.target.value))} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs" title="刷新周期"><option value={5}>5 秒</option><option value={10}>10 秒</option><option value={30}>30 秒</option><option value={60}>1 分钟</option><option value={300}>5 分钟</option><option value={900}>15 分钟</option><option value={1800}>30 分钟</option><option value={0}>关闭</option></select>
-        <select value={includeCache ? "1" : "0"} onChange={(event) => setIncludeCache(event.target.value === "1")} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs" title="Token 汇总"><option value="0">Token: 不含缓存</option><option value="1">Token: 含缓存</option></select>
         <span className="text-xs text-text-secondary">≈{money(data.summary.cost_usd)}{data.summary.unpriced_models ? `+ ${data.summary.unpriced_models} 个模型未计价` : ""}</span>
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-6">
         <Stat label="会话数" value={data.summary.sessions} detail={`中位 ${compact(medianTokens)} · p90 ${compact(p90Tokens)}`} />
-        <Stat label="Token" value={compact(summaryTokens)} detail={`${includeCache ? "含缓存" : "不含缓存"} · 输入 ${compact(data.summary.input_tokens)} · 输出 ${compact(data.summary.output_tokens)}`} />
+        <Stat label="Token" value={compact(summaryTokens)} detail={`${includeCache ? "含缓存" : "不含缓存"} · 输入 ${compact(data.summary.input_tokens)} · 输出 ${compact(data.summary.output_tokens)}`} action={<select value={includeCache ? "1" : "0"} onChange={(event) => setIncludeCache(event.target.value === "1")} className="rounded-md border border-border bg-surface px-1.5 py-0.5 text-[10px]"><option value="0">不含缓存</option><option value="1">含缓存</option></select>} />
         <Stat label="费用" value={money(data.summary.cost_usd)} detail={data.summary.unpriced_models ? `${data.summary.unpriced_models} 个模型未计价` : "全部已计价"} />
         <Stat label="缓存读取" value={compact(data.summary.cached_tokens)} detail={`命中率 ${data.summary.input_tokens + data.summary.cached_tokens ? (data.summary.cached_tokens / (data.summary.input_tokens + data.summary.cached_tokens) * 100).toFixed(1) : 0}%`} />
         <Stat label="活跃时长" value={duration(data.summary.active_seconds)} detail={`共 ${data.daily.length} 天`} />
@@ -220,7 +224,7 @@ export function SessionsPanel() {
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-lg border border-border bg-surface p-4">
           <div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-medium">最耗会话</h3><div className="flex gap-1">{[["tokens", "Token"], ["cost", "费用"], ["active", "活跃"]].map(([id, label]) => <button key={id} type="button" onClick={() => setTopMetric(id)} className={`rounded px-2 py-1 text-[10px] ${topMetric === id ? "bg-sidebar font-medium" : "text-text-secondary"}`}>{label}</button>)}</div></div>
-          {topSessions.map((item) => <SessionLine key={item.id} item={item} metric={topMetric} />)}
+          {topSessions.map((item) => <SessionLine key={item.id} item={item} metric={topMetric} onClick={() => setExpanded(expanded === item.id ? null : item.id)} expanded={expanded === item.id} />)}
         </div>
         <div className="rounded-lg border border-border bg-surface p-4">
           <div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-medium">会话形态</h3><div className="flex gap-1">{[["messages", "消息"], ["duration", "时长"], ["tools", "工具调用"]].map(([id, label]) => <button key={id} type="button" onClick={() => setShapeMetric(id)} className={`rounded px-2 py-1 text-[10px] ${shapeMetric === id ? "bg-sidebar font-medium" : "text-text-secondary"}`}>{label}</button>)}</div></div>
@@ -232,10 +236,10 @@ export function SessionsPanel() {
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-lg border border-border bg-surface p-4">
           <h3 className="mb-3 text-sm font-medium">常用 Skills</h3>
-          <div className="space-y-3">{data.skills.slice(0, 8).map((item) => <div key={item.name}><div className="flex justify-between text-xs"><span>{item.name}</span><span className="tabular-nums">{item.calls}</span></div><div className="mt-1 h-1.5 rounded-full bg-sidebar"><div className="h-full rounded-full bg-accent" style={{ width: `${(item.calls / Math.max(...data.skills.map((row) => row.calls), 1)) * 100}%` }} /></div><p className="mt-1 text-[10px] text-text-secondary">{item.sessions} 个会话 · {item.agents.join(" / ")} · {item.projects.slice(0, 3).join(", ")}</p></div>)}{data.skills.length === 0 && <p className="text-xs text-text-secondary">会话日志没有记录 Skill 调用。</p>}</div>
+          <div className="space-y-3">{data.skills.slice(0, 8).map((item) => <div key={item.name} className="group -mx-2 rounded-md px-2 py-1.5 transition-colors hover:bg-sidebar"><div className="flex justify-between text-xs"><span>{item.name}</span><span className="tabular-nums">{item.calls}</span></div><div className="mt-1 h-1.5 rounded-full bg-sidebar"><div className="h-full rounded-full bg-accent transition-all group-hover:bg-accent/80" style={{ width: `${(item.calls / Math.max(...data.skills.map((row) => row.calls), 1)) * 100}%` }} /></div><p className="mt-1 text-[10px] text-text-secondary">{item.sessions} 个会话 · {item.agents.join(" / ")} · {item.projects.slice(0, 3).join(", ")}</p></div>)}{data.skills.length === 0 && <p className="text-xs text-text-secondary">会话日志没有记录 Skill 调用。</p>}</div>
         </div>
         <div className="rounded-lg border border-border bg-surface p-4">
-          <h3 className="mb-3 text-sm font-medium">最近会话</h3>
+          <div className="mb-3 flex items-center justify-between gap-2"><h3 className="text-sm font-medium">最近会话</h3><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索最近会话" className="w-44 rounded-lg border border-border bg-surface px-2 py-1 text-[10px]" /></div>
           <div className="space-y-2">{recentSessions.map((item) => <SessionLine key={item.id} item={item} metric="tokens" onClick={() => setExpanded(expanded === item.id ? null : item.id)} expanded={expanded === item.id} />)}</div>
         </div>
       </div>
@@ -243,7 +247,7 @@ export function SessionsPanel() {
       <div className="rounded-lg border border-border bg-surface p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-medium">Tool 使用</h3><span className="text-[10px] text-text-secondary">{data.tools.reduce((sum, item) => sum + item.calls, 0).toLocaleString()} 次调用 · {data.tools.length} 种工具</span></div>
         <div className="grid gap-4 lg:grid-cols-2">
-          <div className="space-y-2">{data.tools.slice(0, 8).map((item) => <div key={item.name}><div className="flex justify-between text-xs"><span>{item.name}</span><span className="tabular-nums">{item.calls.toLocaleString()}</span></div><div className="mt-1 h-1.5 rounded-full bg-sidebar"><div className="h-full rounded-full bg-amber-500" style={{ width: `${item.share}%` }} /></div><p className="mt-1 text-[10px] text-text-secondary">{item.sessions} 个会话 · {item.share.toFixed(1)}%</p></div>)}{data.tools.length === 0 && <p className="text-xs text-text-secondary">会话日志没有记录工具调用。</p>}</div>
+          <div className="space-y-2">{data.tools.slice(0, 8).map((item) => <div key={item.name} className="group -mx-2 rounded-md px-2 py-1.5 transition-colors hover:bg-sidebar"><div className="flex justify-between text-xs"><span>{item.name}</span><span className="tabular-nums">{item.calls.toLocaleString()}</span></div><div className="mt-1 h-1.5 rounded-full bg-sidebar"><div className="h-full rounded-full bg-amber-500 transition-all group-hover:bg-amber-400" style={{ width: `${item.share}%` }} /></div><p className="mt-1 text-[10px] text-text-secondary">{item.sessions} 个会话 · {item.share.toFixed(1)}%</p></div>)}{data.tools.length === 0 && <p className="text-xs text-text-secondary">会话日志没有记录工具调用。</p>}</div>
           <div><p className="mb-2 text-[10px] text-text-secondary">每周趋势</p><div className="flex h-32 items-end gap-2">{toolWeeks.map(([week, calls]) => <div key={week} className="flex flex-1 flex-col items-center gap-1"><div className="w-full rounded-t-sm bg-amber-500" style={{ height: `${Math.max(2, (calls / Math.max(...toolWeeks.map(([, value]) => value), 1)) * 100)}px` }} title={`${week}: ${calls} 次`} /><span className="text-[8px] text-text-secondary">{week.slice(5)}</span></div>)}</div></div>
         </div>
       </div>
@@ -251,8 +255,8 @@ export function SessionsPanel() {
   );
 }
 
-function Stat({ label, value, detail }: { label: string; value: string | number; detail: string }) {
-  return <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p><p className="mt-1 text-[10px] text-text-secondary">{detail}</p></div>;
+function Stat({ label, value, detail, action }: { label: string; value: string | number; detail: string; action?: ReactNode }) {
+  return <div className="rounded-lg border border-border bg-surface px-4 py-3"><div className="flex items-center justify-between gap-2"><p className="text-xs text-text-secondary">{label}</p>{action}</div><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p><p className="mt-1 text-[10px] text-text-secondary">{detail}</p></div>;
 }
 
 function Ranking({ title, rows, max, active, onSelect }: { title: string; rows: Array<{ label: string; value: number; cost: number; detail: string }>; max: number; active?: string; onSelect?: (value: string) => void }) {
@@ -261,5 +265,35 @@ function Ranking({ title, rows, max, active, onSelect }: { title: string; rows: 
 
 function SessionLine({ item, metric, onClick, expanded }: { item: UsageSessionRow; metric: string; onClick?: () => void; expanded?: boolean }) {
   const value = metric === "cost" ? money(item.cost_usd) : metric === "active" ? duration(item.active_seconds) : compact(item.tokens);
-  return <div className="border-b border-border py-2 last:border-0"><button type="button" onClick={onClick} className="flex w-full items-center justify-between gap-3 text-left"><span className="min-w-0"><span className="block truncate text-xs font-medium">{item.title}</span><span className="mt-0.5 block truncate text-[10px] text-text-secondary">{item.project} · {item.agent} · {item.models.join(", ")} · {relativeTime(item.finished_at)}</span></span><span className="shrink-0 text-right"><span className="block text-xs font-semibold tabular-nums">{value}</span><span className="text-[10px] text-text-secondary">{compact(item.input_tokens)}/{compact(item.output_tokens)} · 缓存 {compact(item.cached_tokens)}</span></span></button>{expanded && <div className="mt-2 grid grid-cols-2 gap-2 rounded bg-sidebar p-2 text-[10px] text-text-secondary"><span>消息 {item.messages}（用户 {item.user_messages} / 助手 {item.assistant_messages}）</span><span>工具调用 {item.tool_calls}</span><span>开始 {item.started_at.slice(0, 16)}</span><span>结束 {item.finished_at.slice(0, 16)}</span></div>}</div>;
+  const models = Object.entries(item.model_tokens ?? {});
+  const resume = item.agent === "Codex"
+    ? `cd '${item.cwd ?? ""}' && codex resume ${item.session_id}`
+    : item.agent === "Claude Code"
+      ? `cd '${item.cwd ?? ""}' && claude --resume ${item.session_id}`
+      : `cd '${item.cwd ?? ""}' && pi --resume ${item.session_id}`;
+  return (
+    <div className="-mx-2 border-b border-border px-2 py-2 transition-colors last:border-0 hover:bg-sidebar/60">
+      <button type="button" onClick={onClick} className="flex w-full items-center justify-between gap-3 text-left">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent/15 text-[9px] font-semibold text-accent">{item.agent === "Codex" ? "C" : item.agent === "Pi" ? "P" : "A"}</span>
+          <span className="min-w-0">
+            <span className="block truncate text-xs font-medium">{item.title}</span>
+            <span className="mt-0.5 block truncate text-[10px] text-text-secondary">{item.project} · {item.agent} · {item.models.join(", ")} · {relativeTime(item.finished_at)}</span>
+          </span>
+        </span>
+        <span className="shrink-0 text-right"><span className="block text-xs font-semibold tabular-nums">{value}</span><span className="text-[10px] text-text-secondary">{compact(item.input_tokens)}/{compact(item.output_tokens)} · 缓存 {compact(item.cached_tokens)}</span></span>
+      </button>
+      {expanded && (
+        <div className="mt-2 space-y-1.5 rounded-md bg-sidebar p-3 text-[10px] text-text-secondary">
+          <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-2"><span>时间</span><span className="text-text">{item.started_at.slice(0, 16)} – {item.finished_at.slice(0, 16)}</span><span /></div>
+          <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-2"><span>文件夹</span><span className="truncate font-mono text-text">{item.cwd || item.project}</span><button type="button" onClick={() => navigator.clipboard?.writeText(item.cwd ?? "")} className="text-accent">复制</button></div>
+          <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-2"><span>会话 ID</span><span className="truncate font-mono text-text">{item.session_id}</span><button type="button" onClick={() => navigator.clipboard?.writeText(item.session_id)} className="text-accent">复制</button></div>
+          <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-2"><span>继续</span><span className="truncate rounded bg-surface px-2 py-1 font-mono text-text">{resume}</span><button type="button" onClick={() => navigator.clipboard?.writeText(resume)} className="text-accent">复制</button></div>
+          <div className="space-y-1 pt-1">{models.map(([model, tokens]) => <div key={model} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2"><span className="truncate text-text">{model}</span><span className="tabular-nums text-text">{compact(tokens)} · {money(item.model_costs?.[model] ?? 0)}</span></div>)}</div>
+          <div className="grid grid-cols-[52px_minmax(0,1fr)] gap-2"><span>文件</span><span className="truncate font-mono">{item.file || "—"}</span></div>
+          <div className="flex gap-4 pt-1"><span>消息 {item.messages}</span><span>用户 {item.user_messages}</span><span>助手 {item.assistant_messages}</span><span>工具调用 {item.tool_calls}</span></div>
+        </div>
+      )}
+    </div>
+  );
 }

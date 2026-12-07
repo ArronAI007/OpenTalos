@@ -520,6 +520,7 @@ def create_model_control_router(
                     "agent": row["agent"],
                     "models": set(),
                     "model_tokens": {},
+                    "model_costs": {},
                     "account_name": row["account_name"],
                     "requests": 0,
                     "input_tokens": 0,
@@ -536,6 +537,7 @@ def create_model_control_router(
             model_name = row["model_resolved"] or "unknown"
             item["models"].add(model_name)
             item["model_tokens"][model_name] = item["model_tokens"].get(model_name, 0) + total(row)
+            item["model_costs"][model_name] = item["model_costs"].get(model_name, 0.0) + float(row["cost_usd"] or 0)
             item["requests"] += int(row["requests"])
             item["input_tokens"] += int(row["input_tokens"])
             item["output_tokens"] += int(row["output_tokens"])
@@ -566,6 +568,10 @@ def create_model_control_router(
                 return False
             return True
 
+        active_map = {
+            (row["session_id"], row["client_name"]): float(row["active_seconds"] or 0)
+            for row in raw.get("session_active", [])
+        }
         allowed = {sid: item for sid, item in sessions.items() if matches(item)}
         allowed_ids = set(allowed)
         for item in allowed.values():
@@ -577,8 +583,10 @@ def create_model_control_router(
             item["assistant_messages"] = int(meta.get("assistant_messages") or 0)
             item["messages"] = int(meta.get("messages") or 0)
             item["tool_calls"] = int(meta.get("tool_calls") or 0)
+            item["cwd"] = meta.get("cwd") or ""
+            item["file"] = meta.get("file") or ""
             item["tokens"] = total(item)
-            item["active_seconds"] = item["duration_ms"] / 1000
+            item["active_seconds"] = active_map.get((item["session_id"], item["agent"]), item["duration_ms"] / 1000)
 
         daily_map: dict[str, dict] = {}
         hourly_map: dict[tuple[str, int], dict] = {}

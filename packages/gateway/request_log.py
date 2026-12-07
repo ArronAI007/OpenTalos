@@ -573,6 +573,19 @@ class GatewayRequestLog:
                 " GROUP BY session_id, client_name, substr(created_at, 1, 10)",
                 values,
             ).fetchall()
+            session_active = connection.execute(
+                "WITH ordered AS ("
+                " SELECT session_id, client_name,"
+                " (julianday(created_at) - julianday(LAG(created_at) OVER ("
+                " PARTITION BY session_id, client_name ORDER BY created_at"
+                " ))) * 86400 AS gap"
+                f" FROM gateway_requests{where}"
+                " )"
+                " SELECT session_id, client_name,"
+                " COALESCE(SUM(CASE WHEN gap <= 300 THEN gap ELSE 0 END), 0) AS active_seconds"
+                " FROM ordered GROUP BY session_id, client_name",
+                values,
+            ).fetchall()
             session_hourly = connection.execute(
                 "SELECT session_id, client_name AS agent,"
                 " strftime('%w', created_at) AS weekday,"
@@ -604,6 +617,7 @@ class GatewayRequestLog:
             "models": [dict(row) for row in models],
             "session_daily": [dict(row) for row in session_daily],
             "session_hourly": [dict(row) for row in session_hourly],
+            "session_active": [dict(row) for row in session_active],
             "requests": int(tools["requests"] if tools else 0),
         }
 

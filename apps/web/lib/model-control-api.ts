@@ -743,6 +743,10 @@ export interface UsageSessionRow {
   title: string;
   project: string;
   models: string[];
+  model_tokens?: Record<string, number>;
+  model_costs?: Record<string, number>;
+  cwd?: string;
+  file?: string;
   requests: number;
   tokens: number;
   input_tokens: number;
