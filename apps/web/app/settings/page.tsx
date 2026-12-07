@@ -153,6 +153,14 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    if (requested && TABS.some((tab) => tab.id === requested)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setActiveTab(requested as TabId);
+    }
+  }, []);
+
+  useEffect(() => {
     if (!loaded) return;
     if (!settingsInitialized.current) {
       settingsInitialized.current = true;
