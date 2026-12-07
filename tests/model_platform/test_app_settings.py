@@ -1,4 +1,4 @@
-"""Settings registry contract (012 FR-004..FR-011)."""
+"""Settings registry contract (012 FR-004..FR-011, extended by 015)."""
 
 from __future__ import annotations
 
@@ -35,20 +35,21 @@ EXPECTED_KEYS = sorted(
     ]
 )
 
+# Still absent after 015: no consumer (search model / plugin proxy / brand),
+# or replaced by a renamed key (colorblind_safe, tray_show_pace).
 DEAD_KEYS = [
     "colorblind",
-    "image_model",
     "search_model",
-    "reply_style",
-    "in_uncached",
-    "timezone",
+    "plugin_proxy",
     "github_token",
     "tray_pace",
 ]
 
 
 def test_settings_key_snapshot() -> None:
-    assert sorted(SETTINGS_SPEC) == EXPECTED_KEYS
+    # 012's keys must all survive; 015 adds more.
+    assert set(EXPECTED_KEYS) <= set(SETTINGS_SPEC)
+    assert len(SETTINGS_SPEC) > len(EXPECTED_KEYS)
 
 
 def test_dead_keys_are_gone() -> None:
@@ -58,9 +59,9 @@ def test_dead_keys_are_gone() -> None:
 
 def test_unknown_setting_is_ignored(tmp_path: Path) -> None:
     store = AppSettingsStore(ControlPlaneStore(tmp_path / "chat.db"))
-    updated = store.update({"theme": "dark", "reply_style": "chatty"})
+    updated = store.update({"theme": "dark", "search_model": "chatty"})
     assert updated["theme"] == "dark"
-    assert "reply_style" not in updated
+    assert "search_model" not in updated
 
 
 def test_invalid_value_rejects_the_whole_patch(tmp_path: Path) -> None:
@@ -74,19 +75,19 @@ def test_legacy_stored_keys_are_dropped_on_read(tmp_path: Path) -> None:
     control = ControlPlaneStore(tmp_path / "chat.db")
     control.set_setting(
         "app_settings",
-        '{"theme": "dark", "image_model": "dall-e", "tray_pace": true, "day_start": 99}',
+        '{"theme": "dark", "search_model": "tavily", "tray_pace": true, "day_start": 99}',
     )
     settings = AppSettingsStore(control).get()
     assert settings["theme"] == "dark"
-    assert "image_model" not in settings
+    assert "search_model" not in settings
     assert settings["day_start"] == 0  # invalid stored value falls back
 
 
-def test_image_and_search_model_settings_are_not_exposed(tmp_path: Path) -> None:
-    # No separate routing exists yet, so these keys must not appear at all.
-    assert "image_model" not in SETTINGS_SPEC
+def test_image_model_is_exposed_but_search_model_is_not(tmp_path: Path) -> None:
+    # 015 wires image_model into the media backend; search has no consumer yet.
+    assert "image_model" in SETTINGS_SPEC
     assert "search_model" not in SETTINGS_SPEC
     store = AppSettingsStore(ControlPlaneStore(tmp_path / "chat.db"))
-    updated = store.update({"image_model": "dall-e", "search_model": "tavily"})
-    assert "image_model" not in updated
+    updated = store.update({"image_model": "openai/gpt-image-1", "search_model": "tavily"})
+    assert updated["image_model"] == "openai/gpt-image-1"
     assert "search_model" not in updated

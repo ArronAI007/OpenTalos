@@ -46,6 +46,7 @@ import {
 import {
   exportAppSettings,
   getAppSettings,
+  SETTINGS_DEFAULTS,
   importAppSettings,
   resetAppSettings,
   testProxy,
@@ -75,30 +76,7 @@ const TABS = [
   { id: "about", label: "关于", icon: InfoIcon },
 ] satisfies Array<{ id: TabId; label: string; icon: typeof SettingsIcon }>;
 
-const EMPTY_SETTINGS: AppSettings = {
-  theme: "system",
-  accent: "",
-  text_size: "normal",
-  reduce_motion: false,
-  contrast: "system",
-  wallpaper: "",
-  ui_font: "",
-  code_font: "",
-  language: "zh",
-  show_projects: true,
-  show_provider_search: true,
-  allowance_display: "used",
-  tray_show_usage: true,
-  tray_show_cost: true,
-  tray_refresh_minutes: 30,
-  number_units: "compact",
-  day_start: 0,
-  quota_refresh_mode: "manual",
-  quota_refresh_minutes: 30,
-  disabled_models: "",
-  proxy: "",
-};
-
+const EMPTY_SETTINGS: AppSettings = { ...SETTINGS_DEFAULTS };
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<TabId>("general");
   const [draft, setDraft] = useState<AppSettings>(EMPTY_SETTINGS);

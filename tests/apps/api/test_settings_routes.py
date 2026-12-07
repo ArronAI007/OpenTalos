@@ -1,26 +1,29 @@
-"""Settings HTTP contract (012 FR-004..FR-013)."""
+"""Settings HTTP contract (012 FR-004..FR-013, extended by 015)."""
 
 from __future__ import annotations
 
-EXPECTED_COUNT = 21
+from model_platform.app_settings import SETTINGS_SPEC
+
+EXPECTED_COUNT = len(SETTINGS_SPEC)
 
 
 async def test_get_returns_only_live_keys(settings_api) -> None:
     body = (await settings_api.client.get("/api/settings")).json()
     assert len(body["settings"]) == EXPECTED_COUNT
-    assert "image_model" not in body["settings"]
+    assert "image_model" in body["settings"]
+    assert "search_model" not in body["settings"]
     assert "colorblind" not in body["settings"]
 
 
 async def test_patch_ignores_unknown_keys(settings_api) -> None:
     response = await settings_api.client.patch(
         "/api/settings",
-        json={"settings": {"theme": "dark", "reply_style": "chatty"}},
+        json={"settings": {"theme": "dark", "search_model": "chatty"}},
     )
     assert response.status_code == 200
     settings = response.json()["settings"]
     assert settings["theme"] == "dark"
-    assert "reply_style" not in settings
+    assert "search_model" not in settings
 
 
 async def test_invalid_patch_is_rejected_without_partial_write(settings_api) -> None:
@@ -43,11 +46,11 @@ async def test_export_contains_no_dead_keys(settings_api) -> None:
 async def test_import_drops_unknown_keys_and_keeps_the_rest(settings_api) -> None:
     response = await settings_api.client.post(
         "/api/settings/import",
-        json={"settings": {"theme": "dark", "image_model": "dall-e", "day_start": 6}},
+        json={"settings": {"theme": "dark", "search_model": "tavily", "day_start": 6}},
     )
     assert response.status_code == 200
     body = response.json()
-    assert body["ignored"] == ["image_model"]
+    assert body["ignored"] == ["search_model"]
     assert body["settings"]["theme"] == "dark"
     assert body["settings"]["day_start"] == 6
 

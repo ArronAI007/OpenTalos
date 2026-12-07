@@ -10,8 +10,10 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from apps.desktop.platform_actions import capabilities
 from model_platform.app_settings import AppSettingsStore, unknown_keys
 from model_platform.control_plane import ControlPlaneStore, ControlPlaneValidationError
+from sync_platform.store import CREDENTIAL_NAMES, SyncCredentialStore
 
 
 class SettingsPatch(BaseModel):
@@ -22,6 +24,11 @@ class SettingsImport(BaseModel):
     settings: dict[str, Any]
 
 
+class SecretBody(BaseModel):
+    name: str
+    value: str
+
+
 class ProxyTestBody(BaseModel):
     proxy: str | None = None
     url: str = Field(default="https://example.com", min_length=1)
@@ -30,6 +37,11 @@ class ProxyTestBody(BaseModel):
 def create_settings_router(store: ControlPlaneStore) -> APIRouter:
     router = APIRouter(prefix="/api/settings", tags=["settings"])
     settings = AppSettingsStore(store)
+    credentials = SyncCredentialStore(store.path)
+
+    def secret_flags() -> dict[str, bool]:
+        presence = credentials.presence()
+        return {f"{name}_set": present for name, present in presence.items()}
 
     def save(patch: dict[str, Any]) -> dict:
         try:
@@ -39,7 +51,19 @@ def create_settings_router(store: ControlPlaneStore) -> APIRouter:
 
     @router.get("")
     async def get_settings() -> dict:
-        return {"settings": settings.get()}
+        return {
+            "settings": settings.get(),
+            "quick_panel_shortcut_status": settings.shortcut_status(),
+            "capabilities": capabilities(),
+            **secret_flags(),
+        }
+
+    @router.post("/secrets")
+    async def set_secret(body: SecretBody) -> dict:
+        if body.name not in CREDENTIAL_NAMES:
+            raise HTTPException(400, "unknown credential name")
+        credentials.set(body.name, body.value)
+        return {"ok": True, "set": credentials.presence()}
 
     @router.patch("")
     async def update_settings(body: SettingsPatch) -> dict:

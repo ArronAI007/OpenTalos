@@ -1,0 +1,13 @@
+{
+  "cases": [
+    {"provider": "openai", "model_id": "gpt-4o", "provider_in_model_names": false, "bare_model_ids": false, "expected": "gpt-4o"},
+    {"provider": "openai", "model_id": "gpt-4o", "provider_in_model_names": true, "bare_model_ids": false, "expected": "openai/gpt-4o"},
+    {"provider": "openai", "model_id": "gpt-4o", "provider_in_model_names": true, "bare_model_ids": true, "expected": "gpt-4o"},
+    {"provider": "anthropic", "model_id": "claude-sonnet-4", "provider_in_model_names": true, "bare_model_ids": false, "expected": "anthropic/claude-sonnet-4"},
+    {"provider": "", "model_id": "m", "provider_in_model_names": true, "bare_model_ids": false, "expected": "m"}
+  ],
+  "sort_cases": [
+    {"items": [{"provider": "b", "model_id": "z"}, {"provider": "a", "model_id": "y"}, {"provider": "a", "model_id": "x"}], "provider_first": true, "expected": ["a/x", "a/y", "b/z"]},
+    {"items": [{"provider": "b", "model_id": "x"}, {"provider": "a", "model_id": "z"}, {"provider": "a", "model_id": "x"}], "provider_first": false, "expected": ["a/x", "b/x", "a/z"]}
+  ]
+}

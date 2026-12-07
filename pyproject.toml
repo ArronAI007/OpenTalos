@@ -21,6 +21,11 @@ dependencies = [
     "zstandard>=0.26.0",
 ]
 
+[project.optional-dependencies]
+# Global shortcuts need a native hook; without this extra the settings UI shows
+# the capability as unavailable instead of pretending it works (015 T001).
+desktop = ["pynput>=1.7"]
+
 [dependency-groups]
 dev = [
     "pytest>=8.3",

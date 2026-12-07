@@ -2,10 +2,11 @@
 
 `SETTINGS_SPEC` is the single source of truth: it drives the defaults, the
 validation rules and the export whitelist. Adding or removing a setting means
-editing this table only (012 FR-001..FR-008).
+editing this table only (012 FR-001..FR-008, 015 FR-001..FR-006).
 
-Deliberately absent: dedicated image/search models. OpenTalos has no separate
-routing for them yet, so exposing a setting would be an empty shell (FR-010).
+Deliberately absent (015 plan §Deferred): dedicated search models and a plugin
+download proxy. Neither has a consumer in this codebase, so exposing them would
+be an empty shell.
 """
 
 from __future__ import annotations
@@ -16,12 +17,14 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
 from model_platform.control_plane import ControlPlaneStore, ControlPlaneValidationError
 
 _KEY = "app_settings"
+_SHORTCUT_KEY = "quick_panel_shortcut_status"
 
-SettingKind = Literal["bool", "int", "enum", "color", "str", "proxy"]
+SettingKind = Literal["bool", "int", "enum", "color", "str", "proxy", "json"]
 
 
 @dataclass(frozen=True)
@@ -31,7 +34,16 @@ class SettingSpec:
     choices: tuple[str, ...] = ()
     minimum: int | None = None
     maximum: int | None = None
+    max_length: int | None = None
 
+
+_TRAY_WINDOWS = ("usage", "cost", "status")
+_BACKUP_SCOPES = ("settings", "providers", "agents", "library")
+_SHORTCUT = re.compile(
+    r"^(?:(?:cmd|ctrl|alt|shift)\+)+"
+    r"(?:[a-z0-9]|space|enter|tab|esc|up|down|left|right|f(?:[1-9]|1[0-2]))$"
+)
+_GITHUB_REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 SETTINGS_SPEC: dict[str, SettingSpec] = {
     # appearance
@@ -43,6 +55,7 @@ SETTINGS_SPEC: dict[str, SettingSpec] = {
     "wallpaper": SettingSpec("str", ""),
     "ui_font": SettingSpec("str", ""),
     "code_font": SettingSpec("str", ""),
+    "colorblind_safe": SettingSpec("enum", "none", ("none", "deutan", "protan", "tritan")),
     "language": SettingSpec("enum", "zh", ("zh", "en")),
     # sidebar
     "show_projects": SettingSpec("bool", True),
@@ -56,9 +69,138 @@ SETTINGS_SPEC: dict[str, SettingSpec] = {
     "day_start": SettingSpec("int", 0, minimum=0, maximum=6),
     "quota_refresh_mode": SettingSpec("enum", "manual", ("auto", "manual")),
     "quota_refresh_minutes": SettingSpec("int", 30, minimum=1, maximum=1440),
-    # models / network
-    "disabled_models": SettingSpec("str", ""),
+    # tray / quick panel (015 US1)
+    "tray_show_logo": SettingSpec("bool", True),
+    "tray_show_pace": SettingSpec("bool", True),
+    "tray_show_number": SettingSpec("bool", True),
+    "tray_click": SettingSpec("enum", "panel", ("panel", "window")),
+    "tray_windows": SettingSpec("str", "usage"),
+    "startup_animation": SettingSpec("bool", True),
+    "quick_panel_shortcut": SettingSpec("str", "", max_length=32),
+    "panel_extra": SettingSpec("bool", True),
+    # lifecycle (015 US2)
+    "open_at_login": SettingSpec("bool", False),
+    "quit_ask": SettingSpec("bool", True),
+    "restore_agents_on_quit": SettingSpec("bool", False),
+    "dock_visible": SettingSpec("bool", True),
+    "keep_awake": SettingSpec("bool", False),
+    "lightweight_mode": SettingSpec("bool", False),
+    "wsl_agents": SettingSpec("bool", False),
+    "session_terminal": SettingSpec(
+        "enum", "system", ("system", "terminal", "iterm", "wt", "gnome", "custom")
+    ),
+    "session_terminal_command": SettingSpec("str", "", max_length=500),
+    "gpu_rendering": SettingSpec("bool", True),
+    # models / display (015 US3)
+    "provider_in_model_names": SettingSpec("bool", False),
+    "bare_model_ids": SettingSpec("bool", False),
+    "provider_first": SettingSpec("bool", False),
+    "model_card_details": SettingSpec("enum", "full", ("compact", "full")),
+    "in_uncached": SettingSpec("bool", False),
+    "image_model": SettingSpec("str", "", max_length=200),
+    "reply_style": SettingSpec("enum", "balanced", ("concise", "balanced", "detailed")),
+    "timezone": SettingSpec("str", ""),
+    # network / updates (015 US4)
     "proxy": SettingSpec("proxy", ""),
+    "disabled_models": SettingSpec("str", ""),
+    "update_proxy": SettingSpec("proxy", ""),
+    "named_proxies": SettingSpec("json", "[]"),
+    "active_named_proxy": SettingSpec("str", ""),
+    "auto_check_updates": SettingSpec("bool", True),
+    "update_source": SettingSpec("enum", "auto", ("auto", "github", "mirror")),
+    "update_source_url": SettingSpec("str", ""),
+    # sync (015 US4)
+    "auto_backup": SettingSpec("bool", False),
+    "backup_interval_hours": SettingSpec("int", 24, minimum=1, maximum=720),
+    "backup_scopes": SettingSpec("str", "settings,providers,agents"),
+    "sync_provider": SettingSpec("enum", "none", ("none", "webdav", "s3", "github")),
+    "sync_webdav_url": SettingSpec("str", ""),
+    "sync_webdav_user": SettingSpec("str", ""),
+    "sync_s3_endpoint": SettingSpec("str", ""),
+    "sync_s3_region": SettingSpec("str", "us-east-1"),
+    "sync_s3_bucket": SettingSpec("str", ""),
+    "sync_s3_prefix": SettingSpec("str", "opentalos/"),
+    "sync_github_repo": SettingSpec("str", ""),
+    "sync_github_path": SettingSpec("str", "backups/"),
+}
+
+GROUPS: dict[str, tuple[str, ...]] = {
+    "appearance": (
+        "theme",
+        "accent",
+        "text_size",
+        "reduce_motion",
+        "contrast",
+        "wallpaper",
+        "ui_font",
+        "code_font",
+        "colorblind_safe",
+        "language",
+    ),
+    "sidebar": ("show_projects", "show_provider_search"),
+    "allowance": (
+        "allowance_display",
+        "number_units",
+        "day_start",
+    ),
+    "tray": (
+        "tray_show_usage",
+        "tray_show_cost",
+        "tray_refresh_minutes",
+        "tray_show_logo",
+        "tray_show_pace",
+        "tray_show_number",
+        "tray_click",
+        "tray_windows",
+        "startup_animation",
+        "quick_panel_shortcut",
+        "panel_extra",
+    ),
+    "lifecycle": (
+        "open_at_login",
+        "quit_ask",
+        "restore_agents_on_quit",
+        "dock_visible",
+        "keep_awake",
+        "lightweight_mode",
+        "wsl_agents",
+        "session_terminal",
+        "session_terminal_command",
+        "gpu_rendering",
+    ),
+    "models": (
+        "provider_in_model_names",
+        "bare_model_ids",
+        "provider_first",
+        "model_card_details",
+        "in_uncached",
+        "image_model",
+        "reply_style",
+        "timezone",
+        "disabled_models",
+    ),
+    "network": (
+        "proxy",
+        "update_proxy",
+        "named_proxies",
+        "active_named_proxy",
+    ),
+    "updates": ("auto_check_updates", "update_source", "update_source_url"),
+    "sync": (
+        "auto_backup",
+        "backup_interval_hours",
+        "backup_scopes",
+        "sync_provider",
+        "sync_webdav_url",
+        "sync_webdav_user",
+        "sync_s3_endpoint",
+        "sync_s3_region",
+        "sync_s3_bucket",
+        "sync_s3_prefix",
+        "sync_github_repo",
+        "sync_github_path",
+    ),
+    "quota": ("quota_refresh_mode", "quota_refresh_minutes"),
 }
 
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -66,6 +208,73 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 }
 
 EXPORT_KEYS: tuple[str, ...] = tuple(sorted(SETTINGS_SPEC))
+
+
+def _csv_subset(value: str, allowed: tuple[str, ...], key: str) -> str:
+    parts = [part.strip() for part in value.split(",") if part.strip()]
+    if not parts or any(part not in allowed for part in parts):
+        raise ControlPlaneValidationError(
+            f"{key} must be a comma separated subset of {', '.join(allowed)}"
+        )
+    if len(parts) != len(set(parts)):
+        raise ControlPlaneValidationError(f"{key} must not repeat values")
+    return ",".join(parts)
+
+
+def _validate_shortcut(value: str, key: str) -> None:
+    if not value:
+        return
+    lowered = value.lower()
+    if len(lowered) > 32 or not _SHORTCUT.fullmatch(lowered):
+        raise ControlPlaneValidationError(
+            f"{key} must look like cmd+shift+space (at least one modifier and a key)"
+        )
+    modifiers = [part for part in lowered.split("+")[:-1]]
+    if len(modifiers) != len(set(modifiers)):
+        raise ControlPlaneValidationError(f"{key} must not repeat modifiers")
+
+
+def _validate_timezone(value: str, key: str) -> None:
+    if not value:
+        return
+    try:
+        ZoneInfo(value)
+    except Exception as error:
+        raise ControlPlaneValidationError(f"{key} must be an IANA timezone") from error
+
+
+def _validate_url(value: str, key: str) -> None:
+    if not value:
+        return
+    parsed = urlparse(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ControlPlaneValidationError(f"{key} must be an http(s) URL")
+
+
+def _validate_named_proxies(value: str, key: str) -> str:
+    try:
+        items = json.loads(value)
+    except json.JSONDecodeError as error:
+        raise ControlPlaneValidationError(f"{key} must be valid JSON") from error
+    if not isinstance(items, list):
+        raise ControlPlaneValidationError(f"{key} must be a JSON array")
+    names: set[str] = set()
+    cleaned: list[dict[str, str]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ControlPlaneValidationError(f"{key} entries must be objects")
+        name = str(item.get("name") or "").strip()
+        url = str(item.get("url") or "").strip()
+        if not name or len(name) > 40:
+            raise ControlPlaneValidationError(f"{key} entries need a name (<=40 chars)")
+        if name in names:
+            raise ControlPlaneValidationError(f"{key} names must be unique")
+        _validate_proxy(url, key)
+        if not url:
+            raise ControlPlaneValidationError(f"{key} entries need a proxy URL")
+        names.add(name)
+        cleaned.append({"name": name, "url": url})
+    return json.dumps(cleaned, ensure_ascii=False)
 
 
 def _coerce(key: str, spec: SettingSpec, value: Any, *, strict: bool) -> Any:
@@ -100,9 +309,28 @@ def _coerce(key: str, spec: SettingSpec, value: Any, *, strict: bool) -> Any:
             text = str(value or "")
             _validate_proxy(text, key)
             return text
+        if spec.kind == "json":
+            return _validate_named_proxies(str(value or "[]"), key)
         if not isinstance(value, str):
             raise ControlPlaneValidationError(f"{key} must be a string")
-        return value
+        text = value
+        if spec.max_length is not None and len(text) > spec.max_length:
+            raise ControlPlaneValidationError(
+                f"{key} must be at most {spec.max_length} characters"
+            )
+        if key == "tray_windows":
+            return _csv_subset(text, _TRAY_WINDOWS, key)
+        if key == "backup_scopes":
+            return _csv_subset(text, _BACKUP_SCOPES, key)
+        if key == "quick_panel_shortcut":
+            _validate_shortcut(text, key)
+        if key == "timezone":
+            _validate_timezone(text, key)
+        if key in {"sync_webdav_url", "sync_s3_endpoint", "update_source_url"}:
+            _validate_url(text, key)
+        if key == "sync_github_repo" and text and not _GITHUB_REPO.fullmatch(text):
+            raise ControlPlaneValidationError("sync_github_repo must be owner/repo")
+        return text
     except ControlPlaneValidationError:
         if strict:
             raise
@@ -118,6 +346,17 @@ def normalize(settings: dict[str, Any], *, strict: bool = True) -> dict[str, Any
     result: dict[str, Any] = {}
     for key, spec in SETTINGS_SPEC.items():
         result[key] = _coerce(key, spec, settings.get(key, spec.default), strict=strict)
+    # Cross-field: the active named proxy must be one of the configured ones.
+    if result["active_named_proxy"]:
+        names = {
+            item.get("name")
+            for item in json.loads(result["named_proxies"])
+            if isinstance(item, dict)
+        }
+        if result["active_named_proxy"] not in names:
+            if strict:
+                raise ControlPlaneValidationError("active_named_proxy must exist in named_proxies")
+            result["active_named_proxy"] = ""
     return result
 
 
@@ -168,10 +407,25 @@ class AppSettingsStore:
         return replaced
 
     def effective_proxy(self) -> str | None:
-        proxy = str(self.get().get("proxy") or "").strip()
+        settings = self.get()
+        active = str(settings.get("active_named_proxy") or "").strip()
+        if active:
+            for item in json.loads(settings.get("named_proxies") or "[]"):
+                if isinstance(item, dict) and item.get("name") == active:
+                    return str(item.get("url") or "") or None
+        proxy = str(settings.get("proxy") or "").strip()
         if not proxy or proxy == "direct":
             return None
         return proxy
+
+    def shortcut_status(self) -> str:
+        """Read-only registration result written by the desktop shortcut layer."""
+        return self.control.get_setting(_SHORTCUT_KEY) or "unset"
+
+    def set_shortcut_status(self, status: str) -> None:
+        if status not in {"unset", "ok", "conflict", "unavailable"}:
+            raise ControlPlaneValidationError("invalid shortcut status")
+        self.control.set_setting(_SHORTCUT_KEY, status)
 
 
 def _validate_proxy(value: str, key: str) -> None:
