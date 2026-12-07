@@ -40,9 +40,10 @@ contracts/settings-api.md、quickstart.md
 
 - [ ] T004 `packages/model_platform/app_settings.py`：引入 `SettingSpec`（`kind`/`default`/`choices`/`minimum`/`maximum`/`exportable`）与 `SETTINGS_SPEC`，由它派生 `DEFAULT_SETTINGS`、`normalize()` 校验与导出白名单（`data-model.md` → 设置注册表）
 - [ ] T005 `apps/api/settings_routes.py`：导入/导出/reset 改用 `SETTINGS_SPEC`；导入返回 `{ok, applied, ignored}`；非法键整体 400（`contracts/settings-api.md` §5）
-- [ ] T006 [P] `apps/web/lib/settings-api.ts`：`AppSettings` 类型收敛为 21 键（先按目标集合写，编译期暴露遗漏）
+- [ ] T006 [P] `apps/web/lib/settings-api.ts`：新增 `SETTINGS_KEYS` 目标常量（21 键，供测试与后续类型引用）；**本阶段不改 `AppSettings` 类型**，避免在前端仍引用死键时出现中间态编译失败
 
 **Checkpoint**: 单表化完成；接下来删键只动 `SETTINGS_SPEC` 与前端类型。
+（前端类型直到 US2 的 T012+T013 同批才收敛；Phase 2 结束时 `pnpm test` 若因死键类型未删而报错，属预期）
 
 ---
 
@@ -72,7 +73,7 @@ contracts/settings-api.md、quickstart.md
 ### Implementation for User Story 2
 
 - [ ] T011 [US2] `packages/model_platform/app_settings.py`：从 `SETTINGS_SPEC` 删除附录 A 的 41 个键，删除对应校验分支与 `_BOOL_KEYS` 残留（`data-model.md` → 删除键）
-- [ ] T012 [P] [US2] `apps/web/lib/settings-api.ts`：删除 41 个字段（与 T006 的目标集合对齐）
+- [ ] T012 [P] [US2] `apps/web/lib/settings-api.ts`：将 `AppSettings` 收敛为 21 键（删除 41 字段），并与 T006 的 `SETTINGS_KEYS` 保持一致；此任务必须与 T013 同批提交以保持类型可编译
 - [ ] T013 [P] [US2] `apps/web/app/settings/page.tsx`：删除与死键相关的默认值、控件与导入语句
 - [ ] T014 [US2] 清理仓库内对死键的残留引用：`apps/desktop/*`、`apps/web/lib/*` 中的读取分支（`grep -rn "<key>" packages apps` 应为 0 命中；`timezone`/`github_token` 的同名无关引用必须保留）
 - [ ] T015 [P] [US2] `tests/model_platform/test_app_settings.py`：补"未知键被忽略且不写入"的单元断言（`data-model.md` → 设置快照）
@@ -131,7 +132,7 @@ contracts/settings-api.md、quickstart.md
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T024 [P] `specs/009-product-functional-reference/spec.md`：§6 设置清单重写为 21 键，并注明"托盘/快捷键等桌面能力未实现"（与 `013-reference-doc-alignment` 协同）
+- [ ] T024 `specs/009-product-functional-reference/spec.md`：§6 设置清单重写为 21 键，并注明"托盘/快捷键等桌面能力未实现"（**本任务是 §6 的唯一 owner**；013 只校验、不改写）
 - [ ] T025 [P] 运行 `quickstart.md` §2 自动化与 §3 手工场景，记录结果
 - [ ] T026 全量回归：`.venv/bin/pytest -q`、`cd apps/web && pnpm test && pnpm lint`
 - [ ] T027 [P] 复核 `apps/desktop/tray.py` 只使用 `tray_show_usage` / `tray_show_cost` / `tray_refresh_minutes`，未引用已删除键

@@ -57,7 +57,7 @@ contracts/doc-mapping.md、quickstart.md
 - [ ] T007 [US1] `specs/009-product-functional-reference/spec.md` §10.1：修正 Provider 导入为 `/api/model-control/import/preview`、`/api/model-control/import/apply`
 - [ ] T008 [US1] `specs/009-product-functional-reference/spec.md` §10.1：把安全与共享改为 `/api/m7/sharing/keys`、`/api/m7/tools/search-keys/*`
 - [ ] T009 [US1] `specs/009-product-functional-reference/spec.md` §10.1：把资源库插件改为 `/api/m7/plugins`
-- [ ] T010 [US1] `specs/009-product-functional-reference/spec.md` §10.1：为每行标注所属服务（API 8400 / Gateway 3421 / DeepResearch 8441 / AgentRL 8420）（`contracts/doc-mapping.md` §4）
+- [ ] T010 [US1] `specs/009-product-functional-reference/spec.md` §10.1：在第三列路径后用括注标注所属服务（API 8400 / Gateway 3421 / DeepResearch 8441 / AgentRL 8420），不新增列（`contracts/doc-mapping.md` §2）
 - [ ] T011 [US1] 运行 `.venv/bin/python scripts/check_doc_mappings.py`，确认 §10.1 全部通过
 
 **Checkpoint**: US1 独立可验收（quickstart §2–§3）。
@@ -74,7 +74,7 @@ contracts/doc-mapping.md、quickstart.md
 
 - [ ] T012 [US2] `specs/009-product-functional-reference/spec.md` §7.4：`plugins` → `plugin_records`，并说明其为插件登记表
 - [ ] T013 [P] [US2] `tests/test_check_doc_mappings.py`：新增表名用例——写错表名 → `missing_table`；`<!-- external -->` 标注的表跳过（`data-model.md` → `DocTableEntry.external`）
-- [ ] T014 [US2] 复核 §7.4 其余表名与 `CREATE TABLE IF NOT EXISTS` 集合一致（含 `gateway_sharing_config`、`routing_group_members` 等未列出项是否应补）
+- [ ] T014 [US2] 输出"未文档化表"清单；逐条决定补入 §7.4 或标注 `<!-- external -->`，并把决定写进提交说明
 
 **Checkpoint**: US2 独立可验收（quickstart §3）。
 
@@ -116,9 +116,9 @@ contracts/doc-mapping.md、quickstart.md
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T023 [P] `specs/009-product-functional-reference/spec.md` §6：与 `012-settings-hygiene` 的 21 键清单对齐（避免两处各写一份）
-- [ ] T024 全量回归：`.venv/bin/pytest -q tests/test_check_doc_mappings.py` + `.venv/bin/python scripts/check_doc_mappings.py`
-- [ ] T025 [P] 复核 `contracts/doc-mapping.md` 的"已知例外"与脚本实现一致（Gateway/DeepResearch/AgentRL 跳过规则）
+- [ ] T023 [P] `specs/009-product-functional-reference/spec.md` §6：**只校验不改写**——断言 §6 列出的键集合等于 `012-settings-hygiene` 的 21 键；发现不一致时报告给 012 的 T024，不直接编辑该节
+- [ ] T024 全量回归：`.venv/bin/pytest -q tests/test_check_doc_mappings.py` + `.venv/bin/python scripts/check_doc_mappings.py`，并记录校验耗时（`time` / `pytest --durations`），断言 < 10s（SC-005）
+- [ ] T025 [P] 在 `tests/test_check_doc_mappings.py` 增加断言：Gateway/DeepResearch/AgentRL 条目不计入 findings，且 `<service>` 形式不触发 `missing_api`（`contracts/doc-mapping.md` §4）
 - [ ] T026 [P] 在 `specs/009-product-functional-reference/spec.md` 顶部维护规则处补一句"路径/表名/口径变更必须同次更新并由脚本校验"
 
 ---
@@ -138,7 +138,7 @@ Phase 1 (T001)
 - **US1 ↔ US2**：改不同章节，可并行。
 - **US3 → Phase 2**：需要解析器已就位。
 - **US4 独立**：只读核对，不依赖脚本。
-- **Phase 7 最后**：与 012 的 §6 对齐需在 012 定稿后。
+- **Phase 7 最后**：§6 由 012 T024 改写；本特性的 T023 只做一致性校验，需在 012 定稿后运行。
 
 ## Parallel Execution Examples
 

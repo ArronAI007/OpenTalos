@@ -33,7 +33,7 @@
 
 **Constraints**: 不新增依赖；不删除仍被桌面壳或托盘使用的键（先逐个确认消费方）；导入对未知键必须宽容
 
-**Scale/Scope**: 62 键 → 约 25 键；改动 1 个默认值模块、1 个校验规则、1 个 API、2 个前端组件、1 段文档
+**Scale/Scope**: 62 键 → 21 键（删除 41）；改动 1 个默认值模块、1 个校验规则、1 个 API、2 个前端组件、1 段文档
 
 ## Constitution Check
 
@@ -66,6 +66,7 @@ apps/api/settings_routes.py               # 导入：忽略未知键；导出：
 apps/web/app/settings/page.tsx            # 删除死键类型与控件；补 colorblind 开关
 apps/web/app/usage/page.tsx               # 额度卡片消费 allowance_display
 apps/web/lib/settings-api.ts              # 类型收敛
+apps/web/lib/allowance.ts                 # 新：额度展示纯函数（used/left/无上限回退）
 specs/009-product-functional-reference/spec.md  # §6 清单同步
 ```
 
@@ -87,7 +88,7 @@ specs/009-product-functional-reference/spec.md  # §6 清单同步
 
 | 门禁 | 复核 | 结果 |
 |---|---|---|
-| I. TDD | 键集合快照测试会精确锁定 25 个键，删除/复活都会失败 | PASS |
+| I. TDD | 键集合快照测试会精确锁定 21 个键，删除/复活都会失败 | PASS |
 | II. 规范 | 无 lint 例外 | PASS |
 | III. 校验 | `SETTINGS_SPEC` 是唯一校验源 | PASS |
 | IV. 可读性 | 一张表 + 一个 `normalize()`，无框架 | PASS |
