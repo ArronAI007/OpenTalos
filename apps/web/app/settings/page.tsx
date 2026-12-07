@@ -13,6 +13,7 @@ import {
 import {
   ActivityIcon,
   ArchiveRestoreIcon,
+  ChartBarIcon,
   InfoIcon,
   ServerIcon,
   SettingsIcon,
@@ -26,7 +27,9 @@ import {
   exportUsageOtlp,
   getOtlpSettings,
   listDefaultModels,
+  listModelPrices,
   listProviderAccounts,
+  setPriceCurrency,
   updateOtlpSettings,
   type DefaultModels,
   type OtlpSettings,
@@ -53,6 +56,7 @@ import {
 
 type TabId =
   | "general"
+  | "usage"
   | "network"
   | "models"
   | "privacy"
@@ -62,6 +66,7 @@ type TabId =
 
 const TABS = [
   { id: "general", label: "常规", icon: SettingsIcon },
+  { id: "usage", label: "额度", icon: ChartBarIcon },
   { id: "network", label: "网络与共享", icon: ServerIcon },
   { id: "models", label: "模型", icon: SparklesIcon },
   { id: "privacy", label: "隐私", icon: ShieldIcon },
@@ -97,6 +102,7 @@ const EMPTY_SETTINGS: AppSettings = {
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<TabId>("general");
   const [draft, setDraft] = useState<AppSettings>(EMPTY_SETTINGS);
+  const [currency, setCurrency] = useState("USD");
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [defaults, setDefaults] = useState<DefaultModels | null>(null);
   const [release, setRelease] = useState<ReleaseInfo | null>(null);
@@ -116,6 +122,7 @@ export default function SettingsPage() {
       getAppSettings(),
       listProviderAccounts(),
       fetchReleaseInfo(),
+      listModelPrices(),
       listDefaultModels(),
       getOtlpSettings(),
     ]).then((results) => {
@@ -123,16 +130,26 @@ export default function SettingsPage() {
         settingsResult,
         accountResult,
         releaseResult,
+        priceResult,
         defaultResult,
         otlpResult,
       ] = results;
       if (settingsResult.status === "fulfilled") setDraft(settingsResult.value);
       if (accountResult.status === "fulfilled") setAccounts(accountResult.value);
       if (releaseResult.status === "fulfilled") setRelease(releaseResult.value);
+      if (priceResult.status === "fulfilled") setCurrency(priceResult.value.currency);
       if (defaultResult.status === "fulfilled") setDefaults(defaultResult.value);
       if (otlpResult.status === "fulfilled") setOtlp(otlpResult.value);
       setLoaded(true);
     });
+  }, []);
+
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    if (requested && TABS.some((tab) => tab.id === requested)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setActiveTab(requested as TabId);
+    }
   }, []);
 
   useEffect(() => {
@@ -146,9 +163,10 @@ export default function SettingsPage() {
       void updateAppSettings(draft).catch((err) =>
         setError(err instanceof Error ? err.message : "自动保存设置失败")
       );
+      void setPriceCurrency(currency).catch(() => undefined);
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [draft, loaded]);
+  }, [draft, currency, loaded]);
 
   useEffect(() => {
     if (!otlp) return;
@@ -444,33 +462,41 @@ export default function SettingsPage() {
             <ToggleRow label="显示项目切换" description="在侧栏显示项目文件夹和项目分组。" checked={draft.show_projects} onChange={(value) => patch("show_projects", value)} />
             <ToggleRow label="显示供应商搜索" description="在供应商页面显示搜索框。" checked={draft.show_provider_search} onChange={(value) => patch("show_provider_search", value)} />
           </SettingsCard>
-          <SettingsCard title="用量显示" description="用量页与配额卡片的显示口径（额度控制入口在用量页）。">
-            <SettingRow label="额度显示" description="有上限的套餐窗口显示已用或剩余；Provider 余额始终显示余额。">
-              <select value={draft.allowance_display} onChange={(event) => patch("allowance_display", event.target.value as AppSettings["allowance_display"])} className={inputCls}>
-                <option value="used">已用</option>
-                <option value="left">剩余</option>
-              </select>
-            </SettingRow>
-            <SettingRow label="一天从几点开始" description="日统计和告警的切分时间。">
-              <select value={draft.day_start} onChange={(event) => patch("day_start", Number(event.target.value))} className={inputCls}>
-                {Array.from({ length: 7 }, (_, hour) => <option key={hour} value={hour}>{String(hour).padStart(2, "0")}:00</option>)}
-              </select>
-            </SettingRow>
-            <SettingRow label="数字单位" description="K/M/B 或 万/亿。">
-              <select value={draft.number_units} onChange={(event) => patch("number_units", event.target.value as AppSettings["number_units"])} className={inputCls}>
-                <option value="compact">K / M / B</option>
-                <option value="chinese">万 / 亿</option>
-              </select>
-            </SettingRow>
-          </SettingsCard>
-          <SettingsCard title="菜单栏与托盘" description="桌面壳的菜单栏显示项。">
-            <ToggleRow label="菜单栏/托盘显示额度" description="在托盘标题和 Quick Panel 中显示配额摘要。" checked={draft.tray_show_usage} onChange={(value) => patch("tray_show_usage", value)} />
-            <ToggleRow label="菜单栏/托盘显示金额" description="显示估算成本和币种。" checked={draft.tray_show_cost} onChange={(value) => patch("tray_show_cost", value)} />
-            <SettingRow label="菜单栏刷新间隔" description="托盘读取用量的间隔，单位分钟。">
-              <input type="number" min={1} max={1440} value={draft.tray_refresh_minutes} onChange={(event) => patch("tray_refresh_minutes", Number(event.target.value))} className={`${inputCls} w-24`} />
-            </SettingRow>
-          </SettingsCard>
 
+        </div>
+      )}
+
+      {activeTab === "usage" && (
+        <div className="space-y-5">
+          <div className="space-y-5">
+            <SettingsCard title="显示" description="菜单栏、配额卡片和用量页的显示方式。">
+              <ToggleRow label="菜单栏/托盘显示额度" description="在托盘标题和 Quick Panel 中显示配额摘要。" checked={draft.tray_show_usage} onChange={(value) => patch("tray_show_usage", value)} />
+              <ToggleRow label="菜单栏/托盘显示金额" description="显示估算成本和币种。" checked={draft.tray_show_cost} onChange={(value) => patch("tray_show_cost", value)} />
+              <SettingRow label="额度显示" description="配额卡片显示已用或剩余。">
+                <select value={draft.allowance_display} onChange={(event) => patch("allowance_display", event.target.value as AppSettings["allowance_display"])} className={inputCls}>
+                  <option value="used">已用</option>
+                  <option value="left">剩余</option>
+                </select>
+              </SettingRow>
+              <SettingRow label="币种" description="成本展示币种；价格在模型价格页维护。">
+                <input value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} maxLength={3} className={`${inputCls} w-24`} />
+              </SettingRow>
+              <SettingRow label="一天从几点开始" description="日统计和告警的切分时间。">
+                <select value={draft.day_start} onChange={(event) => patch("day_start", Number(event.target.value))} className={inputCls}>
+                  {Array.from({ length: 7 }, (_, hour) => <option key={hour} value={hour}>{String(hour).padStart(2, "0")}:00</option>)}
+                </select>
+              </SettingRow>
+              <SettingRow label="数字单位" description="K/M/B 或 万/亿。">
+                <select value={draft.number_units} onChange={(event) => patch("number_units", event.target.value as AppSettings["number_units"])} className={inputCls}>
+                  <option value="compact">K / M / B</option>
+                  <option value="chinese">万 / 亿</option>
+                </select>
+              </SettingRow>
+              <SettingRow label="菜单栏刷新间隔" description="托盘读取用量的间隔，单位分钟。">
+                <input type="number" min={1} max={1440} value={draft.tray_refresh_minutes} onChange={(event) => patch("tray_refresh_minutes", Number(event.target.value))} className={`${inputCls} w-24`} />
+              </SettingRow>
+            </SettingsCard>
+          </div>
         </div>
       )}
 
