@@ -787,3 +787,184 @@ mcp_servers / memories / plugins
 
 **文档基线**：OpenTalos `main` 分支当前实现（2026-12-07）。  
 **维护规则**：菜单、指标口径、API 或存储变更时同步更新本文档。
+
+---
+
+# 10. 菜单、路由与 API 映射
+
+## 10.1 左侧栏
+
+| 菜单 | 路由 | 主要 API / 服务 |
+|---|---|---|
+| 对话 | `/`、`/t/<task_id>` | `/api/tasks`、`/api/tasks/{id}/messages`、`/api/tasks/{id}/stop`、`/api/tasks/{id}/steer` |
+| Agent | `/agents` | `/api/agents`、`/api/agent-platform/*`、外部 Agent supervisor |
+| 订阅 | `/subscriptions` | `/api/m7/subscriptions/*`、OAuth start/complete/cancel |
+| 会话 | `/conversations` | `/api/local-sessions`、`/api/local-sessions/{source}/{id}` |
+| 资源库 | `/resources`、`/skills`、`/mcp`、`/memory`、`/plugins` | `/api/skills`、`/api/mcp/servers`、`/api/memories`、`/api/plugins` |
+| DeepResearch | `/deepresearch` | DeepResearch 独立服务 `:8441` |
+| AgentRL | `/agentrl` | AgentRL 独立服务 `:8420` |
+| Agent 评估 | `/eval` | `/api/eval/cases`、`/api/eval/runs` |
+| 用量 | `/usage` | `/api/model-control/usage*`、`/api/model-control/quotas*` |
+| 运行记录 | `/runs` | `/api/runs`、`/api/runs/{session_id}/report` |
+| 设置 | `/settings` | `/api/settings`、`/api/model-control/*`、`/api/release/*` |
+| 供应商 | `/providers` | `/api/model-control/accounts`、`/models`、`/discover` |
+| Provider 导入 | `/providers/import` | `/api/model-control/import/preview`、`/import` |
+| 路由 | `/routing` | `/api/model-control/routing*` |
+| 路由组 | `/routing-groups` | `/api/model-control/routing-groups` |
+| 网关 | `/gateway` | `/api/model-control/gateway*`、Gateway `:3421/v1` |
+| 隐私与脱敏 | `/privacy` | `/api/m7/privacy/*` |
+| 安全与共享 | `/security` | `/api/m7/access/*`、Gateway keys |
+| Quick Panel | `/quick` | 桌面托盘 / 快捷面板接口（如已启用） |
+
+## 10.2 用量 API 契约
+
+```text
+GET /api/model-control/usage
+  账本总览：accounts / providers / clients / contexts
+
+GET /api/model-control/usage/report
+  start, end, status, agent, model
+  → summary / hourly / daily / heatmap / hourly_series / daily_series
+    / breakdown / filters
+
+GET /api/model-control/usage/requests
+  start, end, status, agent, model, search, limit, offset
+  → requests / total / summary
+
+GET /api/model-control/usage/sessions
+  start, end, agent, model, project, search, limit, offset
+  → summary / filters / daily / hourly / models / projects / sessions
+    / shape / skills / tools / tool_series / metadata_ready
+
+GET /api/model-control/usage/context
+  start, end
+  → agents / gateway_contexts / prompts_available
+
+GET /api/model-control/usage.csv
+  start, end, status, agent, model, provider, account_name, client_name
+  → 当前筛选范围 CSV，纯文本响应
+```
+
+### 10.3 指标测试固定样例
+
+新增/修改指标时必须至少覆盖：
+
+```text
+Token：
+  input=100, output=50, cached=1000, cache_write=20
+  total = 1170
+
+缓存命中率：
+  cached / (input + cached) = 1000 / 1100
+
+费用：
+  custom price 优先；无 custom 时使用默认估值；
+  无价格模型不能显示为已计价 0。
+
+会话活跃：
+  requests at 00:00, 00:03, 00:20
+  active = 3min，20min 间隔不计入。
+
+筛选：
+  同一请求在 time/status/agent/model 任一不匹配时不得进入列表、
+  汇总、图表、CSV。
+```
+
+---
+
+# 11. Spec-kit 任务拆解模板
+
+每个新功能建议生成以下文件：
+
+```text
+specs/<id>-<name>/
+  spec.md        用户故事、菜单归属、指标口径、验收标准
+  plan.md        技术方案、API、存储、前端组件、性能预算
+  data-model.md  表/字段/迁移/索引
+  contracts/     API request/response/error
+  tasks.md       可独立验收的任务
+  quickstart.md  手工验证步骤
+```
+
+## 11.1 需求条目模板
+
+```text
+### FR-<DOMAIN>-<NNN> <标题>
+
+用户故事：
+  作为 <角色>，我希望 <行为>，以便 <价值>。
+
+入口：
+  左侧菜单 / 子标签 / 卡片 / 详情弹窗。
+
+数据来源：
+  Gateway 账本 / 会话日志 / quota_snapshots / trace / 设置。
+
+指标口径：
+  分子、分母、时间边界、缓存是否计入、空值处理。
+
+验收：
+  - 正常数据
+  - 空数据
+  - 失败数据
+  - 筛选组合
+  - CSV/刷新/导出（如适用）
+
+非目标：
+  明确不在本需求范围内的内容。
+```
+
+## 11.2 Definition of Done
+
+- 菜单入口可发现，路由可直达。
+- 数据真实可用，无空壳卡片/按钮。
+- 指标口径写进 spec 并有测试样例。
+- 空状态解释原因，不只是空白。
+- 筛选条件同时作用于列表、汇总、图表和导出。
+- 不泄露密钥、提示词正文和未脱敏数据。
+- 不破坏对话、Agent、资源库和工作台三个独立能力。
+- Python 测试、Web 测试、TypeScript、ESLint 通过。
+- 桌面安装版可启动；CSV 等桌面操作不得导航 WebView。
+
+## 11.3 非功能要求
+
+```text
+性能：
+  用量请求明细接口 p95 < 200ms（本地 5 万条账本规模）
+  报表聚合 p95 < 1s
+  会话列表从 cache 返回 < 500ms
+
+稳定性：
+  会话扫描不得阻塞首屏 API
+  大日志/ zstd / 损坏日志不得导致 500 或页面崩溃
+  刷新周期切换后按新周期执行
+
+安全：
+  密钥不进入日志/CSV/浏览器持久化
+  OAuth 凭证 0600
+  Gateway 访问控制与能力策略不可绕过
+```
+
+---
+
+# 12. 后续 spec-kit 优先级建议
+
+1. 用量指标契约与回归测试（Token、缓存、费用、活跃时长、CSV）。
+2. 会话来源扩展框架（新增 Agent 只需注册 parser + metadata adapter）。
+3. Provider/路由/订阅的端到端契约（OAuth、健康检查、failover）。
+4. 上下文优化建议的可解释性与真实重放。
+5. 隐私脱敏与 Gateway 访问控制的审计闭环。
+6. 桌面原生能力（保存对话框、Quick Panel、快捷键、自动更新）。
+
+---
+
+# 13. 文档索引
+
+- 现有产品规格：`specs/009-product-functional-reference/spec.md`
+- Magpie 对齐基线：`specs/007-magpie-python-parity/`
+- Agent Runtime 基础：`specs/008-agent-runtime-foundation/`
+- 前端入口：`apps/web/app/`
+- API 入口：`apps/api/`
+- Gateway：`packages/gateway/`
+- Agent 平台：`packages/agent_platform/`
+- 数据存储：`packages/storage/`
