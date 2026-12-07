@@ -131,6 +131,10 @@ class LocalSessionService:
                     "input_tokens": 0,
                     "output_tokens": 0,
                     "total_tokens": 0,
+                    # Filled in by the API layer from the usage ledger; null means
+                    # "no usage recorded", never a fake zero (FR-002).
+                    "tokens": None,
+                    "tokens_missing": True,
                     "cost_usd": 0.0,
                     "archived": False,
                     "subagent": False,

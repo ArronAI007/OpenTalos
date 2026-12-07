@@ -26,9 +26,9 @@ contracts/（local-sessions-api、appearance-cache）、quickstart.md
 
 **Purpose**: 让 US1/US2/US4 的测试可以独立起跑。
 
-- [ ] T001 [P] `tests/apps/api/conftest.py`：新增 `local_sessions_api` 夹具（临时 home + 临时 `chat.db` + `LocalSessionService` + 账本），供 US1 使用
-- [ ] T002 [P] `apps/web/lib/session-resume.test.ts`：写出失败用例——五个来源、空 `cwd`、含单引号 `cwd`（`data-model.md` → 继续命令映射）
-- [ ] T003 [P] `apps/web/lib/appearance.test.ts`：写出失败用例——缓存往返、`v` 不匹配回退、字段类型错误回退、`toAppearance` 白名单（`data-model.md` → 外观本地缓存）
+- [x] T001 [P] `tests/apps/api/conftest.py`：新增 `local_sessions_api` 夹具（临时 home + 临时 `chat.db` + `LocalSessionService` + 账本），供 US1 使用
+- [x] T002 [P] `apps/web/lib/session-resume.test.ts`：写出失败用例——五个来源、空 `cwd`、含单引号 `cwd`（`data-model.md` → 继续命令映射）
+- [x] T003 [P] `apps/web/lib/appearance.test.ts`：写出失败用例——缓存往返、`v` 不匹配回退、字段类型错误回退、`toAppearance` 白名单（`data-model.md` → 外观本地缓存）
 
 **Checkpoint**: 三个测试文件就位且为红。
 
@@ -38,8 +38,8 @@ contracts/（local-sessions-api、appearance-cache）、quickstart.md
 
 **Purpose**: 会话 Token 的账本聚合，是 US1 的数据基础。
 
-- [ ] T004 [P] `tests/gateway/test_request_log.py`：断言 `session_tokens_by_session()` 按 `(client_name, session_id)` 聚合、返回 `Σ(input+output)`（不含缓存）、同会话多次导入不重复累加（`data-model.md` → 会话 Token 聚合视图）
-- [ ] T005 `packages/gateway/request_log.py`：实现 `session_tokens_by_session()`（单条 SQL，复用 `source='session'` 与根请求过滤）
+- [x] T004 [P] `tests/gateway/test_request_log.py`：断言 `session_tokens_by_session()` 按 `(client_name, session_id)` 聚合、返回 `Σ(input+output)`（不含缓存）、同会话多次导入不重复累加（`data-model.md` → 会话 Token 聚合视图）
+- [x] T005 `packages/gateway/request_log.py`：实现 `session_tokens_by_session()`（单条 SQL，复用 `source='session'` 与根请求过滤）
 
 **Checkpoint**: 聚合层绿，US1 可以开始。
 
@@ -53,14 +53,14 @@ contracts/（local-sessions-api、appearance-cache）、quickstart.md
 
 ### Tests for User Story 1
 
-- [ ] T006 [P] [US1] `tests/apps/api/test_local_sessions_usage.py`：有账本记录 → `tokens` 正确；无记录 → `tokens=null` + `tokens_missing=true`；同 id 不同来源不串值；重复导入不重复计数（`data-model.md` → 本地会话条目 `tokens`、`tokens_missing`）
+- [x] T006 [P] [US1] `tests/apps/api/test_local_sessions_usage.py`：有账本记录 → `tokens` 正确；无记录 → `tokens=null` + `tokens_missing=true`；同 id 不同来源不串值；重复导入不重复计数（`data-model.md` → 本地会话条目 `tokens`、`tokens_missing`）
 
 ### Implementation for User Story 1
 
-- [ ] T007 [US1] `packages/agent_platform/sessions.py`：`list_sessions_fast()` 返回 `tokens: None` 与 `tokens_missing: true`，保留 `total_tokens` 兼容字段（`data-model.md` → 本地会话条目）
-- [ ] T008 [US1] `apps/api/local_session_routes.py`：从 `GatewayRequestLog.session_tokens_by_session()` 取数，按 `(source_name, session_id)` 合并进 `sessions[]`
-- [ ] T009 [P] [US1] `apps/web/lib/local-sessions-api.ts`：类型补 `tokens: number \| null`、`tokens_missing: boolean`
-- [ ] T010 [US1] `apps/web/app/conversations/page.tsx`：Token 列渲染 `tokens ?? "未知"`，并在全部未知时显示"会话用量索引尚未完成"（`contracts/local-sessions-api.md` §1）
+- [x] T007 [US1] `packages/agent_platform/sessions.py`：`list_sessions_fast()` 返回 `tokens: None` 与 `tokens_missing: true`，保留 `total_tokens` 兼容字段（`data-model.md` → 本地会话条目）
+- [x] T008 [US1] `apps/api/local_session_routes.py`：从 `GatewayRequestLog.session_tokens_by_session()` 取数，按 `(source_name, session_id)` 合并进 `sessions[]`
+- [x] T009 [P] [US1] `apps/web/lib/local-sessions-api.ts`：类型补 `tokens: number \| null`、`tokens_missing: boolean`
+- [x] T010 [US1] `apps/web/app/conversations/page.tsx`：Token 列渲染 `tokens ?? "未知"`，并在全部未知时显示"会话用量索引尚未完成"（`contracts/local-sessions-api.md` §1）
 
 **Checkpoint**: US1 独立可验收（quickstart §3.1）。
 

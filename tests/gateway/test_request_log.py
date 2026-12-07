@@ -359,3 +359,50 @@ def test_usage_summary_counts_root_requests_and_cache_write(tmp_path: Path) -> N
     assert summary["total_tokens"] == 1170 + 10 + 1170
     assert summary["cache_write_tokens"] == 40
     assert summary["cache_hit_rate"] == pytest.approx(2000 / 2210 * 100)
+
+
+# --- 011: session tokens grouped by agent + session id -------------------------
+
+
+def _session_row(row_id: str, *, client_name: str, session_id: str, input_tokens: int, output_tokens: int) -> dict:
+    return {
+        "id": row_id,
+        "created_at": "2026-12-07T10:00:00.000000",
+        "model_requested": "gpt-4o",
+        "model_resolved": "gpt-4o",
+        "provider": "openai",
+        "account_name": client_name,
+        "client_name": client_name,
+        "session_id": session_id,
+        "duration_ms": 1000,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cached_tokens": 1000,
+        "cache_write_tokens": 20,
+        "cost_usd": 0.01,
+    }
+
+
+def test_session_tokens_aggregate_by_agent_and_session(tmp_path: Path) -> None:
+    log = GatewayRequestLog(tmp_path / "gateway.db")
+    log.import_session_usage(
+        [
+            _session_row("r1", client_name="Codex", session_id="s-1", input_tokens=100, output_tokens=50),
+            _session_row("r2", client_name="Codex", session_id="s-1", input_tokens=10, output_tokens=5),
+            _session_row("r3", client_name="Pi", session_id="s-1", input_tokens=7, output_tokens=3),
+        ]
+    )
+
+    tokens = log.session_tokens_by_session()
+
+    assert tokens[("Codex", "s-1")] == 165  # cache reads/writes are not included
+    assert tokens[("Pi", "s-1")] == 10  # same id, different agent does not leak
+
+
+def test_session_tokens_ignore_duplicate_imports(tmp_path: Path) -> None:
+    log = GatewayRequestLog(tmp_path / "gateway.db")
+    row = _session_row("r1", client_name="Codex", session_id="s-1", input_tokens=100, output_tokens=50)
+    log.import_session_usage([row])
+    log.import_session_usage([row])
+
+    assert log.session_tokens_by_session()[("Codex", "s-1")] == 150

@@ -16,6 +16,9 @@ export interface LocalAgentSession {
   input_tokens: number;
   output_tokens: number;
   total_tokens: number;
+  /** Ledger-backed session tokens (input + output); null = no usage recorded. */
+  tokens: number | null;
+  tokens_missing: boolean;
   cost_usd: number | null;
   archived: boolean;
   subagent: boolean;

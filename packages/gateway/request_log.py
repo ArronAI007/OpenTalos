@@ -679,6 +679,22 @@ class GatewayRequestLog:
             "requests": int(tools["requests"] if tools else 0),
         }
 
+    def session_tokens_by_session(self) -> dict[tuple[str, str], int]:
+        """Session tokens keyed by (agent label, session id); cache reads excluded."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT client_name, session_id,"
+                " COALESCE(SUM(input_tokens + output_tokens), 0) AS tokens"
+                " FROM gateway_requests"
+                " WHERE source = 'session' AND parent_request_id IS NULL"
+                " AND session_id IS NOT NULL AND client_name IS NOT NULL"
+                " GROUP BY client_name, session_id"
+            ).fetchall()
+        return {
+            (str(row["client_name"]), str(row["session_id"])): int(row["tokens"] or 0)
+            for row in rows
+        }
+
     def import_session_usage(self, rows: list[dict[str, Any]]) -> int:
         if not rows:
             return 0

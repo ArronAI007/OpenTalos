@@ -94,12 +94,22 @@ export default function ConversationsPage() {
     localStorage.setItem(SOURCE_STORAGE_KEY, sourceId);
   };
 
+  // Every visible session lacks ledger usage: the index has not caught up yet.
+  const usageIndexPending =
+    filtered.length > 0 && filtered.every((session) => session.tokens_missing);
+
   return (
     <section className="p-6">
       <ManagementPageHeader
         title="会话"
         description="浏览并从本机 Agent 的历史会话继续工作。"
       />
+
+      {usageIndexPending && (
+        <p className="mb-3 rounded-lg border border-border bg-surface px-3 py-2 text-xs text-text-secondary">
+          会话用量索引尚未完成：Token 会在下一次导入后显示，当前标记为“Token 未知”。
+        </p>
+      )}
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-1.5" aria-label="Agent 来源">
@@ -217,9 +227,9 @@ function LocalConversationRow({
         {session.user_message_count > 0 && (
           <span>{session.user_message_count} 轮</span>
         )}
-        {session.total_tokens > 0 && (
-          <span>{formatNumber(session.total_tokens)} tokens</span>
-        )}
+        <span title={session.tokens_missing ? "该会话日志没有用量字段，或用量索引尚未完成" : "输入 + 输出 Token（不含缓存）"}>
+          {session.tokens == null ? "Token 未知" : `${formatNumber(session.tokens)} tokens`}
+        </span>
         {subagentCount > 0 && <span>{subagentCount} 个子代理</span>}
       </span>
       <span className="inline-flex items-center justify-end gap-1 text-xs text-text-secondary">
