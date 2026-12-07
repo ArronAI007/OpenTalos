@@ -1468,6 +1468,108 @@ class GatewayRequestLog:
         return result
 
     def usage_summary(self) -> dict[str, Any]:
+        """Rollup-backed overview (014): totals and breakdowns come from usage_hourly.
+
+        `contexts` still reads the ledger because context-window averages/maxima
+        are not part of the hourly rollup (that query only touches rows with a
+        recorded context_window, so it stays cheap).
+        """
+        self.ensure_rollups()
+        with self._connect() as connection:
+            totals = connection.execute(
+                "SELECT COALESCE(SUM(requests), 0) AS requests,"
+                " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
+                " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,"
+                " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COALESCE(SUM(unpriced_requests), 0) AS unpriced_requests"
+                " FROM usage_hourly"
+            ).fetchone()
+            by_account = connection.execute(
+                "SELECT provider, account_name,"
+                " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
+                " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0)"
+                " AS total_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COALESCE(SUM(requests), 0) AS requests"
+                " FROM usage_hourly WHERE ok = 1 AND provider IS NOT NULL"
+                " GROUP BY provider, account_name ORDER BY total_tokens DESC"
+            ).fetchall()
+            by_provider = connection.execute(
+                "SELECT provider,"
+                " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
+                " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0)"
+                " AS total_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COALESCE(SUM(requests), 0) AS requests"
+                " FROM usage_hourly WHERE ok = 1 AND provider IS NOT NULL"
+                " GROUP BY provider ORDER BY total_tokens DESC"
+            ).fetchall()
+            by_client = connection.execute(
+                "SELECT COALESCE(client_name, 'unknown') AS client_name,"
+                " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
+                " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0)"
+                " AS total_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COALESCE(SUM(requests), 0) AS requests"
+                " FROM usage_hourly WHERE ok = 1"
+                " GROUP BY COALESCE(client_name, 'unknown') ORDER BY total_tokens DESC"
+            ).fetchall()
+            by_context = connection.execute(
+                "SELECT model_resolved, provider, account_name,"
+                " COUNT(*) AS requests,"
+                " AVG(input_tokens) AS avg_input_tokens,"
+                " MAX(input_tokens) AS max_input_tokens,"
+                " MAX(context_window) AS context_window"
+                " FROM gateway_requests"
+                " WHERE status = 'ok' AND model_resolved IS NOT NULL"
+                " AND parent_request_id IS NULL"
+                " AND context_window IS NOT NULL AND context_window > 0"
+                " GROUP BY model_resolved, provider, account_name"
+                " ORDER BY requests DESC"
+            ).fetchall()
+
+        input_tokens = int(totals["input_tokens"])
+        cached_tokens = int(totals["cached_tokens"])
+        summary = {
+            "requests": int(totals["requests"]),
+            "input_tokens": input_tokens,
+            "output_tokens": int(totals["output_tokens"]),
+            "cached_tokens": cached_tokens,
+            "cache_write_tokens": int(totals["cache_write_tokens"]),
+            "reasoning_tokens": int(totals["reasoning_tokens"]),
+            "total_tokens": token_total(
+                input_tokens,
+                totals["output_tokens"],
+                cached_tokens,
+                totals["cache_write_tokens"],
+            ),
+            "cache_hit_rate": (
+                cached_tokens / (input_tokens + cached_tokens) * 100
+                if input_tokens + cached_tokens
+                else 0
+            ),
+            "unpriced_requests": int(totals["unpriced_requests"]),
+            "cost_usd": float(totals["cost_usd"] or 0),
+            "accounts": [dict(row) for row in by_account],
+            "providers": [dict(row) for row in by_provider],
+            "clients": [dict(row) for row in by_client],
+            "contexts": [dict(row) for row in by_context],
+        }
+        return _quantize_costs(summary)
+
+    def _usage_summary_raw(self) -> dict[str, Any]:
         with self._connect() as connection:
             totals = connection.execute(
                 "SELECT COUNT(*) AS requests,"
@@ -1540,7 +1642,7 @@ class GatewayRequestLog:
             ).fetchall()
         input_tokens = int(totals["input_tokens"])
         cached_tokens = int(totals["cached_tokens"])
-        return {
+        summary = {
             "requests": int(totals["requests"]),
             "input_tokens": input_tokens,
             "output_tokens": int(totals["output_tokens"]),
@@ -1566,6 +1668,7 @@ class GatewayRequestLog:
             "contexts": [dict(row) for row in by_context],
         }
 
+        return _quantize_costs(summary)
     def export_csv(
         self,
         *,

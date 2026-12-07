@@ -124,7 +124,7 @@ OPENTALOS_DATA_DIR=/tmp/ot-a .venv/bin/python -c "…"   # 见 tests/apps/api �
    - 请求明细（筛选 + limit 100）：p50 ≈ 80ms / p95 ≈ 145ms（目标 < 200ms ✅）
    - 报表聚合（全部 / 30 天）：**p50 ≈ 12ms / p95 ≈ 18ms**（目标 < 1s ✅，014 rollup）
    - 会话聚合（全部）：**p50 ≈ 290ms / p95 ≈ 650ms**（目标 < 1s ✅，014 rollup）
-   - 账本概览（`usage_summary`，未走 rollup）：p50 ≈ 0.6s / p95 ≈ 1.0s
+   - 账本概览（`usage_summary`，014 rollup）：p50 ≈ 37ms / p95 ≈ 45ms（`contexts` 仍读明细，仅覆盖有 context_window 的行）
    - 会话列表：由 `<data>/cache/session-metadata.json` 直接返回，不触发全量解析。
 
    **实现说明（014）**：报表与会话改读小时级聚合表（`usage_hourly`、

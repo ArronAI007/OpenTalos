@@ -41,3 +41,5 @@ description: "Task list for 用量小时级聚合（rollup）"
 - [x] T015 `specs/009-product-functional-reference/spec.md` §7.4：补聚合表名（文档校验通过）
 - [x] T016 `specs/010-usage-metrics-contract/quickstart.md` §4.7：更新 rollup 后的实测数字与一次性建表耗时
 - [x] T017 全量回归：pytest / vitest / eslint / `check_doc_mappings.py`
+- [x] T018 `packages/gateway/request_log.py`：`usage_summary()` 接 rollup（totals/accounts/providers/clients），`contexts` 仍读明细
+- [x] T019 [P] `tests/gateway/test_usage_rollup.py`：`usage_summary` 与逐行一致 + 新增行后追平

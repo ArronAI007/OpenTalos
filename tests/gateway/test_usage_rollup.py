@@ -182,3 +182,14 @@ def test_empty_ledger_is_safe(tmp_path: Path) -> None:
     assert report["summary"]["requests"] == 0
     assert report["hourly"] == []
     assert log.session_usage_report()["session_rows"] == []
+
+
+def test_summary_matches_raw(log: GatewayRequestLog) -> None:
+    assert log.usage_summary() == log._usage_summary_raw()
+
+
+def test_summary_sees_new_rows_after_refresh(log: GatewayRequestLog) -> None:
+    log.usage_summary()
+    record_fixed(log, created_at=TODAY + timedelta(minutes=45), client_name="Pi")
+
+    assert log.usage_summary() == log._usage_summary_raw()
