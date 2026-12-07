@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { render, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { fetchUsageSessions } from "@/lib/model-control-api";
@@ -57,4 +58,48 @@ test("active tab refreshes on every tick", async () => {
 
   rerender(<SessionsPanel refreshTick={1} active />);
   await waitFor(() => expect(fetchUsageSessions).toHaveBeenCalledTimes(2));
+});
+
+const SESSION_ROW = {
+  id: "dsh:session-1",
+  session_id: "session-1",
+  agent: "DeepSeek Harness",
+  source: "dsh",
+  title: "DSH 会话",
+  project: "opentalos",
+  models: ["deepseek-chat"],
+  cwd: "/work",
+  file: "/work/session.jsonl",
+  size_bytes: 1024,
+  requests: 3,
+  tokens: 150,
+  input_tokens: 100,
+  output_tokens: 50,
+  cached_tokens: 0,
+  active_seconds: 60,
+  messages: 6,
+  user_messages: 3,
+  assistant_messages: 3,
+  tool_calls: 1,
+  started_at: "2026-12-07T10:00:00",
+  finished_at: "2026-12-07T10:10:00",
+  cost_usd: 0.01,
+};
+
+test("sessions without a known CLI cannot copy a resume command", async () => {
+  vi.mocked(fetchUsageSessions).mockResolvedValue({
+    ...EMPTY,
+    summary: { ...EMPTY.summary, sessions: 1, tokens: 150, total_tokens: 150 },
+    sessions: [SESSION_ROW],
+    total: 1,
+  });
+
+  render(<SessionsPanel refreshTick={0} active />);
+
+  await userEvent.click((await screen.findAllByText("DSH 会话"))[0]);
+
+  expect((await screen.findAllByText("该来源暂不支持一键继续")).length).toBeGreaterThan(0);
+  for (const button of screen.getAllByRole("button", { name: "❯_" })) {
+    expect(button).toBeDisabled();
+  }
 });

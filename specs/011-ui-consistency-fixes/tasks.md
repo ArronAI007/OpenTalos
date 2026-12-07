@@ -74,11 +74,11 @@ contracts/（local-sessions-api、appearance-cache）、quickstart.md
 
 ### Implementation for User Story 2
 
-- [ ] T011 [US2] `apps/web/lib/session-resume.ts`：实现 `resumeFor(source, sessionId, cwd)`，返回 `{command, reason}`；`pi` 用 `--session`；`dsh`/`workbuddy` 返回 unsupported；`cwd` 空省略 `cd` 段；单引号转义（`data-model.md` → 继续命令映射）
-- [ ] T012 [P] [US2] `apps/web/lib/local-sessions-api.ts`：删除本地 `resumeCommand`，改为从 `session-resume.ts` 重新导出保持兼容
-- [ ] T013 [US2] `apps/web/components/conversations/LocalSessionDetailDialog.tsx`：使用 `resumeFor`；`command === null` 时禁用复制并显示 `reason`
-- [ ] T014 [US2] `apps/web/components/usage/SessionsPanel.tsx`：删除内联映射，改用 `resumeFor`；unsupported 时按钮禁用并给 tooltip
-- [ ] T015 [P] [US2] `apps/web/components/usage/SessionsPanel.test.tsx`：断言 DSH 会话无可用复制命令、Codex 会话命令正确（`data-model.md` → 继续命令映射）
+- [x] T011 [US2] `apps/web/lib/session-resume.ts`：实现 `resumeFor(source, sessionId, cwd)`，返回 `{command, reason}`；`pi` 用 `--session`；`dsh`/`workbuddy` 返回 unsupported；`cwd` 空省略 `cd` 段；单引号转义（`data-model.md` → 继续命令映射）
+- [x] T012 [P] [US2] `apps/web/lib/local-sessions-api.ts`：删除本地 `resumeCommand`，改为从 `session-resume.ts` 重新导出保持兼容
+- [x] T013 [US2] `apps/web/components/conversations/LocalSessionDetailDialog.tsx`：使用 `resumeFor`；`command === null` 时禁用复制并显示 `reason`
+- [x] T014 [US2] `apps/web/components/usage/SessionsPanel.tsx`：删除内联映射，改用 `resumeFor`；unsupported 时按钮禁用并给 tooltip
+- [x] T015 [P] [US2] `apps/web/components/usage/SessionsPanel.test.tsx`：断言 DSH 会话无可用复制命令、Codex 会话命令正确（`data-model.md` → 继续命令映射）
 
 **Checkpoint**: US2 独立可验收（quickstart §3.2）。
 

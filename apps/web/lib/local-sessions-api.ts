@@ -1,5 +1,7 @@
 import { API_URL } from "./api";
 
+import { resumeFor } from "./session-resume";
+
 export interface LocalAgentSession {
   id: string;
   source: string;
@@ -81,8 +83,5 @@ export async function getLocalAgentSession(
 }
 
 export function resumeCommand(source: string, sessionId: string): string {
-  if (source === "codex") return `codex resume ${sessionId}`;
-  if (source === "claude-code") return `claude --resume ${sessionId}`;
-  if (source === "pi") return `pi --session ${sessionId}`;
-  return "";
+  return resumeFor(source, sessionId, null).command ?? "";
 }

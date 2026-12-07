@@ -4,10 +4,10 @@ import { useEffect, useState } from "react";
 
 import {
   getLocalAgentSession,
-  resumeCommand,
   type LocalAgentSession,
   type LocalAgentSessionDetail,
 } from "@/lib/local-sessions-api";
+import { resumeFor } from "@/lib/session-resume";
 import { copyText } from "@/lib/clipboard";
 import {
   CopyIcon,
@@ -51,7 +51,8 @@ export function LocalSessionDetailDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const command = resumeCommand(session.source, session.session_id);
+  const resumePlan = resumeFor(session.source, session.session_id, session.cwd);
+  const command = resumePlan.command;
   const current = detail ?? session;
 
   const copyResume = async () => {
@@ -106,7 +107,7 @@ export function LocalSessionDetailDialog({
               </p>
             )}
           </div>
-          {command && (
+          {command ? (
             <button
               type="button"
               onClick={() => void copyResume()}
@@ -116,6 +117,10 @@ export function LocalSessionDetailDialog({
               {copied ? <TerminalIcon width={13} height={13} /> : <CopyIcon width={13} height={13} />}
               {copied ? "已复制" : "继续命令"}
             </button>
+          ) : (
+            <span className="text-xs text-text-secondary" title="不会猜测该来源的 CLI 语法">
+              {resumePlan.reason}
+            </span>
           )}
           <button
             type="button"
