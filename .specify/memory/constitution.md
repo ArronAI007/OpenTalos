@@ -1,18 +1,14 @@
 <!--
 Sync Impact Report
-- Version change: TEMPLATE (unratified) → 1.0.0
-- Modified principles: none (first-time ratification, not a rename)
-- Added principles:
-  - I. 测试驱动开发（TDD，不可协商）
-  - II. 代码规范一致性（ESLint / 统一代码风格）
-  - III. 输入必须校验
-  - IV. 简洁至上，拒绝过度工程（YAGNI）
-  - V. 接口文档完整性
-- Added sections: 技术栈与质量门禁 (Quality Gates), 开发工作流 (Development Workflow), Governance
+- Version change: 1.0.0 → 1.1.0
+- Modified principles:
+  - IV. 简洁至上，拒绝过度工程（YAGNI） → IV. 可读性优先，拒绝过度工程（YAGNI）
+- Added principles: none (I. TDD, II. 代码规范一致性, III. 输入必须校验, V. 接口文档完整性 unchanged)
+- Added sections: none
 - Removed sections: none
-- Deferred placeholders: none — all template slots filled with concrete content derived from the
-  user's stated principles plus existing repo context (user's global coding-style/testing/
-  git-workflow rules, this project's CLAUDE.md, and conventions already practiced in-session).
+- Bump rationale: MINOR — 原则 IV 的约束被实质性扩展（可读性成为首要权衡标准），未删除或
+  不兼容地重新定义任何既有原则。
+- Deferred placeholders: none — 全部模板占位符已填充为具体内容。
 - Templates requiring follow-up: none checked in this pass — dependent Spec Kit commands
   (speckit-plan/speckit-tasks/speckit-implement) read this constitution at runtime; no edits made
   to them per this command's scope guard.
@@ -48,13 +44,17 @@ Sync Impact Report
 **理由**：系统边界是故障和安全漏洞最常发生的位置；内部数据重复校验则是不必要的过度防御，与原则 IV 的
 "拒绝过度工程"互为补充，二者共同划定校验应该发生在哪里、不应该发生在哪里。
 
-### IV. 简洁至上，拒绝过度工程（YAGNI）
-只实现当前需求明确要求的功能，不为假设中的未来需求预留抽象、配置项或灵活性。只被使用一次的逻辑不做抽象
-封装；三行相似代码优于一个过早的抽象。修改既有代码时只改动任务所需的部分，不顺手重构无关代码。文件保持
-短小聚焦（典型 200-400 行，最多 800 行），函数保持单一职责（通常 <50 行）。
+### IV. 可读性优先，拒绝过度工程（YAGNI）
+可读性是设计取舍的第一优先级：命名必须表达意图，控制流必须直白，禁止炫技式写法（过度嵌套的三元表达式、
+动态元编程、难以追踪的隐式副作用）。当“优雅抽象”与“一眼能读懂”冲突时，选择一眼能读懂。
+
+在此基础上拒绝过度工程：只实现当前需求明确要求的功能，不为假设中的未来需求预留抽象、配置项或灵活性；
+只被使用一次的逻辑不做抽象封装；三行相似代码优于一个过早的抽象。修改既有代码时只改动任务所需的部分，
+不顺手重构无关代码。文件保持短小聚焦（典型 200-400 行，最多 800 行），函数保持单一职责（通常 <50 行）。
 
 **理由**：代码的可读性和可维护性来自于它能被完整地放进一个人（或一次 AI 推理）的工作记忆里；过早引入的
-灵活性往往猜错方向，之后要么被废弃、要么成为后来者理解代码的负担。
+灵活性往往猜错方向，之后要么被废弃、要么成为后来者理解代码的负担。可读性优先与拒绝过度工程指向同一个
+目标——让下一个读代码的人（或代理）以最低成本确认“这段代码做了什么、为什么这样做”。
 
 ### V. 接口文档完整性
 所有对外暴露的接口（HTTP API 路由、对外函数/类的公共方法、CLI 命令）必须有文档说明其用途、参数、返回值
@@ -94,4 +94,4 @@ Sync Impact Report
 
 所有代码评审/合并前需要对照本宪法做一次合规性检查；复杂度的引入必须在评审中给出明确理由（对应原则 IV）。
 
-**Version**: 1.0.0 | **Ratified**: 2026-10-13 | **Last Amended**: 2026-10-13
+**Version**: 1.1.0 | **Ratified**: 2026-10-13 | **Last Amended**: 2026-12-07
