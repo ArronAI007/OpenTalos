@@ -113,11 +113,26 @@ OPENTALOS_DATA_DIR=/tmp/ot-a .venv/bin/python -c "…"   # 见 tests/apps/api �
 
 1. 预置一份 zstd 压缩会话、一份截断 JSON、一份无 usage 字段的会话。
    - 期望：列表仍可打开；坏会话单独标记；用量页不整体失败。
-2. 账本插入 5 万行后切换筛选（2026-12-07 实测，本机、合成数据、单次 5 轮取 p95）。
-   - 请求明细（筛选 + limit 100）：**p50 49ms / p95 57ms**（目标 < 200ms ✅）
-   - 报表聚合（30 天窗口）：**p50 880ms / p95 943ms**（目标 < 1s ✅）
-   - CSV 导出（筛选后全量）：p50 1140ms / p95 1302ms（无硬性目标，行集合正确性见 §4.2）
+2. 账本插入 5 万行后切换筛选。用 `scripts/bench_usage.py` 复现（本机、合成数据、
+   5.5 万行密集分布在一小时内，取 5 轮 p50/p95）：
+
+   ```bash
+   .venv/bin/python scripts/bench_usage.py --rows 55000 --runs 5
+   ```
+
+   - 请求明细（筛选 + limit 100）：p50 ≈ 70ms / p95 ≈ 110ms（目标 < 200ms ✅）
+   - 报表聚合（全部 / 30 天）：p50 ≈ 1.1s / p95 ≈ 1.4s（目标 < 1s ❌）
+   - 会话聚合（全部）：p50 ≈ 1.5s / p95 ≈ 1.6s（目标 < 1s ❌）
+   - 账本概览（`usage_summary`）：p50 ≈ 0.6s / p95 ≈ 1.0s
    - 会话列表：由 `<data>/cache/session-metadata.json` 直接返回，不触发全量解析。
+
+   **已知性能缺口**：报表与会话聚合在 5 万行密集分布时仍高于 1s。2026-12 已做
+   （① 报表的 `daily` / `daily_series` 从 `hourly_series` 派生，少两次全表聚合；
+   ② 会话聚合删除 API 未消费的 `daily` / `hourly` / `models` / `tools` 查询；
+   ③ 试过覆盖索引，实测反而更慢，已回退），剩余成本主要是
+   `session_rows` / `session_daily` / `session_hourly` / `session_active` 四类
+   逐会话分组。要稳定低于 1s 需要引入小时级 rollup 表（写入时增量维护，查询直接
+   读聚合结果），作为后续独立特性。
 
 ## 5. 回归出口标准
 

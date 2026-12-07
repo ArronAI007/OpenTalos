@@ -454,6 +454,58 @@ class GatewayRequestLog:
                 " ORDER BY total_tokens DESC LIMIT 50",
                 values,
             ).fetchall()
+        hourly_series = [dict(row) for row in grouped_series("substr(created_at, 1, 13)")]
+
+        # Derive the other two views from the hourly series instead of scanning
+        # the ledger again (55k rows: two fewer full aggregations).
+        daily_map: dict[str, dict[str, Any]] = {}
+        daily_series_map: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+        for row in hourly_series:
+            day = row["bucket"][:10]
+            bucket = daily_map.setdefault(
+                day,
+                {
+                    "bucket": day,
+                    "requests": 0,
+                    "total_tokens": 0,
+                    "output_tokens": 0,
+                    "cached_tokens": 0,
+                    "duration_ms": 0,
+                    "cost_usd": 0.0,
+                },
+            )
+            for key in ("requests", "total_tokens", "output_tokens", "cached_tokens", "duration_ms"):
+                bucket[key] += int(row[key])
+            bucket["cost_usd"] += float(row["cost_usd"] or 0)
+
+            series_key = (day, row["model_resolved"], row["provider"], row["client_name"])
+            series = daily_series_map.setdefault(
+                series_key,
+                {
+                    "bucket": day,
+                    "model_resolved": row["model_resolved"],
+                    "provider": row["provider"],
+                    "client_name": row["client_name"],
+                    "requests": 0,
+                    "total_tokens": 0,
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "cached_tokens": 0,
+                    "duration_ms": 0,
+                    "cost_usd": 0.0,
+                },
+            )
+            for key in ("requests", "total_tokens", "input_tokens", "output_tokens", "cached_tokens", "duration_ms"):
+                series[key] += int(row[key])
+            series["cost_usd"] += float(row["cost_usd"] or 0)
+
+        hourly = aggregate("substr(created_at, 1, 13)")
+        daily = [daily_map[key] for key in sorted(daily_map)]
+        daily_series = [
+            daily_series_map[key]
+            for key in sorted(daily_series_map, key=lambda key: (key[0], key[1] or "", key[2] or "", key[3] or ""))
+        ]
+
         total_in = int(summary["input_tokens"])
         cached = int(summary["cached_tokens"])
         return {
@@ -480,11 +532,11 @@ class GatewayRequestLog:
                     cached / (total_in + cached) * 100 if total_in + cached else 0
                 ),
             },
-            "hourly": aggregate("substr(created_at, 1, 13)"),
-            "daily": aggregate("substr(created_at, 1, 10)"),
+            "hourly": hourly,
+            "daily": daily,
             "heatmap": [dict(row) for row in heat_rows],
-            "daily_series": grouped_series("substr(created_at, 1, 10)"),
-            "hourly_series": grouped_series("substr(created_at, 1, 13)"),
+            "daily_series": daily_series,
+            "hourly_series": hourly_series,
             "breakdown": [dict(row) for row in breakdown_rows],
             "filters": {
                 "agents": [row["client_name"] for row in filter_agents],
@@ -593,30 +645,6 @@ class GatewayRequestLog:
                 " GROUP BY session_id, client_name, model_resolved, provider, account_name",
                 values,
             ).fetchall()
-            daily = connection.execute(
-                "SELECT substr(created_at, 1, 10) AS day,"
-                " COUNT(*) AS requests,"
-                " COUNT(DISTINCT session_id) AS sessions,"
-                " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
-                " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
-                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
-                " COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,"
-                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
-                " COALESCE(SUM(duration_ms), 0) AS duration_ms"
-                f" FROM gateway_requests{where}"
-                " GROUP BY substr(created_at, 1, 10) ORDER BY day",
-                values,
-            ).fetchall()
-            hourly = connection.execute(
-                "SELECT strftime('%w', created_at) AS weekday,"
-                " CAST(substr(created_at, 12, 2) AS INTEGER) AS hour,"
-                " COUNT(*) AS requests,"
-                " COUNT(DISTINCT session_id) AS sessions,"
-                " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0) AS total_tokens"
-                f" FROM gateway_requests{where}"
-                " GROUP BY weekday, hour ORDER BY weekday, hour",
-                values,
-            ).fetchall()
             session_daily = connection.execute(
                 "SELECT session_id, client_name AS agent, substr(created_at, 1, 10) AS day,"
                 " COUNT(*) AS requests,"
@@ -654,29 +682,11 @@ class GatewayRequestLog:
                 " GROUP BY session_id, client_name, weekday, hour",
                 values,
             ).fetchall()
-            models = connection.execute(
-                "SELECT model_resolved, provider,"
-                " COUNT(*) AS requests, COUNT(DISTINCT session_id) AS sessions,"
-                " COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens,"
-                " COALESCE(SUM(cost_usd), 0) AS cost_usd"
-                f" FROM gateway_requests{where}"
-                " GROUP BY model_resolved, provider ORDER BY total_tokens DESC",
-                values,
-            ).fetchall()
-            tools = connection.execute(
-                "SELECT COUNT(*) AS requests FROM gateway_requests"
-                f"{where}",
-                values,
-            ).fetchone()
         return {
             "session_rows": [dict(row) for row in rows],
-            "daily": [dict(row) for row in daily],
-            "hourly": [dict(row) for row in hourly],
-            "models": [dict(row) for row in models],
             "session_daily": [dict(row) for row in session_daily],
             "session_hourly": [dict(row) for row in session_hourly],
             "session_active": [dict(row) for row in session_active],
-            "requests": int(tools["requests"] if tools else 0),
         }
 
     def session_tokens_by_session(self) -> dict[tuple[str, str], int]:
