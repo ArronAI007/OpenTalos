@@ -898,7 +898,7 @@ export default function UsagePage() {
                 <tr className="border-b border-border text-left text-xs text-text-secondary">
                   <th className="px-4 py-2 font-medium">账号</th>
                   <th className="px-3 py-2 font-medium">窗口</th>
-                  <th className="px-3 py-2 font-medium">余额</th>
+                  <th className="px-3 py-2 font-medium">额度</th>
                   <th className="px-3 py-2 font-medium">重置时间</th>
                   <th className="px-4 py-2 font-medium">读取时间</th>
                 </tr>
@@ -946,7 +946,7 @@ export default function UsagePage() {
                 <tr className="border-b border-border text-left text-xs text-text-secondary">
                   <th className="px-4 py-2 font-medium">账号</th>
                   <th className="px-3 py-2 font-medium">窗口</th>
-                  <th className="px-3 py-2 font-medium">余额</th>
+                  <th className="px-3 py-2 font-medium">额度</th>
                   <th className="px-4 py-2 font-medium">读取时间</th>
                 </tr>
               </thead>

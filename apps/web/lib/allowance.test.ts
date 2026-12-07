@@ -26,3 +26,23 @@ describe("allowanceValue", () => {
     });
   });
 });
+
+describe("allowanceValue for wallet balances", () => {
+  test("balance windows always show the remaining amount", () => {
+    const quota = { remaining: 65.91, limit_value: 65.91, unit: "CNY", window_name: "balance:CNY" };
+    expect(allowanceValue(quota, "used")).toEqual({
+      value: "65.91 CNY",
+      detail: "Provider 余额",
+    });
+    expect(allowanceValue(quota, "left")).toEqual({
+      value: "65.91 CNY",
+      detail: "Provider 余额",
+    });
+  });
+
+  test("plan windows still honour used/left", () => {
+    const quota = { remaining: 30, limit_value: 100, unit: "USD", window_name: "5h" };
+    expect(allowanceValue(quota, "used").value).toBe("70 USD");
+    expect(allowanceValue(quota, "left").value).toBe("30 USD");
+  });
+});

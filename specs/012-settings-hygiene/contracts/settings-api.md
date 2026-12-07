@@ -74,6 +74,7 @@
 | `used` | `limit_value - remaining` | `剩余 {remaining} {unit}` |
 | `left` | `remaining` | `上限 {limit_value} {unit}` |
 | 任一侧缺省/`limit_value<=0` | `remaining` | `未记录上限` |
+| `window_name` 以 `balance` 开头（Provider 余额） | `remaining` | `Provider 余额`（钱包快照的 `limit == remaining`，按已用计会恒为 0） |
 
 ## 7. 变更影响面
 
