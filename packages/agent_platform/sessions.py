@@ -32,6 +32,8 @@ _SOURCE_NAMES = {
     "codex": "Codex",
     "claude-code": "Claude Code",
     "pi": "Pi",
+    "dsh": "DeepSeek Harness",
+    "workbuddy": "WorkBuddy",
 }
 
 
@@ -57,6 +59,10 @@ class LocalSessionService:
             sessions.extend(self._claude_summaries())
         if "pi" in allowed:
             sessions.extend(self._pi_summaries())
+        if "dsh" in allowed:
+            sessions.extend(self._dsh_summaries())
+        if "workbuddy" in allowed:
+            sessions.extend(self._workbuddy_summaries())
 
         source_counts: dict[str, int] = {}
         for item in sessions:
@@ -110,6 +116,22 @@ class LocalSessionService:
             if path is None:
                 raise LocalSessionNotFoundError("session not found")
             summary, messages = self._parse_claude(path, include_messages=True)
+        elif source == "dsh":
+            path = next(
+                (p for p in self._files(self.home / ".dsh" / "sessions", "*.jsonl.zstd") if self._id_from_path(p) == safe_id),
+                None,
+            )
+            if path is None:
+                raise LocalSessionNotFoundError("session not found")
+            summary, messages = self._parse_dsh(path, include_messages=True)
+        elif source == "workbuddy":
+            path = self._find_file(
+                self.home / ".workbuddy" / "projects",
+                f"{safe_id}.jsonl",
+            )
+            if path is None:
+                raise LocalSessionNotFoundError("session not found")
+            summary, messages = self._parse_workbuddy(path, include_messages=True)
         else:
             path = self._find_file(
                 self.home / ".pi" / "agent" / "sessions",
@@ -228,6 +250,115 @@ class LocalSessionService:
                 continue
             summaries.append(summary)
         return self._deduplicate(summaries)
+
+    def _dsh_summaries(self) -> list[dict[str, Any]]:
+        summaries = []
+        for path in self._files(self.home / ".dsh" / "sessions", "*.jsonl.zstd"):
+            try:
+                summary = self._cached_summary("dsh", path, lambda path=path: self._parse_dsh(path, include_messages=False)[0])
+            except OSError:
+                continue
+            summaries.append(summary)
+        return self._deduplicate(summaries)
+
+    def _workbuddy_summaries(self) -> list[dict[str, Any]]:
+        summaries = []
+        for path in self._files(self.home / ".workbuddy" / "projects", "*.jsonl"):
+            try:
+                summary = self._cached_summary("workbuddy", path, lambda path=path: self._parse_workbuddy(path, include_messages=False)[0])
+            except OSError:
+                continue
+            summaries.append(summary)
+        return self._deduplicate(summaries)
+
+    def _parse_dsh(self, path: Path, *, include_messages: bool) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        messages: list[dict[str, Any]] = []
+        session_id = self._id_from_path(path)
+        if session_id is None:
+            raise OSError(f"cannot determine DSH session id: {path}")
+        cwd = None
+        model = None
+        created = None
+        input_tokens = output_tokens = total_tokens = 0
+        cost_usd = 0.0
+        user_count = 0
+        first_user = ""
+        for row in _json_lines(path):
+            kind = row.get("type")
+            data = row.get("data")
+            stamp = _epoch_iso(row.get("time")) if row.get("time") else None
+            if kind == "session" and isinstance(data, dict):
+                cwd = _text(data.get("cwd")) or cwd
+                created = _epoch_iso(row.get("createdAt")) if row.get("createdAt") else created
+            elif kind == "request/header" and isinstance(data, dict):
+                header = data.get("header")
+                config = header.get("config") if isinstance(header, dict) else None
+                if isinstance(config, dict):
+                    model = _text(config.get("model")) or model
+            elif kind == "user/message" and isinstance(data, dict):
+                text = _text(data.get("text")) or _content_text(data.get("content"), role="user")
+                text = _clean_prompt(text)
+                if text:
+                    user_count += 1
+                    first_user = first_user or text
+                    if include_messages:
+                        messages.append({"role": "user", "content": text, "timestamp": stamp})
+            elif kind == "assistant/message" and isinstance(data, dict):
+                if include_messages:
+                    text = _content_text((data.get("message") or {}).get("content"))
+                    if text:
+                        messages.append({"role": "assistant", "content": text, "timestamp": stamp})
+                usage = data.get("usage")
+                if isinstance(usage, dict):
+                    input_tokens += _int(usage.get("inputTokens"))
+                    output_tokens += _int(usage.get("outputTokens"))
+                    total_tokens += _int(usage.get("totalTokens"))
+        title = _title_from_text(first_user) or f"DeepSeek Harness 会话 {session_id[:8]}"
+        return _summary(source="dsh", session_id=session_id, title=title, preview=_preview(first_user) or title, cwd=cwd, updated_at=_mtime_iso(path), message_count=len(messages) if include_messages else None, user_message_count=user_count, model=model, input_tokens=input_tokens, output_tokens=output_tokens, total_tokens=total_tokens, cost_usd=cost_usd, archived=False, created_at=created), messages
+
+    def _parse_workbuddy(self, path: Path, *, include_messages: bool) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        messages: list[dict[str, Any]] = []
+        session_id = self._id_from_path(path)
+        if session_id is None:
+            raise OSError(f"cannot determine WorkBuddy session id: {path}")
+        cwd = None
+        model = None
+        title = ""
+        user_count = 0
+        first_user = ""
+        input_tokens = output_tokens = total_tokens = 0
+        for row in _json_lines(path):
+            kind = row.get("type")
+            stamp = _epoch_iso(row.get("timestamp")) if row.get("timestamp") else None
+            if kind == "ai-title":
+                title = _text(row.get("aiTitle")) or title
+                cwd = _text(row.get("cwd")) or cwd
+            elif kind == "file-history-snapshot":
+                cwd = _text(row.get("cwd")) or cwd
+            elif kind == "message":
+                role = row.get("role")
+                provider = row.get("providerData")
+                if isinstance(provider, dict):
+                    model = _text(provider.get("model")) or model
+                    usage = provider.get("rawUsage")
+                    if isinstance(usage, dict):
+                        cached = _int((usage.get("prompt_tokens_details") or {}).get("cached_tokens")) if isinstance(usage.get("prompt_tokens_details"), dict) else 0
+                        input_tokens += max(0, _int(usage.get("prompt_tokens")) - cached)
+                        output_tokens += _int(usage.get("completion_tokens"))
+                        total_tokens += _int(usage.get("total_tokens"))
+                if role not in {"user", "assistant"}:
+                    continue
+                text = _content_text(row.get("content"), role=str(role or "user"))
+                text = _clean_prompt(text)
+                if not text:
+                    continue
+                if role == "user":
+                    user_count += 1
+                    first_user = first_user or text
+                if include_messages:
+                    messages.append({"role": role, "content": text, "timestamp": stamp})
+        title = title or _title_from_text(first_user) or f"WorkBuddy 会话 {session_id[:8]}"
+        return _summary(source="workbuddy", session_id=session_id, title=title, preview=_preview(first_user) or title, cwd=cwd, updated_at=_mtime_iso(path), message_count=len(messages) if include_messages else None, user_message_count=user_count, model=model, input_tokens=input_tokens, output_tokens=output_tokens, total_tokens=total_tokens, cost_usd=0.0, archived=False), messages
 
     def _parse_codex(
         self,
@@ -559,7 +690,7 @@ class LocalSessionService:
 
     @staticmethod
     def _id_from_path(path: Path) -> str | None:
-        match = _SESSION_ID.search(path.stem)
+        match = _SESSION_ID.search(str(path))
         return match.group(1).lower() if match else None
 
     @staticmethod
@@ -618,18 +749,23 @@ def _summary(
 
 def _json_lines(path: Path) -> Iterator[dict[str, Any]]:
     try:
-        with path.open("r", encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                text = line.strip()
-                if not text:
-                    continue
-                try:
-                    row = json.loads(text)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(row, dict):
-                    yield row
-    except FileNotFoundError:
+        if path.suffix == ".zstd":
+            import zstandard
+            payload = zstandard.ZstdDecompressor().stream_reader(path.open("rb")).read()
+            lines = payload.decode("utf-8", errors="replace").splitlines()
+        else:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        for line in lines:
+            text = line.strip()
+            if not text:
+                continue
+            try:
+                row = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict):
+                yield row
+    except (FileNotFoundError, OSError, ImportError):
         return
 
 
@@ -708,6 +844,16 @@ def _claude_usage_totals(value: Any) -> tuple[int, int]:
         output_tokens += _int(usage.get("outputTokens"))
         output_tokens += _int(usage.get("thinkingTokens"))
     return input_tokens, output_tokens
+
+
+def _epoch_iso(value: Any) -> str | None:
+    try:
+        number = float(value)
+        if number > 10_000_000_000:
+            number /= 1000
+        return datetime.fromtimestamp(number, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+    except (TypeError, ValueError, OSError):
+        return None
 
 
 def _latest_iso(*values: str | None) -> str:
