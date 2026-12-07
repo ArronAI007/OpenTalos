@@ -14,6 +14,7 @@ import pytest  # noqa: E402
 
 from local_session_routes import create_local_session_router  # noqa: E402
 from model_control import create_model_control_router  # noqa: E402
+from settings_routes import create_settings_router  # noqa: E402
 from model_platform.control_plane import ControlPlaneStore  # noqa: E402
 
 from agent_platform.sessions import LocalSessionService  # noqa: E402
@@ -104,3 +105,24 @@ async def local_sessions_api(tmp_path: Path, monkeypatch):
         base_url="http://test",
     ) as client:
         yield LocalSessionsApi(client, home, log)
+
+
+class SettingsApi:
+    def __init__(self, client: httpx.AsyncClient, store: ControlPlaneStore) -> None:
+        self.client = client
+        self.store = store
+
+
+@pytest.fixture
+async def settings_api(tmp_path: Path):
+    from fastapi import FastAPI
+
+    db_path = tmp_path / "chat.db"
+    store = ControlPlaneStore(db_path)
+    app = FastAPI()
+    app.include_router(create_settings_router(store))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        yield SettingsApi(client, store)

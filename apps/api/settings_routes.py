@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from model_platform.app_settings import AppSettingsStore
+from model_platform.app_settings import AppSettingsStore, unknown_keys
 from model_platform.control_plane import ControlPlaneStore, ControlPlaneValidationError
 
 
@@ -58,10 +58,17 @@ def create_settings_router(store: ControlPlaneStore) -> APIRouter:
 
     @router.post("/import")
     async def import_settings(body: SettingsImport) -> dict:
+        ignored = unknown_keys(body.settings)
         try:
-            return {"settings": settings.replace(body.settings)}
+            replaced = settings.replace(body.settings)
         except ControlPlaneValidationError as error:
             raise HTTPException(400, str(error)) from error
+        return {
+            "ok": True,
+            "applied": len(replaced),
+            "ignored": ignored,
+            "settings": replaced,
+        }
 
     @router.post("/proxy-test")
     async def proxy_test(body: ProxyTestBody) -> dict:

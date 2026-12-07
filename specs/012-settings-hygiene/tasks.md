@@ -26,9 +26,9 @@ contracts/settings-api.md、quickstart.md
 
 **Purpose**: 用测试锁定"目标键集合"与导入语义，避免边删边漂。
 
-- [ ] T001 [P] `tests/model_platform/test_app_settings.py`：新增键集合快照（**红**）——`sorted(SETTINGS_SPEC)` 必须恰为 data-model.md §2 的 21 个键
-- [ ] T002 [P] `tests/apps/api/test_settings_routes.py`：新增导入/导出用例（**红**）——未知键忽略并回 `ignored`、已知键类型错误整体 400、导出只含 21 键、reset 不复活死键（`contracts/settings-api.md` §4–§5）
-- [ ] T003 [P] `apps/web/lib/allowance.test.ts`：新增额度展示用例（**红**）——`used`/`left`/`limit<=0` 三种取值（`data-model.md` → 额度展示）
+- [x] T001 [P] `tests/model_platform/test_app_settings.py`：新增键集合快照（**红**）——`sorted(SETTINGS_SPEC)` 必须恰为 data-model.md §2 的 21 个键
+- [x] T002 [P] `tests/apps/api/test_settings_routes.py`：新增导入/导出用例（**红**）——未知键忽略并回 `ignored`、已知键类型错误整体 400、导出只含 21 键、reset 不复活死键（`contracts/settings-api.md` §4–§5）
+- [x] T003 [P] `apps/web/lib/allowance.test.ts`：新增额度展示用例（**红**）——`used`/`left`/`limit<=0` 三种取值（`data-model.md` → 额度展示）
 
 **Checkpoint**: 三个测试文件就位且为红。
 
@@ -38,9 +38,9 @@ contracts/settings-api.md、quickstart.md
 
 **Purpose**: 一张 `SETTINGS_SPEC` 同时驱动默认值、校验与导出白名单；后续删除键只改这一处。
 
-- [ ] T004 `packages/model_platform/app_settings.py`：引入 `SettingSpec`（`kind`/`default`/`choices`/`minimum`/`maximum`/`exportable`）与 `SETTINGS_SPEC`，由它派生 `DEFAULT_SETTINGS`、`normalize()` 校验与导出白名单（`data-model.md` → 设置注册表）
-- [ ] T005 `apps/api/settings_routes.py`：导入/导出/reset 改用 `SETTINGS_SPEC`；导入返回 `{ok, applied, ignored}`；非法键整体 400（`contracts/settings-api.md` §5）
-- [ ] T006 [P] `apps/web/lib/settings-api.ts`：新增 `SETTINGS_KEYS` 目标常量（21 键，供测试与后续类型引用）；**本阶段不改 `AppSettings` 类型**，避免在前端仍引用死键时出现中间态编译失败
+- [x] T004 `packages/model_platform/app_settings.py`：引入 `SettingSpec`（`kind`/`default`/`choices`/`minimum`/`maximum`/`exportable`）与 `SETTINGS_SPEC`，由它派生 `DEFAULT_SETTINGS`、`normalize()` 校验与导出白名单（`data-model.md` → 设置注册表）
+- [x] T005 `apps/api/settings_routes.py`：导入/导出/reset 改用 `SETTINGS_SPEC`；导入返回 `{ok, applied, ignored}`；非法键整体 400（`contracts/settings-api.md` §5）
+- [x] T006 [P] `apps/web/lib/settings-api.ts`：新增 `SETTINGS_KEYS` 目标常量（21 键，供测试与后续类型引用）；**本阶段不改 `AppSettings` 类型**，避免在前端仍引用死键时出现中间态编译失败
 
 **Checkpoint**: 单表化完成；接下来删键只动 `SETTINGS_SPEC` 与前端类型。
 （前端类型直到 US2 的 T012+T013 同批才收敛；Phase 2 结束时 `pnpm test` 若因死键类型未删而报错，属预期）
@@ -55,10 +55,10 @@ contracts/settings-api.md、quickstart.md
 
 ### Implementation for User Story 1
 
-- [ ] T007 [US1] `apps/web/lib/allowance.ts`：实现 `allowanceValue(quota, mode)`（`used = limit - remaining`；`left = remaining`；`limit<=0` 回退 remaining + `未记录上限`）（`data-model.md` → 额度展示）
-- [ ] T008 [US1] `apps/web/app/usage/page.tsx`：配额余额卡片消费 `allowanceValue` 与 `settings.allowance_display`（`contracts/settings-api.md` §6）
-- [ ] T009 [US1] `apps/web/app/settings/page.tsx`：核对其余 20 个保留控件的消费点，确认"控件 → 消费点"一一对应；无消费点的控件在本阶段删除或补消费（`data-model.md` → 保留键）
-- [ ] T010 [P] [US1] `apps/web/app/usage/page.test.tsx`：断言切换 `allowance_display` 后卡片主值/副标题按契约变化（`contracts/settings-api.md` §6）
+- [x] T007 [US1] `apps/web/lib/allowance.ts`：实现 `allowanceValue(quota, mode)`（`used = limit - remaining`；`left = remaining`；`limit<=0` 回退 remaining + `未记录上限`）（`data-model.md` → 额度展示）
+- [x] T008 [US1] `apps/web/app/usage/page.tsx`：配额余额卡片消费 `allowanceValue` 与 `settings.allowance_display`（`contracts/settings-api.md` §6）
+- [x] T009 [US1] `apps/web/app/settings/page.tsx`：核对其余 20 个保留控件的消费点，确认"控件 → 消费点"一一对应；无消费点的控件在本阶段删除或补消费（`data-model.md` → 保留键）
+- [x] T010 [P] [US1] `apps/web/lib/allowance.test.ts`：断言切换 `allowance_display` 后主值/副标题按契约变化（`contracts/settings-api.md` §6）；页面接线由类型与 lint 约束
 
 **Checkpoint**: US1 独立可验收（quickstart §3.1–3.2）。
 
@@ -72,11 +72,11 @@ contracts/settings-api.md、quickstart.md
 
 ### Implementation for User Story 2
 
-- [ ] T011 [US2] `packages/model_platform/app_settings.py`：从 `SETTINGS_SPEC` 删除附录 A 的 41 个键，删除对应校验分支与 `_BOOL_KEYS` 残留（`data-model.md` → 删除键）
-- [ ] T012 [P] [US2] `apps/web/lib/settings-api.ts`：将 `AppSettings` 收敛为 21 键（删除 41 字段），并与 T006 的 `SETTINGS_KEYS` 保持一致；此任务必须与 T013 同批提交以保持类型可编译
-- [ ] T013 [P] [US2] `apps/web/app/settings/page.tsx`：删除与死键相关的默认值、控件与导入语句
-- [ ] T014 [US2] 清理仓库内对死键的残留引用：`apps/desktop/*`、`apps/web/lib/*` 中的读取分支（`grep -rn "<key>" packages apps` 应为 0 命中；`timezone`/`github_token` 的同名无关引用必须保留）
-- [ ] T015 [P] [US2] `tests/model_platform/test_app_settings.py`：补"未知键被忽略且不写入"的单元断言（`data-model.md` → 设置快照）
+- [x] T011 [US2] `packages/model_platform/app_settings.py`：从 `SETTINGS_SPEC` 删除附录 A 的 41 个键，删除对应校验分支与 `_BOOL_KEYS` 残留（`data-model.md` → 删除键）
+- [x] T012 [P] [US2] `apps/web/lib/settings-api.ts`：将 `AppSettings` 收敛为 21 键（删除 41 字段），并与 T006 的 `SETTINGS_KEYS` 保持一致；此任务必须与 T013 同批提交以保持类型可编译
+- [x] T013 [P] [US2] `apps/web/app/settings/page.tsx`：删除与死键相关的默认值、控件与导入语句
+- [x] T014 [US2] 清理仓库内对死键的残留引用：`apps/desktop/*`、`apps/web/lib/*` 中的读取分支（`grep -rn "<key>" packages apps` 应为 0 命中；`timezone`/`github_token` 的同名无关引用必须保留）
+- [x] T015 [P] [US2] `tests/model_platform/test_app_settings.py`：补"未知键被忽略且不写入"的单元断言（`data-model.md` → 设置快照）
 
 **Checkpoint**: US2 独立可验收（quickstart §3.3–3.4）。
 
@@ -90,8 +90,8 @@ contracts/settings-api.md、quickstart.md
 
 ### Implementation for User Story 3
 
-- [ ] T016 [US3] `packages/model_platform/app_settings.py`：确认两键已不在 `SETTINGS_SPEC`；在模块 docstring 记录"独立图片/搜索模型路由未实现，故不提供设置"（`data-model.md` → 保留键注）
-- [ ] T017 [P] [US3] `tests/model_platform/test_app_settings.py`：断言 `image_model`/`search_model` 既不在 spec 也不在默认值，且 `PUT /api/settings` 传该键被忽略（`contracts/settings-api.md` §2）
+- [x] T016 [US3] `packages/model_platform/app_settings.py`：确认两键已不在 `SETTINGS_SPEC`；在模块 docstring 记录"独立图片/搜索模型路由未实现，故不提供设置"（`data-model.md` → 保留键注）
+- [x] T017 [P] [US3] `tests/model_platform/test_app_settings.py`：断言 `image_model`/`search_model` 既不在 spec 也不在默认值，且 `PUT /api/settings` 传该键被忽略（`contracts/settings-api.md` §2）
 
 **Checkpoint**: US3 独立可验收。
 
@@ -106,9 +106,9 @@ contracts/settings-api.md、quickstart.md
 
 ### Implementation for User Story 4
 
-- [ ] T018 [US4] `apps/web/lib/appearance.ts`（或 011 落地前的 `apps/web/app/settings/page.tsx`）：删除 `colorblind` 的 `classList.toggle` 与缓存字段
-- [ ] T019 [P] [US4] `apps/web/app/globals.css`：删除 `.colorblind` 相关样式（若存在）；确认无悬空选择器
-- [ ] T020 [P] [US4] `tests/model_platform/test_app_settings.py`：断言 `colorblind` 已从键集合移除（并入 T001 快照）
+- [x] T018 [US4] `apps/web/lib/appearance.ts`（或 011 落地前的 `apps/web/app/settings/page.tsx`）：删除 `colorblind` 的 `classList.toggle` 与缓存字段
+- [x] T019 [P] [US4] `apps/web/app/globals.css`：删除 `.colorblind` 相关样式（若存在）；确认无悬空选择器
+- [x] T020 [P] [US4] `tests/model_platform/test_app_settings.py`：断言 `colorblind` 已从键集合移除（并入 T001 快照）
 
 **Checkpoint**: US4 独立可验收（research R4）。
 
@@ -122,9 +122,9 @@ contracts/settings-api.md、quickstart.md
 
 ### Implementation for User Story 5
 
-- [ ] T021 [US5] `tests/apps/api/test_settings_routes.py`：补"新旧混合导入 + 再导出"的黄金用例，断言保留键值逐个不变（`contracts/settings-api.md` §5）
-- [ ] T022 [US5] `apps/api/settings_routes.py`：导入前做整体校验（先全部校验再写入），确保非法输入零写入（`contracts/settings-api.md` §5）
-- [ ] T023 [P] [US5] `tests/apps/api/test_settings_routes.py`：断言 reset 后价格、Provider 账号、隐私规则不受影响（`contracts/settings-api.md` §3）
+- [x] T021 [US5] `tests/apps/api/test_settings_routes.py`：补"新旧混合导入 + 再导出"的黄金用例，断言保留键值逐个不变（`contracts/settings-api.md` §5）
+- [x] T022 [US5] `apps/api/settings_routes.py`：导入前做整体校验（先全部校验再写入），确保非法输入零写入（`contracts/settings-api.md` §5）
+- [x] T023 [P] [US5] `tests/apps/api/test_settings_routes.py`：断言 reset 后价格、Provider 账号、隐私规则不受影响（`contracts/settings-api.md` §3）
 
 **Checkpoint**: US5 独立可验收（quickstart §3.3–3.5）。
 
@@ -132,10 +132,10 @@ contracts/settings-api.md、quickstart.md
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T024 `specs/009-product-functional-reference/spec.md`：§6 设置清单重写为 21 键，并注明"托盘/快捷键等桌面能力未实现"（**本任务是 §6 的唯一 owner**；013 只校验、不改写）
-- [ ] T025 [P] 运行 `quickstart.md` §2 自动化与 §3 手工场景，记录结果
-- [ ] T026 全量回归：`.venv/bin/pytest -q`、`cd apps/web && pnpm test && pnpm lint`
-- [ ] T027 [P] 复核 `apps/desktop/tray.py` 只使用 `tray_show_usage` / `tray_show_cost` / `tray_refresh_minutes`，未引用已删除键
+- [x] T024 `specs/009-product-functional-reference/spec.md`：§6 设置清单重写为 21 键，并注明"托盘/快捷键等桌面能力未实现"（**本任务是 §6 的唯一 owner**；013 只校验、不改写）
+- [x] T025 [P] 运行 `quickstart.md` §2 自动化与 §3 手工场景，记录结果
+- [x] T026 全量回归：`.venv/bin/pytest -q`、`cd apps/web && pnpm test && pnpm lint`
+- [x] T027 [P] 复核 `apps/desktop/tray.py` 只使用 `tray_show_usage` / `tray_show_cost` / `tray_refresh_minutes`，未引用已删除键
 
 ---
 

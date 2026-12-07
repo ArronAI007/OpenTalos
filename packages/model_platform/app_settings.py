@@ -1,210 +1,177 @@
-"""Persistent application preferences shared by the desktop UI and gateway."""
+"""Persistent application preferences shared by the desktop UI and gateway.
+
+`SETTINGS_SPEC` is the single source of truth: it drives the defaults, the
+validation rules and the export whitelist. Adding or removing a setting means
+editing this table only (012 FR-001..FR-008).
+
+Deliberately absent: dedicated image/search models. OpenTalos has no separate
+routing for them yet, so exposing a setting would be an empty shell (FR-010).
+"""
 
 from __future__ import annotations
 
 import copy
 import json
 import re
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 from model_platform.control_plane import ControlPlaneStore, ControlPlaneValidationError
 
 _KEY = "app_settings"
 
+SettingKind = Literal["bool", "int", "enum", "color", "str", "proxy"]
+
+
+@dataclass(frozen=True)
+class SettingSpec:
+    kind: SettingKind
+    default: Any
+    choices: tuple[str, ...] = ()
+    minimum: int | None = None
+    maximum: int | None = None
+
+
+SETTINGS_SPEC: dict[str, SettingSpec] = {
+    # appearance
+    "theme": SettingSpec("enum", "system", ("system", "light", "dark")),
+    "accent": SettingSpec("color", ""),
+    "text_size": SettingSpec("enum", "normal", ("small", "normal", "large")),
+    "reduce_motion": SettingSpec("bool", False),
+    "contrast": SettingSpec("enum", "system", ("system", "more", "normal")),
+    "wallpaper": SettingSpec("str", ""),
+    "ui_font": SettingSpec("str", ""),
+    "code_font": SettingSpec("str", ""),
+    "language": SettingSpec("enum", "zh", ("zh", "en")),
+    # sidebar
+    "show_projects": SettingSpec("bool", True),
+    "show_provider_search": SettingSpec("bool", True),
+    # allowance / tray
+    "allowance_display": SettingSpec("enum", "used", ("used", "left")),
+    "tray_show_usage": SettingSpec("bool", True),
+    "tray_show_cost": SettingSpec("bool", True),
+    "tray_refresh_minutes": SettingSpec("int", 30, minimum=1, maximum=1440),
+    "number_units": SettingSpec("enum", "compact", ("compact", "chinese")),
+    "day_start": SettingSpec("int", 0, minimum=0, maximum=6),
+    "quota_refresh_mode": SettingSpec("enum", "manual", ("auto", "manual")),
+    "quota_refresh_minutes": SettingSpec("int", 30, minimum=1, maximum=1440),
+    # models / network
+    "disabled_models": SettingSpec("str", ""),
+    "proxy": SettingSpec("proxy", ""),
+}
+
 DEFAULT_SETTINGS: dict[str, Any] = {
-    "theme": "system",
-    "accent": "",
-    "text_size": "normal",
-    "reduce_motion": False,
-    "colorblind": False,
-    "provider_in_model_names": True,
-    "day_start": 0,
-    "number_units": "compact",
-    "allowance_display": "used",
-    "tray_show_usage": True,
-    "tray_show_cost": True,
-    "quota_refresh_mode": "manual",
-    "quota_refresh_minutes": 30,
-
-    "contrast": "system",
-    "wallpaper": "",
-    "ui_font": "",
-    "code_font": "",
-    "language": "zh",
-    "loading_bird": True,
-    "tray_click": "panel",
-    "quick_panel_shortcut": "",
-    "panel_artifacts": True,
-    "bar_icon": True,
-    "open_at_login": False,
-    "gateway_paused": False,
-    "quit_ask": True,
-    "restore_agents_on_quit": True,
-    "dock": False,
-    "lightweight": False,
-    "keep_awake": False,
-    "wsl_agents": False,
-    "session_terminal": "",
-    "gpu_rendering": True,
-    "model_ids_as_names": False,
-    "provider_before_model": False,
-    "tray_windows": "",
-    "tray_refresh_minutes": 30,
-    "tray_logos": True,
-    "tray_bird": True,
-    "tray_claude_logo": True,
-    "tray_pace": True,
-    "tray_number": False,
-    "total_currency": "USD",
-    "card_details": "",
-    "in_uncached": False,
-    "timezone": "",
-    "github_token": "",
-    "named_proxies": "[]",
-    "bare_model_ids": False,
-    "image_model": "",
-    "search_model": "",
-    "disabled_models": "",
-    "reply_style": "normal",
-    "sync_provider": "",
-    "show_projects": True,
-    "show_provider_search": True,
-    "proxy": "",
-    "plugin_proxy": "",
-    "update_proxy": "",
-    "update_source": "auto",
-    "auto_check_updates": True,
-    "auto_backup": True,
+    key: copy.deepcopy(spec.default) for key, spec in SETTINGS_SPEC.items()
 }
 
-_BOOL_KEYS = {
-    "reduce_motion",
-    "colorblind",
-    "provider_in_model_names",
-    "auto_check_updates",
-    "auto_backup",
-    "tray_show_usage",
-    "tray_show_cost",
-    "loading_bird",
-    "panel_artifacts",
-    "bar_icon",
-    "open_at_login",
-    "gateway_paused",
-    "quit_ask",
-    "restore_agents_on_quit",
-    "dock",
-    "lightweight",
-    "keep_awake",
-    "wsl_agents",
-    "gpu_rendering",
-    "model_ids_as_names",
-    "provider_before_model",
-    "tray_logos",
-    "tray_bird",
-    "tray_claude_logo",
-    "tray_pace",
-    "tray_number",
-    "in_uncached",
-    "bare_model_ids",
-    "show_projects",
-    "show_provider_search",
-}
-_PROXY_KEYS = {"proxy", "plugin_proxy", "update_proxy"}
+EXPORT_KEYS: tuple[str, ...] = tuple(sorted(SETTINGS_SPEC))
+
+
+def _coerce(key: str, spec: SettingSpec, value: Any, *, strict: bool) -> Any:
+    try:
+        if spec.kind == "bool":
+            if not isinstance(value, bool):
+                raise ControlPlaneValidationError(f"{key} must be a boolean")
+            return value
+        if spec.kind == "int":
+            number = int(value)
+            if spec.minimum is not None and number < spec.minimum:
+                raise ControlPlaneValidationError(
+                    f"{key} must be {spec.minimum}-{spec.maximum}"
+                )
+            if spec.maximum is not None and number > spec.maximum:
+                raise ControlPlaneValidationError(
+                    f"{key} must be {spec.minimum}-{spec.maximum}"
+                )
+            return number
+        if spec.kind == "enum":
+            if value not in spec.choices:
+                raise ControlPlaneValidationError(
+                    f"{key} must be one of {', '.join(spec.choices)}"
+                )
+            return value
+        if spec.kind == "color":
+            text = str(value or "")
+            if text and not re.fullmatch(r"#[0-9a-fA-F]{6}", text):
+                raise ControlPlaneValidationError("accent must be a #rrggbb color")
+            return text
+        if spec.kind == "proxy":
+            text = str(value or "")
+            _validate_proxy(text, key)
+            return text
+        if not isinstance(value, str):
+            raise ControlPlaneValidationError(f"{key} must be a string")
+        return value
+    except ControlPlaneValidationError:
+        if strict:
+            raise
+        return copy.deepcopy(spec.default)
+    except (TypeError, ValueError) as error:
+        if strict:
+            raise ControlPlaneValidationError(f"{key} has an invalid value") from error
+        return copy.deepcopy(spec.default)
+
+
+def normalize(settings: dict[str, Any], *, strict: bool = True) -> dict[str, Any]:
+    """Keep known keys, coerce/validate them, ignore everything else."""
+    result: dict[str, Any] = {}
+    for key, spec in SETTINGS_SPEC.items():
+        result[key] = _coerce(key, spec, settings.get(key, spec.default), strict=strict)
+    return result
+
+
+def unknown_keys(settings: dict[str, Any]) -> list[str]:
+    return sorted(key for key in settings if key not in SETTINGS_SPEC)
 
 
 class AppSettingsStore:
     def __init__(self, control: ControlPlaneStore) -> None:
         self.control = control
 
-    def get(self) -> dict[str, Any]:
+    def _stored(self) -> dict[str, Any]:
         raw = self.control.get_setting(_KEY)
-        stored: dict[str, Any] = {}
-        if raw:
-            try:
-                value = json.loads(raw)
-                if isinstance(value, dict):
-                    stored = value
-            except json.JSONDecodeError:
-                stored = {}
-        return {**copy.deepcopy(DEFAULT_SETTINGS), **stored}
+        if not raw:
+            return {}
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError:
+            return {}
+        return value if isinstance(value, dict) else {}
+
+    def get(self) -> dict[str, Any]:
+        # Legacy rows may hold dead keys or invalid values: drop/repair on read.
+        return normalize(self._stored(), strict=False)
 
     def update(self, patch: dict[str, Any]) -> dict[str, Any]:
         current = self.get()
         for key, value in patch.items():
-            if key not in DEFAULT_SETTINGS:
-                raise ControlPlaneValidationError(f"unknown setting: {key}")
-            current[key] = value
-        _validate(current)
-        self.control.set_setting(_KEY, json.dumps(current, ensure_ascii=False))
-        return current
+            if key in SETTINGS_SPEC:
+                current[key] = value
+        updated = normalize(current)
+        self.control.set_setting(_KEY, json.dumps(updated, ensure_ascii=False))
+        return updated
 
     def reset(self) -> dict[str, Any]:
-        current = copy.deepcopy(DEFAULT_SETTINGS)
-        self.control.set_setting(_KEY, json.dumps(current, ensure_ascii=False))
-        return current
+        defaults = copy.deepcopy(DEFAULT_SETTINGS)
+        self.control.set_setting(_KEY, json.dumps(defaults, ensure_ascii=False))
+        return defaults
 
     def replace(self, settings: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(settings, dict):
             raise ControlPlaneValidationError("settings must be an object")
-        current = {**copy.deepcopy(DEFAULT_SETTINGS), **settings}
-        _validate(current)
-        self.control.set_setting(_KEY, json.dumps(current, ensure_ascii=False))
-        return current
+        merged = {**copy.deepcopy(DEFAULT_SETTINGS), **{
+            key: value for key, value in settings.items() if key in SETTINGS_SPEC
+        }}
+        replaced = normalize(merged)
+        self.control.set_setting(_KEY, json.dumps(replaced, ensure_ascii=False))
+        return replaced
 
     def effective_proxy(self) -> str | None:
         proxy = str(self.get().get("proxy") or "").strip()
         if not proxy or proxy == "direct":
             return None
         return proxy
-
-
-def _validate(settings: dict[str, Any]) -> None:
-    if settings["theme"] not in {"system", "light", "dark"}:
-        raise ControlPlaneValidationError("theme must be system, light, or dark")
-    accent = str(settings.get("accent") or "")
-    if accent and not re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
-        raise ControlPlaneValidationError("accent must be a #rrggbb color")
-    if settings["text_size"] not in {"small", "normal", "large"}:
-        raise ControlPlaneValidationError("text_size must be small, normal, or large")
-    if settings["number_units"] not in {"compact", "chinese"}:
-        raise ControlPlaneValidationError("number_units must be compact or chinese")
-    if settings["allowance_display"] not in {"used", "left"}:
-        raise ControlPlaneValidationError("allowance_display must be used or left")
-    if settings["quota_refresh_mode"] not in {"auto", "manual"}:
-        raise ControlPlaneValidationError("quota_refresh_mode must be auto or manual")
-    try:
-        minutes = int(settings["quota_refresh_minutes"])
-    except (TypeError, ValueError) as error:
-        raise ControlPlaneValidationError("quota_refresh_minutes must be >= 1") from error
-    if not 1 <= minutes <= 1440:
-        raise ControlPlaneValidationError("quota_refresh_minutes must be 1-1440")
-    settings["quota_refresh_minutes"] = minutes
-    try:
-        day_start = int(settings["day_start"])
-    except (TypeError, ValueError) as error:
-        raise ControlPlaneValidationError("day_start must be 0-6") from error
-    if not 0 <= day_start <= 6:
-        raise ControlPlaneValidationError("day_start must be 0-6")
-    settings["day_start"] = day_start
-    if settings["update_source"] not in {"auto", "site", "github"}:
-        raise ControlPlaneValidationError("update_source must be auto, site, or github")
-    for key in _BOOL_KEYS:
-        if not isinstance(settings.get(key), bool):
-            raise ControlPlaneValidationError(f"{key} must be a boolean")
-    if settings.get("contrast") not in {"system", "more", "normal"}:
-        raise ControlPlaneValidationError("contrast must be system, more, or normal")
-    if settings.get("tray_click") not in {"panel", "window"}:
-        raise ControlPlaneValidationError("tray_click must be panel or window")
-    try:
-        tray_minutes = int(settings.get("tray_refresh_minutes", 30))
-    except (TypeError, ValueError) as error:
-        raise ControlPlaneValidationError("tray_refresh_minutes must be >= 1") from error
-    if not 1 <= tray_minutes <= 1440:
-        raise ControlPlaneValidationError("tray_refresh_minutes must be 1-1440")
-    settings["tray_refresh_minutes"] = tray_minutes
-    for key in _PROXY_KEYS:
-        _validate_proxy(str(settings.get(key) or ""), key)
 
 
 def _validate_proxy(value: str, key: str) -> None:

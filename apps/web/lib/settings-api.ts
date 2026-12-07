@@ -1,5 +1,30 @@
 import { API_URL } from "./api";
 
+/** Target key set (21); mirrors `SETTINGS_SPEC` in app_settings.py. */
+export const SETTINGS_KEYS = [
+  "accent",
+  "allowance_display",
+  "code_font",
+  "contrast",
+  "day_start",
+  "disabled_models",
+  "language",
+  "number_units",
+  "proxy",
+  "quota_refresh_minutes",
+  "quota_refresh_mode",
+  "reduce_motion",
+  "show_projects",
+  "show_provider_search",
+  "text_size",
+  "theme",
+  "tray_refresh_minutes",
+  "tray_show_cost",
+  "tray_show_usage",
+  "ui_font",
+  "wallpaper",
+] as const;
+
 export type ThemeSetting = "system" | "light" | "dark";
 export type TextSizeSetting = "small" | "normal" | "large";
 
@@ -8,64 +33,23 @@ export interface AppSettings {
   accent: string;
   text_size: TextSizeSetting;
   reduce_motion: boolean;
-  colorblind: boolean;
-  provider_in_model_names: boolean;
-  day_start: number;
-  number_units: "compact" | "chinese";
-  allowance_display: "used" | "left";
-  tray_show_usage: boolean;
-  tray_show_cost: boolean;
-  quota_refresh_mode: "auto" | "manual";
-  quota_refresh_minutes: number;
-  proxy: string;
-  plugin_proxy: string;
-  update_proxy: string;
-  update_source: "auto" | "site" | "github";
-  auto_check_updates: boolean;
-  auto_backup: boolean;
   contrast: "system" | "more" | "normal";
   wallpaper: string;
   ui_font: string;
   code_font: string;
   language: "zh" | "en";
-  loading_bird: boolean;
-  tray_click: "panel" | "window";
-  quick_panel_shortcut: string;
-  panel_artifacts: boolean;
-  bar_icon: boolean;
-  open_at_login: boolean;
-  gateway_paused: boolean;
-  quit_ask: boolean;
-  restore_agents_on_quit: boolean;
-  dock: boolean;
-  lightweight: boolean;
-  keep_awake: boolean;
-  wsl_agents: boolean;
-  session_terminal: string;
-  gpu_rendering: boolean;
-  model_ids_as_names: boolean;
-  provider_before_model: boolean;
-  tray_windows: string;
-  tray_refresh_minutes: number;
-  tray_logos: boolean;
-  tray_bird: boolean;
-  tray_claude_logo: boolean;
-  tray_pace: boolean;
-  tray_number: boolean;
-  total_currency: string;
-  card_details: string;
-  in_uncached: boolean;
-  timezone: string;
-  github_token: string;
-  named_proxies: string;
-  bare_model_ids: boolean;
-  image_model: string;
-  search_model: string;
-  disabled_models: string;
-  reply_style: string;
-  sync_provider: string;
   show_projects: boolean;
   show_provider_search: boolean;
+  allowance_display: "used" | "left";
+  tray_show_usage: boolean;
+  tray_show_cost: boolean;
+  tray_refresh_minutes: number;
+  number_units: "compact" | "chinese";
+  day_start: number;
+  quota_refresh_mode: "auto" | "manual";
+  quota_refresh_minutes: number;
+  disabled_models: string;
+  proxy: string;
 }
 
 export type AppSettingsPatch = Partial<AppSettings>;

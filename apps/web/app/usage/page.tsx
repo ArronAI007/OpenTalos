@@ -31,6 +31,7 @@ import {
 import { getAppSettings, type AppSettings } from "@/lib/settings-api";
 import { localDateKey, usageRange } from "@/lib/usage-range";
 import { REQUEST_COLUMNS } from "@/lib/usage-columns";
+import { allowanceValue } from "@/lib/allowance";
 import { ContextPanel } from "@/components/usage/ContextPanel";
 import { SessionsPanel } from "@/components/usage/SessionsPanel";
 import {
@@ -212,8 +213,8 @@ export default function UsagePage() {
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
   const formatMoney = (value: number) =>
     `${usage?.currency ?? "USD"} ${value.toFixed(4)}`;
-  const formatQuotaBalance = (quota: QuotaSnapshot) =>
-    `${Number(quota.remaining).toLocaleString("en-US", { maximumFractionDigits: 2 })} ${quota.unit}`;
+  const quotaDisplay = (quota: QuotaSnapshot) =>
+    allowanceValue(quota, settings?.allowance_display === "left" ? "left" : "used");
   const formatNumber = (value: number) =>
     new Intl.NumberFormat(settings?.number_units === "chinese" ? "zh-CN" : "en-US", {
       notation: "compact",
@@ -894,7 +895,9 @@ export default function UsagePage() {
                       {accountNames.get(quota.account_id) ?? quota.account_id}
                     </td>
                     <td className="px-3 py-2 text-text-secondary">{quota.window_name}</td>
-                    <td className="px-3 py-2 tabular-nums">{formatQuotaBalance(quota)}</td>
+                    <td className="px-3 py-2 tabular-nums" title={quotaDisplay(quota).detail}>
+                      {quotaDisplay(quota).value}
+                    </td>
                     <td className="px-3 py-2 font-mono text-xs text-text-secondary">
                       {quota.reset_at ?? "—"}
                     </td>
@@ -939,7 +942,9 @@ export default function UsagePage() {
                       {accountNames.get(quota.account_id) ?? quota.account_id}
                     </td>
                     <td className="px-3 py-2 text-text-secondary">{quota.window_name}</td>
-                    <td className="px-3 py-2 tabular-nums">{formatQuotaBalance(quota)}</td>
+                    <td className="px-3 py-2 tabular-nums" title={quotaDisplay(quota).detail}>
+                      {quotaDisplay(quota).value}
+                    </td>
                     <td className="px-4 py-2 font-mono text-xs text-text-secondary">
                       {quota.read_at}
                     </td>
