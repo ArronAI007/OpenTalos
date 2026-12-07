@@ -732,6 +732,8 @@ agents / eval_runs / media_jobs / provider_configs / control_profiles
 otlp_settings / search_api_keys / gateway_sharing_config
 gateway_active_reservations / routing_groups / routing_group_members
 routing_state / routing_session_bindings / session_capability_policies
+usage_hourly / usage_session_hourly / usage_session_model_daily
+usage_rollup_state / usage_meta
 ```
 
 会话外部缓存：

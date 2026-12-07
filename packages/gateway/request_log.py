@@ -54,6 +54,84 @@ CREATE TABLE IF NOT EXISTS gateway_requests (
   error TEXT,
   routing_trace TEXT
 );
+
+CREATE TABLE IF NOT EXISTS usage_hourly (
+  bucket_hour TEXT NOT NULL,
+  model_resolved TEXT,
+  provider TEXT,
+  account_name TEXT,
+  client_name TEXT,
+  source TEXT NOT NULL,
+  ok INTEGER NOT NULL,
+  requests INTEGER NOT NULL,
+  input_tokens INTEGER NOT NULL,
+  output_tokens INTEGER NOT NULL,
+  cached_tokens INTEGER NOT NULL,
+  cache_write_tokens INTEGER NOT NULL,
+  reasoning_tokens INTEGER NOT NULL,
+  duration_ms INTEGER NOT NULL,
+  gateway_output_tokens INTEGER NOT NULL,
+  gateway_duration_ms INTEGER NOT NULL,
+  cost_usd REAL NOT NULL,
+  unpriced_requests INTEGER NOT NULL,
+  PRIMARY KEY (bucket_hour, model_resolved, provider, account_name, client_name, source, ok)
+);
+CREATE INDEX IF NOT EXISTS idx_usage_hourly_bucket ON usage_hourly(bucket_hour);
+
+CREATE TABLE IF NOT EXISTS usage_session_hourly (
+  bucket_hour TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  client_name TEXT,
+  requests INTEGER NOT NULL,
+  input_tokens INTEGER NOT NULL,
+  output_tokens INTEGER NOT NULL,
+  cached_tokens INTEGER NOT NULL,
+  cache_write_tokens INTEGER NOT NULL,
+  reasoning_tokens INTEGER NOT NULL,
+  duration_ms INTEGER NOT NULL,
+  cost_usd REAL NOT NULL,
+  first_at TEXT,
+  last_at TEXT,
+  active_within REAL NOT NULL,
+  PRIMARY KEY (bucket_hour, session_id, client_name)
+);
+CREATE INDEX IF NOT EXISTS idx_usage_session_hourly_bucket ON usage_session_hourly(bucket_hour);
+
+CREATE TABLE IF NOT EXISTS usage_session_model_daily (
+  bucket_day TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  client_name TEXT,
+  model_resolved TEXT,
+  provider TEXT,
+  account_name TEXT,
+  requests INTEGER NOT NULL,
+  input_tokens INTEGER NOT NULL,
+  output_tokens INTEGER NOT NULL,
+  cached_tokens INTEGER NOT NULL,
+  cache_write_tokens INTEGER NOT NULL,
+  reasoning_tokens INTEGER NOT NULL,
+  duration_ms INTEGER NOT NULL,
+  cost_usd REAL NOT NULL,
+  first_at TEXT,
+  last_at TEXT,
+  PRIMARY KEY (bucket_day, session_id, client_name, model_resolved, provider, account_name)
+);
+CREATE INDEX IF NOT EXISTS idx_usage_session_model_daily_session
+  ON usage_session_model_daily(session_id, bucket_day);
+
+CREATE TABLE IF NOT EXISTS usage_rollup_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  last_rowid INTEGER NOT NULL,
+  rows INTEGER NOT NULL,
+  ledger_revision TEXT NOT NULL,
+  cost_revision TEXT NOT NULL,
+  built_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS usage_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 """
 
 
@@ -230,6 +308,7 @@ class GatewayRequestLog:
                     request_id,
                 ),
             )
+            _bump_revision(connection, "ledger_revision")
 
     def record_attempt(
         self,
@@ -346,7 +425,403 @@ class GatewayRequestLog:
             for row in rows
         }
 
+    # ------------------------------------------------------------------
+    # Hourly rollups (014): derived tables that keep the usage page <1s on
+    # 55k-row ledgers. They are rebuilt incrementally from the ledger and are
+    # never written by the request path.
+    # ------------------------------------------------------------------
+    def ensure_rollups(self, *, force: bool = False) -> None:
+        with self._connect() as connection:
+            self._refresh_rollups(connection, force=force)
+
+    def rebuild_rollups(self) -> None:
+        self.ensure_rollups(force=True)
+
+    def _refresh_rollups(self, connection: sqlite3.Connection, *, force: bool = False) -> None:
+        current = connection.execute(
+            "SELECT COALESCE(MAX(rowid), 0) AS max_rowid, COUNT(*) AS rows FROM gateway_requests"
+        ).fetchone()
+        max_rowid = int(current["max_rowid"])
+        rows = int(current["rows"])
+        ledger_revision = _revision(connection, "ledger_revision")
+        cost_revision = _revision(connection, "cost_revision")
+        state = connection.execute(
+            "SELECT last_rowid, rows, ledger_revision, cost_revision FROM usage_rollup_state WHERE id = 1"
+        ).fetchone()
+        if (
+            not force
+            and state is not None
+            and int(state["last_rowid"]) == max_rowid
+            and int(state["rows"]) == rows
+            and state["ledger_revision"] == ledger_revision
+            and state["cost_revision"] == cost_revision
+        ):
+            return
+        full_rebuild = (
+            force
+            or state is None
+            or state["cost_revision"] != cost_revision
+            or rows < int(state["rows"])
+        )
+        if full_rebuild:
+            self._rebuild_scope(connection, hour=None)
+        else:
+            hours = {
+                row["hour"]
+                for row in connection.execute(
+                    "SELECT DISTINCT substr(created_at, 1, 13) AS hour"
+                    " FROM gateway_requests WHERE rowid > ?",
+                    (int(state["last_rowid"]),),
+                )
+            }
+            # finish() updates an existing row in place; refresh the recent hours too.
+            recent = (datetime.datetime.now() - datetime.timedelta(hours=2)).strftime(
+                "%Y-%m-%dT%H:%M:%S"
+            )
+            hours |= {
+                row["hour"]
+                for row in connection.execute(
+                    "SELECT DISTINCT substr(created_at, 1, 13) AS hour"
+                    " FROM gateway_requests WHERE created_at >= ?",
+                    (recent,),
+                )
+            }
+            for hour in sorted(hours):
+                self._rebuild_scope(connection, hour=hour)
+        connection.execute(
+            "INSERT INTO usage_rollup_state"
+            " (id, last_rowid, rows, ledger_revision, cost_revision, built_at)"
+            " VALUES (1, ?, ?, ?, ?, ?)"
+            " ON CONFLICT(id) DO UPDATE SET last_rowid = excluded.last_rowid,"
+            " rows = excluded.rows, ledger_revision = excluded.ledger_revision,"
+            " cost_revision = excluded.cost_revision, built_at = excluded.built_at",
+            (max_rowid, rows, ledger_revision, cost_revision, _now()),
+        )
+
+    def _rebuild_scope(self, connection: sqlite3.Connection, *, hour: str | None) -> None:
+        hour_clause = " AND substr(created_at, 1, 13) = ?" if hour else ""
+        params: tuple[Any, ...] = (hour,) if hour else ()
+
+        connection.execute(
+            "DELETE FROM usage_hourly" + (" WHERE bucket_hour = ?" if hour else ""),
+            params,
+        )
+        connection.execute(
+            "INSERT INTO usage_hourly"
+            " SELECT substr(created_at, 1, 13) AS bucket_hour, model_resolved, provider,"
+            " account_name, client_name, source,"
+            " CASE WHEN status = 'ok' THEN 1 ELSE 0 END AS ok,"
+            " COUNT(*) AS requests,"
+            " COALESCE(SUM(input_tokens), 0),"
+            " COALESCE(SUM(output_tokens), 0),"
+            " COALESCE(SUM(cached_tokens), 0),"
+            " COALESCE(SUM(cache_write_tokens), 0),"
+            " COALESCE(SUM(reasoning_tokens), 0),"
+            " COALESCE(SUM(duration_ms), 0),"
+            " COALESCE(SUM(CASE WHEN source = 'gateway' THEN output_tokens ELSE 0 END), 0),"
+            " COALESCE(SUM(CASE WHEN source = 'gateway' THEN duration_ms ELSE 0 END), 0),"
+            " COALESCE(SUM(cost_usd), 0),"
+            " COALESCE(SUM(CASE WHEN billable = 1 AND cost_usd IS NULL THEN 1 ELSE 0 END), 0)"
+            " FROM gateway_requests WHERE parent_request_id IS NULL"
+            + hour_clause
+            + " GROUP BY bucket_hour, model_resolved, provider, account_name, client_name, source, ok",
+            params,
+        )
+
+        connection.execute(
+            "DELETE FROM usage_session_hourly" + (" WHERE bucket_hour = ?" if hour else ""),
+            params,
+        )
+        connection.execute(
+            "INSERT INTO usage_session_hourly"
+            " SELECT bucket_hour, session_id, client_name,"
+            " COUNT(*) AS requests,"
+            " COALESCE(SUM(input_tokens), 0),"
+            " COALESCE(SUM(output_tokens), 0),"
+            " COALESCE(SUM(cached_tokens), 0),"
+            " COALESCE(SUM(cache_write_tokens), 0),"
+            " COALESCE(SUM(reasoning_tokens), 0),"
+            " COALESCE(SUM(duration_ms), 0),"
+            " COALESCE(SUM(cost_usd), 0),"
+            " MIN(created_at), MAX(created_at),"
+            f" ROUND(COALESCE(SUM(CASE WHEN gap <= {SESSION_ACTIVE_GAP_SECONDS}"
+            " THEN gap ELSE 0 END), 0), 3)"
+            " FROM ("
+            " SELECT substr(created_at, 1, 13) AS bucket_hour, session_id, client_name,"
+            " created_at, input_tokens, output_tokens, cached_tokens, cache_write_tokens,"
+            " reasoning_tokens, duration_ms, cost_usd,"
+            " (julianday(created_at) - julianday(LAG(created_at) OVER ("
+            " PARTITION BY session_id, client_name, substr(created_at, 1, 13)"
+            " ORDER BY created_at))) * 86400 AS gap"
+            " FROM gateway_requests WHERE parent_request_id IS NULL AND source = 'session'"
+            " AND session_id IS NOT NULL"
+            + hour_clause
+            + ")"
+            " GROUP BY bucket_hour, session_id, client_name",
+            params,
+        )
+
+        # Model breakdown is day-granular: the sessions page uses day-aligned
+        # ranges, and this keeps the table small and cheap to group.
+        if hour:
+            day = hour[:10]
+            connection.execute(
+                "DELETE FROM usage_session_model_daily WHERE bucket_day = ?", (day,)
+            )
+            day_params: tuple[Any, ...] = (day,)
+            day_clause = " AND substr(created_at, 1, 10) = ?"
+        else:
+            connection.execute("DELETE FROM usage_session_model_daily")
+            day_params = ()
+            day_clause = ""
+        connection.execute(
+            "INSERT INTO usage_session_model_daily"
+            " SELECT substr(created_at, 1, 10) AS bucket_day, session_id, client_name,"
+            " model_resolved, provider, account_name,"
+            " COUNT(*) AS requests,"
+            " COALESCE(SUM(input_tokens), 0),"
+            " COALESCE(SUM(output_tokens), 0),"
+            " COALESCE(SUM(cached_tokens), 0),"
+            " COALESCE(SUM(cache_write_tokens), 0),"
+            " COALESCE(SUM(reasoning_tokens), 0),"
+            " COALESCE(SUM(duration_ms), 0),"
+            " COALESCE(SUM(cost_usd), 0),"
+            " MIN(created_at), MAX(created_at)"
+            " FROM gateway_requests WHERE parent_request_id IS NULL AND source = 'session'"
+            " AND session_id IS NOT NULL"
+            + day_clause
+            + " GROUP BY bucket_day, session_id, client_name, model_resolved, provider, account_name",
+            day_params,
+        )
+
+
     def usage_report(
+        self,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+        status: str | None = None,
+        search: str | None = None,
+        agent: str | None = None,
+        model: str | None = None,
+    ) -> dict[str, Any]:
+        """Rollup-backed usage report; falls back for search/special statuses."""
+        if (
+            search
+            or status not in (None, "failed")
+            or not _range_aligned(start, end, unit="hour")
+        ):
+            return self._usage_report_raw(
+                start=start, end=end, status=status, search=search, agent=agent, model=model
+            )
+        self.ensure_rollups()
+        return self._usage_report_rollup(
+            start=start, end=end, status=status, agent=agent, model=model
+        )
+
+    def _usage_report_rollup(
+        self,
+        *,
+        start: str | None,
+        end: str | None,
+        status: str | None,
+        agent: str | None,
+        model: str | None,
+    ) -> dict[str, Any]:
+        def clauses(*, with_agent_model: bool, with_range: bool = True) -> tuple[list[str], list[Any]]:
+            result: list[str] = []
+            values: list[Any] = []
+            if with_range and start:
+                result.append("bucket_hour >= ?")
+                values.append(start[:13])
+            if with_range and end:
+                result.append("bucket_hour <= ?")
+                values.append(end[:13])
+            if status == "failed":
+                result.append("ok = 0")
+            if with_agent_model and agent:
+                result.append("client_name = ?")
+                values.append(agent)
+            if with_agent_model and model:
+                result.append("model_resolved = ?")
+                values.append(model)
+            return result, values
+
+        where, values = clauses(with_agent_model=True)
+        where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+        base_where, base_values = clauses(with_agent_model=False)
+        base_sql = (" WHERE " + " AND ".join(base_where)) if base_where else ""
+        heat_where, heat_values = clauses(with_agent_model=True, with_range=False)
+        heat_where.append("substr(bucket_hour, 1, 10) >= date('now', '-370 day')")
+        heat_sql = " WHERE " + " AND ".join(heat_where)
+
+        total_expr = "SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens)"
+        with self._connect() as connection:
+            summary = connection.execute(
+                "SELECT COALESCE(SUM(requests), 0) AS requests,"
+                " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
+                " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,"
+                " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COALESCE(SUM(CASE WHEN source = 'gateway' THEN gateway_output_tokens ELSE 0 END), 0)"
+                " AS timed_output_tokens,"
+                " COALESCE(SUM(CASE WHEN source = 'gateway' THEN duration_ms ELSE 0 END), 0)"
+                " AS duration_ms,"
+                " COALESCE(SUM(CASE WHEN source = 'session' THEN requests ELSE 0 END), 0)"
+                " AS session_requests,"
+                " COALESCE(SUM(CASE WHEN source = 'gateway' THEN requests ELSE 0 END), 0)"
+                " AS gateway_requests,"
+                " COALESCE(SUM(unpriced_requests), 0) AS unpriced_requests"
+                f" FROM usage_hourly{where_sql}",
+                values,
+            ).fetchone()
+            hourly_rows = connection.execute(
+                "SELECT bucket_hour AS bucket,"
+                " COALESCE(SUM(requests), 0) AS requests,"
+                f" COALESCE({total_expr}, 0) AS total_tokens,"
+                " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(duration_ms), 0) AS duration_ms,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd"
+                f" FROM usage_hourly{where_sql} GROUP BY bucket_hour ORDER BY bucket_hour",
+                values,
+            ).fetchall()
+            series_rows = connection.execute(
+                "SELECT bucket_hour AS bucket, model_resolved, provider, client_name,"
+                " COALESCE(SUM(requests), 0) AS requests,"
+                f" COALESCE({total_expr}, 0) AS total_tokens,"
+                " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
+                " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(duration_ms), 0) AS duration_ms,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd"
+                f" FROM usage_hourly{where_sql}"
+                " GROUP BY bucket_hour, model_resolved, provider, client_name"
+                " ORDER BY bucket_hour",
+                values,
+            ).fetchall()
+            heat_rows = connection.execute(
+                "SELECT substr(bucket_hour, 1, 10) AS bucket,"
+                " COALESCE(SUM(requests), 0) AS requests,"
+                f" COALESCE({total_expr}, 0) AS total_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd"
+                f" FROM usage_hourly{heat_sql} GROUP BY bucket ORDER BY bucket",
+                heat_values,
+            ).fetchall()
+            breakdown_rows = connection.execute(
+                "SELECT model_resolved, provider, account_name, client_name,"
+                " COALESCE(SUM(requests), 0) AS requests,"
+                f" COALESCE({total_expr}, 0) AS total_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd"
+                f" FROM usage_hourly{where_sql}"
+                " GROUP BY model_resolved, provider, account_name, client_name"
+                " ORDER BY total_tokens DESC LIMIT 50",
+                values,
+            ).fetchall()
+            filter_agents = connection.execute(
+                "SELECT DISTINCT client_name FROM usage_hourly"
+                f"{base_sql}" + (" AND" if base_sql else " WHERE") + " client_name IS NOT NULL"
+                " AND client_name != '' ORDER BY client_name",
+                base_values,
+            ).fetchall()
+            filter_models = connection.execute(
+                "SELECT DISTINCT model_resolved FROM usage_hourly"
+                f"{base_sql}" + (" AND" if base_sql else " WHERE") + " model_resolved IS NOT NULL"
+                " AND model_resolved != '' ORDER BY model_resolved",
+                base_values,
+            ).fetchall()
+
+        hourly = [dict(row) for row in hourly_rows]
+        daily_map: dict[str, dict[str, Any]] = {}
+        for row in hourly:
+            bucket = daily_map.setdefault(
+                row["bucket"][:10],
+                {
+                    "bucket": row["bucket"][:10],
+                    "requests": 0,
+                    "total_tokens": 0,
+                    "output_tokens": 0,
+                    "cached_tokens": 0,
+                    "duration_ms": 0,
+                    "cost_usd": 0.0,
+                },
+            )
+            for key in ("requests", "total_tokens", "output_tokens", "cached_tokens", "duration_ms"):
+                bucket[key] += int(row[key])
+            bucket["cost_usd"] += float(row["cost_usd"] or 0)
+        daily = [daily_map[key] for key in sorted(daily_map)]
+
+        daily_series_map: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+        for row in series_rows:
+            day = row["bucket"][:10]
+            key = (day, row["model_resolved"], row["provider"], row["client_name"])
+            bucket = daily_series_map.setdefault(
+                key,
+                {
+                    "bucket": day,
+                    "model_resolved": row["model_resolved"],
+                    "provider": row["provider"],
+                    "client_name": row["client_name"],
+                    "requests": 0,
+                    "total_tokens": 0,
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "cached_tokens": 0,
+                    "duration_ms": 0,
+                    "cost_usd": 0.0,
+                },
+            )
+            for field in ("requests", "total_tokens", "input_tokens", "output_tokens", "cached_tokens", "duration_ms"):
+                bucket[field] += int(row[field])
+            bucket["cost_usd"] += float(row["cost_usd"] or 0)
+        daily_series = [
+            daily_series_map[key]
+            for key in sorted(daily_series_map, key=lambda key: (key[0], key[1] or "", key[2] or "", key[3] or ""))
+        ]
+
+        total_in = int(summary["input_tokens"])
+        cached = int(summary["cached_tokens"])
+        return {
+            "summary": {
+                "requests": int(summary["requests"]),
+                "input_tokens": total_in,
+                "output_tokens": int(summary["output_tokens"]),
+                "cached_tokens": cached,
+                "cache_write_tokens": int(summary["cache_write_tokens"]),
+                "session_requests": int(summary["session_requests"]),
+                "gateway_requests": int(summary["gateway_requests"]),
+                "reasoning_tokens": int(summary["reasoning_tokens"]),
+                "cost_usd": float(summary["cost_usd"] or 0),
+                "duration_ms": int(summary["duration_ms"] or 0),
+                "timed_output_tokens": int(summary["timed_output_tokens"] or 0),
+                "total_tokens": token_total(
+                    total_in,
+                    summary["output_tokens"],
+                    cached,
+                    summary["cache_write_tokens"],
+                ),
+                "unpriced_requests": int(summary["unpriced_requests"]),
+                "cache_hit_rate": (
+                    cached / (total_in + cached) * 100 if total_in + cached else 0
+                ),
+            },
+            "hourly": hourly,
+            "daily": daily,
+            "heatmap": [dict(row) for row in heat_rows],
+            "daily_series": daily_series,
+            "hourly_series": [dict(row) for row in series_rows],
+            "breakdown": [dict(row) for row in breakdown_rows],
+            "filters": {
+                "agents": [row["client_name"] for row in filter_agents],
+                "models": [row["model_resolved"] for row in filter_models],
+            },
+        }
+
+    def _usage_report_raw(
         self,
         *,
         start: str | None = None,
@@ -582,6 +1057,8 @@ class GatewayRequestLog:
                     " WHERE id = ?",
                     updates,
                 )
+            if updates:
+                _bump_revision(connection, "cost_revision")
             return len(updates)
 
     def context_usage(self, *, start: str | None = None, end: str | None = None) -> list[dict[str, Any]]:
@@ -610,6 +1087,119 @@ class GatewayRequestLog:
         return [dict(row) for row in rows]
 
     def session_usage_report(
+        self,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+        model: str | None = None,
+    ) -> dict[str, Any]:
+        """Rollup-backed per-session report (014)."""
+        if not _range_aligned(start, end, unit="day"):
+            return self._session_usage_report_raw(start=start, end=end, model=model)
+        self.ensure_rollups()
+        return self._session_usage_report_rollup(start=start, end=end, model=model)
+
+    def _session_usage_report_rollup(
+        self,
+        *,
+        start: str | None,
+        end: str | None,
+        model: str | None,
+    ) -> dict[str, Any]:
+        hour_clauses: list[str] = []
+        hour_values: list[Any] = []
+        day_clauses: list[str] = []
+        day_values: list[Any] = []
+        if start:
+            hour_clauses.append("bucket_hour >= ?")
+            hour_values.append(start[:13])
+            day_clauses.append("bucket_day >= ?")
+            day_values.append(start[:10])
+        if end:
+            hour_clauses.append("bucket_hour <= ?")
+            hour_values.append(end[:13])
+            day_clauses.append("bucket_day <= ?")
+            day_values.append(end[:10])
+        if model:
+            # Sessions are restricted to those that used the model in range.
+            session_filter = (
+                "session_id IN (SELECT session_id FROM usage_session_model_daily"
+                + (" WHERE " + " AND ".join(day_clauses) if day_clauses else "")
+                + (" AND " if day_clauses else " WHERE ")
+                + "model_resolved = ?)"
+            )
+            hour_clauses.append(session_filter)
+            hour_values.extend(day_values)
+            hour_values.append(model)
+            day_clauses.append("model_resolved = ?")
+            day_values.append(model)
+
+        hour_where = (" WHERE " + " AND ".join(hour_clauses)) if hour_clauses else ""
+        day_where = (" WHERE " + " AND ".join(day_clauses)) if day_clauses else ""
+
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT session_id, client_name AS agent, model_resolved, provider, account_name,"
+                " COALESCE(SUM(requests), 0) AS requests,"
+                " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
+                " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,"
+                " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COALESCE(SUM(duration_ms), 0) AS duration_ms,"
+                " MIN(first_at) AS started_at, MAX(last_at) AS finished_at"
+                f" FROM usage_session_model_daily{day_where}"
+                " GROUP BY session_id, client_name, model_resolved, provider, account_name",
+                day_values,
+            ).fetchall()
+            session_daily = connection.execute(
+                "SELECT session_id, client_name AS agent, substr(bucket_hour, 1, 10) AS day,"
+                " COALESCE(SUM(requests), 0) AS requests,"
+                " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
+                " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COALESCE(SUM(duration_ms), 0) AS duration_ms"
+                f" FROM usage_session_hourly{hour_where}"
+                " GROUP BY session_id, client_name, day",
+                hour_values,
+            ).fetchall()
+            session_hourly = connection.execute(
+                "SELECT session_id, client_name AS agent,"
+                " strftime('%w', substr(bucket_hour, 1, 10)) AS weekday,"
+                " CAST(substr(bucket_hour, 12, 2) AS INTEGER) AS hour,"
+                " COALESCE(SUM(requests), 0) AS requests,"
+                " COALESCE(SUM(input_tokens + output_tokens + cached_tokens + cache_write_tokens), 0)"
+                " AS total_tokens"
+                f" FROM usage_session_hourly{hour_where}"
+                " GROUP BY session_id, client_name, weekday, hour",
+                hour_values,
+            ).fetchall()
+            session_active = connection.execute(
+                "WITH ordered AS ("
+                " SELECT session_id, client_name, bucket_hour, active_within,"
+                " (julianday(first_at) - julianday(LAG(last_at) OVER ("
+                " PARTITION BY session_id, client_name ORDER BY bucket_hour))) * 86400 AS gap"
+                f" FROM usage_session_hourly{hour_where}"
+                " )"
+                " SELECT session_id, client_name,"
+                f" ROUND(COALESCE(SUM(active_within), 0) + COALESCE(SUM(CASE WHEN gap <= {SESSION_ACTIVE_GAP_SECONDS}"
+                f" THEN gap ELSE 0 END), 0), 3) AS active_seconds"
+                " FROM ordered GROUP BY session_id, client_name",
+                hour_values,
+            ).fetchall()
+
+        return {
+            "session_rows": [dict(row) for row in rows],
+            "session_daily": [dict(row) for row in session_daily],
+            "session_hourly": [dict(row) for row in session_hourly],
+            "session_active": [dict(row) for row in session_active],
+        }
+
+
+    def _session_usage_report_raw(
         self,
         *,
         start: str | None = None,
@@ -746,7 +1336,10 @@ class GatewayRequestLog:
                     for row in rows
                 ],
             )
-            return int(connection.total_changes - before)
+            inserted = int(connection.total_changes - before)
+            if inserted:
+                _bump_revision(connection, "ledger_revision")
+            return inserted
 
     def query_requests(
         self,
@@ -1128,6 +1721,43 @@ def token_total(
         + int(cached_tokens or 0)
         + int(cache_write_tokens or 0)
     )
+
+
+def _bump_revision(connection: sqlite3.Connection, key: str) -> None:
+    """Monotonic counters that tell rollups when derived data changed."""
+    connection.execute(
+        "INSERT INTO usage_meta(key, value) VALUES (?, '1')"
+        " ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1",
+        (key,),
+    )
+
+
+def _revision(connection: sqlite3.Connection, key: str) -> str:
+    row = connection.execute(
+        "SELECT value FROM usage_meta WHERE key = ?", (key,)
+    ).fetchone()
+    return str(row["value"]) if row else "0"
+
+
+def _range_aligned(start: str | None, end: str | None, *, unit: str) -> bool:
+    """Rollups include whole buckets, so partially covered buckets must use raw rows."""
+    def parse(value: str) -> datetime.datetime | None:
+        try:
+            return datetime.datetime.fromisoformat(value)
+        except ValueError:
+            return None
+
+    started = parse(start) if start else None
+    finished = parse(end) if end else None
+    if start and (started is None or started.minute or started.second or started.microsecond):
+        return False
+    if end and finished is not None and unit == "hour":
+        if (finished.minute, finished.second) != (59, 59):
+            return False
+    if end and finished is not None and unit == "day":
+        if (finished.hour, finished.minute, finished.second) != (23, 59, 59):
+            return False
+    return True
 
 
 @dataclass(frozen=True)

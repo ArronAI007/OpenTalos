@@ -33,10 +33,11 @@ def seed(log: GatewayRequestLog, rows: int) -> None:
         created = (now - datetime.timedelta(minutes=55 - index * 55 / rows)).strftime(
             "%Y-%m-%dT%H:%M:%S.%f"
         )
+        # One agent per session, like real logs (a session does not hop agents).
         values.append(
             (
                 uuid.uuid4().hex, created, created, MODELS[index % 4], MODELS[index % 4],
-                "openai", "primary", 1, "bench", f"client{index % 5}", f"s-{index // 20}",
+                "openai", "primary", 1, "bench", f"client{(index // 20) % 5}", f"s-{index // 20}",
                 None, None, None, 1, 1, "ok", 200, 1200, 300,
                 random.randint(1, 500), random.randint(1, 200), random.randint(0, 1000),
                 random.randint(0, 50), 0, None, 0.001, "USD",
@@ -55,7 +56,9 @@ def seed(log: GatewayRequestLog, rows: int) -> None:
         )
 
 
-def bench(label: str, call, runs: int) -> None:
+def bench(label: str, call, runs: int, *, warmup: bool = True) -> None:
+    if warmup:
+        call()  # first call may build the rollups; measure steady state
     timings = []
     for _ in range(runs):
         started = time.perf_counter()
@@ -77,9 +80,15 @@ def main() -> int:
         log = GatewayRequestLog(Path(temporary) / "gateway.db")
         seed(log, args.rows)
         print(f"rows={args.rows}")
+        started = time.perf_counter()
+        log.ensure_rollups()
+        print(f"rollup build: {(time.perf_counter() - started) * 1000:.0f}ms")
         bench("usage_report(all)", log.usage_report, args.runs)
+        aligned_30d = (datetime.datetime.now() - datetime.timedelta(days=30)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
         bench("usage_report(30d)", lambda: log.usage_report(
-            start=(datetime.datetime.now() - datetime.timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%S")
+            start=aligned_30d.strftime("%Y-%m-%dT%H:%M:%S")
         ), args.runs)
         bench("query_requests(100)", lambda: log.query_requests(limit=100), args.runs)
         bench("session_usage_report(all)", log.session_usage_report, args.runs)
