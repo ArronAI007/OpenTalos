@@ -611,12 +611,16 @@ class GatewayRequestLog:
             or status not in (None, "failed")
             or not _range_aligned(start, end, unit="hour")
         ):
-            return self._usage_report_raw(
-                start=start, end=end, status=status, search=search, agent=agent, model=model
+            return _quantize_costs(
+                self._usage_report_raw(
+                    start=start, end=end, status=status, search=search, agent=agent, model=model
+                )
             )
         self.ensure_rollups()
-        return self._usage_report_rollup(
-            start=start, end=end, status=status, agent=agent, model=model
+        return _quantize_costs(
+            self._usage_report_rollup(
+                start=start, end=end, status=status, agent=agent, model=model
+            )
         )
 
     def _usage_report_rollup(
@@ -983,7 +987,7 @@ class GatewayRequestLog:
 
         total_in = int(summary["input_tokens"])
         cached = int(summary["cached_tokens"])
-        return {
+        report = {
             "summary": {
                 "requests": int(summary["requests"]),
                 "input_tokens": total_in,
@@ -1018,6 +1022,7 @@ class GatewayRequestLog:
                 "models": [row["model_resolved"] for row in filter_models],
             },
         }
+        return _quantize_costs(report)
 
     def reprice_usage(
         self,
@@ -1095,9 +1100,13 @@ class GatewayRequestLog:
     ) -> dict[str, Any]:
         """Rollup-backed per-session report (014)."""
         if not _range_aligned(start, end, unit="day"):
-            return self._session_usage_report_raw(start=start, end=end, model=model)
+            return _quantize_costs(
+                self._session_usage_report_raw(start=start, end=end, model=model)
+            )
         self.ensure_rollups()
-        return self._session_usage_report_rollup(start=start, end=end, model=model)
+        return _quantize_costs(
+            self._session_usage_report_rollup(start=start, end=end, model=model)
+        )
 
     def _session_usage_report_rollup(
         self,
@@ -1272,12 +1281,13 @@ class GatewayRequestLog:
                 " GROUP BY session_id, client_name, weekday, hour",
                 values,
             ).fetchall()
-        return {
+        report = {
             "session_rows": [dict(row) for row in rows],
             "session_daily": [dict(row) for row in session_daily],
             "session_hourly": [dict(row) for row in session_hourly],
             "session_active": [dict(row) for row in session_active],
         }
+        return _quantize_costs(report)
 
     def session_tokens_by_session(self) -> dict[tuple[str, str], int]:
         """Session tokens keyed by (agent label, session id); cache reads excluded."""
@@ -1758,6 +1768,41 @@ def _range_aligned(start: str | None, end: str | None, *, unit: str) -> bool:
         if (finished.hour, finished.minute, finished.second) != (23, 59, 59):
             return False
     return True
+
+
+def _quantize_costs(report: dict[str, Any]) -> dict[str, Any]:
+    """Round money to 1e-6 so pre-aggregated and row-by-row sums agree exactly.
+
+    Floating point addition is order dependent; the rollup adds bucket totals
+    while the raw path adds every row, so 55k small costs differ in the last
+    bits. Rounding below display precision (4 decimals) makes both paths equal.
+    """
+    def fix(row: dict[str, Any]) -> None:
+        if row.get("cost_usd") is not None:
+            row["cost_usd"] = round(float(row["cost_usd"]), 6)
+
+    for key in ("summary", "summary_row"):
+        if isinstance(report.get(key), dict) and "cost_usd" in report[key]:
+            fix(report[key])
+    for section in (
+        "hourly",
+        "daily",
+        "heatmap",
+        "daily_series",
+        "hourly_series",
+        "breakdown",
+        "models",
+        "session_rows",
+        "session_daily",
+        "session_hourly",
+        "session_active",
+    ):
+        rows = report.get(section)
+        if isinstance(rows, list):
+            for row in rows:
+                if isinstance(row, dict):
+                    fix(row)
+    return report
 
 
 @dataclass(frozen=True)
