@@ -90,7 +90,7 @@ function shapeRows(data: UsageSessionsResponse, metric: string) {
   }));
 }
 
-export function SessionsPanel({ refreshTick }: { refreshTick: number }) {
+export function SessionsPanel({ refreshTick, active }: { refreshTick: number; active: boolean }) {
   const [period, setPeriod] = useState<(typeof PERIODS)[number][0]>("30d");
   const [agent, setAgent] = useState("");
   const [model, setModel] = useState("");
@@ -107,6 +107,7 @@ export function SessionsPanel({ refreshTick }: { refreshTick: number }) {
   const [expanded, setExpanded] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!active) return;
     fetchUsageSessions({
       ...localStamp(period),
       agent: agent || undefined,
@@ -117,7 +118,7 @@ export function SessionsPanel({ refreshTick }: { refreshTick: number }) {
     })
       .then((value) => { setData(value); setError(null); setLastUpdated(new Date()); })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "加载会话失败"));
-  }, [period, agent, model, project, refreshTick]);
+  }, [period, agent, model, project, refreshTick, active]);
 
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {

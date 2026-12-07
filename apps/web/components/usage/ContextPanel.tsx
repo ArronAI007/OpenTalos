@@ -56,18 +56,18 @@ function AgentCard({ agent }: { agent: UsageContextResponse["agents"][number] })
   );
 }
 
-export function ContextPanel() {
+export function ContextPanel({ refreshTick, active }: { refreshTick: number; active: boolean }) {
   const [period, setPeriod] = useState<(typeof PERIODS)[number][0]>("7d");
   const [data, setData] = useState<UsageContextResponse | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const load = () => fetchUsageContext({ start: localStart(period) }).then((value) => { setData(value); setLastUpdated(new Date()); setError(null); }).catch((reason) => setError(reason instanceof Error ? reason.message : "加载上下文失败"));
-    load();
-    const timer = window.setInterval(load, 5000);
-    return () => window.clearInterval(timer);
-  }, [period]);
+    if (!active) return;
+    fetchUsageContext({ start: localStart(period) })
+      .then((value) => { setData(value); setLastUpdated(new Date()); setError(null); })
+      .catch((reason) => setError(reason instanceof Error ? reason.message : "加载上下文失败"));
+  }, [period, refreshTick, active]);
 
   return (
     <div className="mt-6 space-y-6">

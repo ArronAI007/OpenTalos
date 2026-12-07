@@ -88,8 +88,8 @@ export default function UsagePage() {
   const [requestOffset, setRequestOffset] = useState(0);
   const [requestTick, setRequestTick] = useState(0);
   const [usageTab, setUsageTab] = useState<"overview" | "requests" | "sessions" | "context">("overview");
-  const [sessionRefreshSeconds, setSessionRefreshSeconds] = useState(5);
-  const [sessionRefreshTick, setSessionRefreshTick] = useState(0);
+  const [refreshSeconds, setRefreshSeconds] = useState(5);
+  const [refreshTick, setRefreshTick] = useState(0);
   const [requestQuery, setRequestQuery] = useState("");
   const [requestStatus, setRequestStatus] = useState("");
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -97,17 +97,10 @@ export default function UsagePage() {
   const [usageTick, setUsageTick] = useState(0);
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      setRequestTick((value) => value + 1);
-    }, 10000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    if (usageTab !== "sessions" || !sessionRefreshSeconds) return;
-    const timer = window.setTimeout(() => setSessionRefreshTick((value) => value + 1), sessionRefreshSeconds * 1000);
+    if (!refreshSeconds) return;
+    const timer = window.setTimeout(() => setRefreshTick((value) => value + 1), refreshSeconds * 1000);
     return () => window.clearTimeout(timer);
-  }, [usageTab, sessionRefreshSeconds, sessionRefreshTick]);
+  }, [refreshSeconds, refreshTick]);
 
   useEffect(() => {
     const element = tableWrapRef.current;
@@ -123,6 +116,7 @@ export default function UsagePage() {
   }, []);
 
   useEffect(() => {
+    if (usageTab !== "overview") return;
     Promise.allSettled([
       fetchUsageSummary(),
       fetchGatewayUsage(),
@@ -161,7 +155,7 @@ export default function UsagePage() {
       }
     }
     );
-  }, [usageTick]);
+  }, [usageTick, refreshTick, usageTab]);
 
   const handleCheckAlerts = async () => {
     setAlertBusy(true);
@@ -271,7 +265,7 @@ export default function UsagePage() {
         setHeatMonths(months);
       })
       .catch(retry);
-  }, [requestPeriod, customStart, customEnd, requestStatus, requestQuery, requestOffset, requestTick]);
+  }, [requestPeriod, customStart, customEnd, requestStatus, requestQuery, requestOffset, requestTick, refreshTick, usageTab]);
 
   const requestRows = requestPage?.requests ?? [];
   const requestSummary = report?.summary ?? requestPage?.summary;
@@ -440,14 +434,10 @@ export default function UsagePage() {
         description="统计 Gateway 调用与 Codex / Claude / Pi 会话日志；运行 trace 只用于执行诊断，不作为账单。"
         actions={
           <>
-            {usageTab === "sessions" && (
-              <>
-                <button type="button" onClick={() => setSessionRefreshTick((value) => value + 1)} className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar">刷新</button>
-                <select value={sessionRefreshSeconds} onChange={(event) => setSessionRefreshSeconds(Number(event.target.value))} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm" title="刷新周期">
-                  <option value={5}>5 秒</option><option value={10}>10 秒</option><option value={30}>30 秒</option><option value={60}>1 分钟</option><option value={300}>5 分钟</option><option value={900}>15 分钟</option><option value={1800}>30 分钟</option><option value={0}>关闭</option>
-                </select>
-              </>
-            )}
+            <button type="button" onClick={() => setRefreshTick((value) => value + 1)} className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar">刷新</button>
+            <select value={refreshSeconds} onChange={(event) => setRefreshSeconds(Number(event.target.value))} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm" title="刷新周期">
+              <option value={5}>5 秒</option><option value={10}>10 秒</option><option value={30}>30 秒</option><option value={60}>1 分钟</option><option value={300}>5 分钟</option><option value={900}>15 分钟</option><option value={1800}>30 分钟</option><option value={0}>关闭</option>
+            </select>
             <Link
               href="/runs"
               className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar"
@@ -924,11 +914,11 @@ export default function UsagePage() {
       </div>
 
       <div className={usageTab === "context" ? "" : "hidden"}>
-        <ContextPanel />
+        <ContextPanel refreshTick={refreshTick} active={usageTab === "context"} />
       </div>
 
       <div className={usageTab === "sessions" ? "" : "hidden"}>
-        <SessionsPanel refreshTick={sessionRefreshTick} />
+        <SessionsPanel refreshTick={refreshTick} active={usageTab === "sessions"} />
       </div>
 
       <div className={usageTab === "overview" ? "mt-6" : "hidden"}>
