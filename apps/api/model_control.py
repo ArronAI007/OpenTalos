@@ -8,7 +8,7 @@ from typing import Literal
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from model_platform.app_settings import AppSettingsStore
@@ -817,7 +817,7 @@ def create_model_control_router(
             offset=offset,
         )
 
-    @router.get("/usage.csv", response_class=PlainTextResponse)
+    @router.get("/usage.csv")
     async def usage_csv(
         start: str | None = None,
         end: str | None = None,
@@ -828,25 +828,27 @@ def create_model_control_router(
         provider: str | None = None,
         account_name: str | None = None,
         client_name: str | None = None,
-    ) -> PlainTextResponse:
-        csv_text = await asyncio.to_thread(
-            usage_log.export_csv,
-            start=start,
-            end=end,
-            status=status,
-            search=search,
-            agent=agent,
-            model=model,
-            provider=provider,
-            account_name=account_name,
-            client_name=client_name,
-        )
+    ) -> StreamingResponse:
+        filters = {
+            "start": start,
+            "end": end,
+            "status": status,
+            "search": search,
+            "agent": agent,
+            "model": model,
+            "provider": provider,
+            "account_name": account_name,
+            "client_name": client_name,
+        }
         headers = {"Content-Disposition": 'attachment; filename="opentalos-usage.csv"'}
-        data_rows = max(0, len(csv_text.splitlines()) - 1)
-        if data_rows >= 500_000:
+        if await asyncio.to_thread(usage_log.count_export_rows, **filters) >= 500_000:
             # Row cap reached: the file is a newest-first snapshot, not the full set.
             headers["X-Truncated"] = "1"
-        return PlainTextResponse(csv_text, media_type="text/csv", headers=headers)
+        return StreamingResponse(
+            usage_log.export_csv_chunks(**filters),
+            media_type="text/csv",
+            headers=headers,
+        )
 
     @router.get("/prices")
     async def list_prices() -> dict:

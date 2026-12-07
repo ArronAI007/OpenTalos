@@ -43,3 +43,6 @@ description: "Task list for 用量小时级聚合（rollup）"
 - [x] T017 全量回归：pytest / vitest / eslint / `check_doc_mappings.py`
 - [x] T018 `packages/gateway/request_log.py`：`usage_summary()` 接 rollup（totals/accounts/providers/clients），`contexts` 仍读明细
 - [x] T019 [P] `tests/gateway/test_usage_rollup.py`：`usage_summary` 与逐行一致 + 新增行后追平
+- [x] T020 `packages/gateway/request_log.py`：CSV 改为 SQL 端格式化 + 分批流式输出（`export_csv_chunks`），`export_csv` 保留阻塞封装
+- [x] T021 `apps/api/model_control.py`：`/usage.csv` 改为 `StreamingResponse`，截断标记改用 `count_export_rows()`
+- [x] T022 [P] `tests/gateway/test_usage_filters.py`：CSV 与 `csv` 模块在逗号/引号/换行/NULL 上完全一致

@@ -122,6 +122,8 @@ OPENTALOS_DATA_DIR=/tmp/ot-a .venv/bin/python -c "…"   # 见 tests/apps/api �
 
    - 一次性聚合建表（首次查询/改价后）：约 0.9–1.7s（55k 行），之后由增量刷新维持
    - 请求明细（筛选 + limit 100）：p50 ≈ 80ms / p95 ≈ 145ms（目标 < 200ms ✅）
+   - CSV 导出（筛选后全量，55k 行 / 11.5MB）：首字节 ≈ 15–120ms，总时长 ≈ 2.5–3.0s
+     （流式分批输出，首字节不再等全部生成；总时长受 11.5MB 文本生成限制）
    - 报表聚合（全部 / 30 天）：**p50 ≈ 12ms / p95 ≈ 18ms**（目标 < 1s ✅，014 rollup）
    - 会话聚合（全部）：**p50 ≈ 290ms / p95 ≈ 650ms**（目标 < 1s ✅，014 rollup）
    - 账本概览（`usage_summary`，014 rollup）：p50 ≈ 37ms / p95 ≈ 45ms（`contexts` 仍读明细，仅覆盖有 context_window 的行）

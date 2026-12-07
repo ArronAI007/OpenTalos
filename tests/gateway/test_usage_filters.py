@@ -104,3 +104,38 @@ def test_empty_filter_range_returns_no_rows(tmp_path: Path) -> None:
     assert report["summary"]["requests"] == 0
     assert report["daily"] == []
     assert report["breakdown"] == []
+
+
+def test_csv_matches_the_csv_module_for_awkward_values(tmp_path: Path) -> None:
+    import csv
+    import io
+
+    log = GatewayRequestLog(tmp_path / "gateway.db")
+    row = record_fixed(
+        log,
+        cost_usd=None,
+        input_tokens=1,
+        output_tokens=2,
+        cached_tokens=3,
+        cache_write_tokens=4,
+    )
+    with log._connect() as connection:
+        connection.execute(
+            "UPDATE gateway_requests SET error = ?, model_resolved = ? WHERE id = ?",
+            ('boom, "quoted"\nline2', "weird,model", row["id"]),
+        )
+
+    text = log.export_csv()
+    reference = io.StringIO()
+    writer = csv.writer(reference)
+    writer.writerow(log.CSV_COLUMNS)
+    writer.writerow(
+        [
+            row["id"], row["created_at"], row["finished_at"], "gpt-4o", "weird,model",
+            "openai", "primary", "Codex", None, None, None, None, 1, 1, 1,
+            "ok", 200, 1000, None, None, 1, 2, 3, 4, 0, "gateway", None, 10,
+            None, "USD", 'boom, "quoted"\nline2',
+        ]
+    )
+
+    assert text == reference.getvalue()
