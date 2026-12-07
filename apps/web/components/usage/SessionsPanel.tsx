@@ -151,15 +151,6 @@ export function SessionsPanel() {
         <span className="text-xs text-text-secondary">≈{money(data.summary.cost_usd)}{data.summary.unpriced_models ? `+ ${data.summary.unpriced_models} 个模型未计价` : ""}</span>
       </div>
 
-      {(agent || model || project) && (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-text-secondary">已过滤：</span>
-          {agent && <button type="button" onClick={() => setAgent("")} className="rounded-full bg-accent/10 px-2 py-1 text-accent">Agent: {agent} ×</button>}
-          {model && <button type="button" onClick={() => setModel("")} className="rounded-full bg-accent/10 px-2 py-1 text-accent">模型: {model} ×</button>}
-          {project && <button type="button" onClick={() => setProject("")} className="rounded-full bg-accent/10 px-2 py-1 text-accent">项目: {project} ×</button>}
-        </div>
-      )}
-
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-6">
         <Stat label="会话数" value={data.summary.sessions} detail={`项目 ${data.summary.projects}`} />
         <Stat label="Token" value={compact(data.summary.tokens)} detail={`输入 ${compact(data.summary.input_tokens)} · 输出 ${compact(data.summary.output_tokens)}`} />
