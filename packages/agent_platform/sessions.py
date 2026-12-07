@@ -95,6 +95,63 @@ class LocalSessionService:
             ],
         }
 
+    def list_sessions_fast(
+        self,
+        *,
+        source: str | None = None,
+        query: str | None = None,
+        limit: int = 250,
+    ) -> dict[str, Any]:
+        from agent_platform.session_metadata import cached_session_metadata, scan_session_metadata
+
+        metadata = cached_session_metadata() or scan_session_metadata(self.home)
+        source_map = {"claude": "claude-code", "codex": "codex", "pi": "pi", "dsh": "dsh", "workbuddy": "workbuddy"}
+        sessions = []
+        for item in metadata:
+            local_source = source_map.get(item.get("source", ""), item.get("source", ""))
+            if not local_source or (source and local_source != source):
+                continue
+            sessions.append(
+                {
+                    "id": f"{local_source}:{item['session_id']}",
+                    "source": local_source,
+                    "source_name": _SOURCE_NAMES.get(local_source, local_source),
+                    "session_id": item["session_id"],
+                    "title": item.get("title") or f"会话 {item['session_id'][:8]}",
+                    "preview": item.get("title") or "",
+                    "cwd": item.get("cwd") or None,
+                    "created_at": item.get("started_at"),
+                    "updated_at": item.get("updated_at") or _mtime_iso(Path(item.get("file", ""))) if item.get("file") else _now_iso(),
+                    "message_count": item.get("messages") or 0,
+                    "user_message_count": item.get("user_messages") or 0,
+                    "model": (item.get("models") or [None])[0],
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "total_tokens": 0,
+                    "cost_usd": 0.0,
+                    "archived": False,
+                    "subagent": False,
+                    "parent_session_id": None,
+                }
+            )
+        needle = (query or "").strip().lower()
+        if needle:
+            sessions = [item for item in sessions if needle in " ".join(str(item.get(k) or "") for k in ("title", "preview", "cwd", "source_name", "model")).lower()]
+        sessions.sort(key=lambda item: item["updated_at"], reverse=True)
+        sessions = sessions[: max(1, min(limit, 1000))]
+        counts: dict[str, int] = {}
+        for item in sessions:
+            counts[item["source"]] = counts.get(item["source"], 0) + 1
+        return {
+            "sessions": sessions,
+            "home": str(self.home),
+            "sources": [
+                {"id": source_id, "name": name, "count": counts.get(source_id, 0)}
+                for source_id, name in _SOURCE_NAMES.items()
+                if counts.get(source_id, 0) > 0
+            ],
+        }
+
     def get_session(self, source: str, session_id: str) -> dict[str, Any]:
         if source not in _SOURCE_NAMES:
             raise LocalSessionNotFoundError(f"unsupported session source: {source}")

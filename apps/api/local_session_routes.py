@@ -19,7 +19,7 @@ def create_local_session_router(service: LocalSessionService) -> APIRouter:
         limit: int = Query(250, ge=1, le=1000),
     ) -> dict:
         return await asyncio.to_thread(
-            service.list_sessions,
+            service.list_sessions_fast,
             source=source,
             query=q,
             limit=limit,

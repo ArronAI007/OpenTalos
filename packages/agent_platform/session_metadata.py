@@ -465,7 +465,7 @@ _CACHE_PATH = Path.home() / ".cache" / "opentalos" / "session-metadata.json"
 
 def _load_cache() -> list[dict[str, Any]] | None:
     try:
-        if time.time() - _CACHE_PATH.stat().st_mtime > 3600:
+        if time.time() - _CACHE_PATH.stat().st_mtime > 86400:
             return None
         value = json.loads(_CACHE_PATH.read_text(encoding="utf-8"))
         return value if isinstance(value, list) else None
