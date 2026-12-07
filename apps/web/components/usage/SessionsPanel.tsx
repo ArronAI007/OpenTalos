@@ -102,6 +102,14 @@ export function SessionsPanel() {
       .catch((reason) => setError(reason instanceof Error ? reason.message : "加载会话失败"));
   }, [period, agent, model, project, search, tick]);
 
+  /* eslint-disable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    if (!data) return;
+    if (agent && !data.sessions.some((item) => item.agent === agent)) setAgent("");
+    if (model && !data.models.some((item) => item.model === model)) setModel("");
+  }, [data, agent, model]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
   const dailyMax = Math.max(...(data?.daily.map((item) => trendValue(item, trendMetric)) ?? [1]), 1);
   const hourMax = Math.max(...(data?.hourly.map((item) => item.tokens) ?? [1]), 1);
   const projectMax = Math.max(...(data?.projects.map((item) => item.tokens) ?? [1]), 1);
@@ -134,14 +142,23 @@ export function SessionsPanel() {
       <div className="flex flex-wrap items-center gap-2">
         {PERIODS.map(([id, label]) => <button key={id} type="button" onClick={() => setPeriod(id)} className={`rounded-lg border px-3 py-1.5 text-xs ${period === id ? "border-accent text-accent" : "border-border text-text-secondary"}`}>{label}</button>)}
         <span className="mx-2 h-4 w-px bg-border" />
-        <select value={agent} onChange={(event) => setAgent(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"><option value="">全部 Agent</option>{data.filters.agents.map((item) => <option key={item}>{item}</option>)}</select>
-        <select value={model} onChange={(event) => setModel(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"><option value="">全部模型</option>{data.filters.models.map((item) => <option key={item}>{item}</option>)}</select>
+        <select value={agent} onChange={(event) => setAgent(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"><option value="">全部 Agent</option>{[...new Set(data.sessions.map((item) => item.agent))].map((item) => <option key={item}>{item}</option>)}</select>
+        <select value={model} onChange={(event) => setModel(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"><option value="">全部模型</option>{data.models.map((item) => <option key={item.model}>{item.model}</option>)}</select>
         <select value={project} onChange={(event) => setProject(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"><option value="">全部文件夹</option>{data.filters.projects.map((item) => <option key={item}>{item}</option>)}</select>
         <span className="flex-1" />
         <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索会话" className="w-48 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs" />
         <button type="button" onClick={() => setTick((value) => value + 1)} className="rounded-lg border border-border px-3 py-1.5 text-xs">刷新</button>
         <span className="text-xs text-text-secondary">≈{money(data.summary.cost_usd)}{data.summary.unpriced_models ? `+ ${data.summary.unpriced_models} 个模型未计价` : ""}</span>
       </div>
+
+      {(agent || model || project) && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-text-secondary">已过滤：</span>
+          {agent && <button type="button" onClick={() => setAgent("")} className="rounded-full bg-accent/10 px-2 py-1 text-accent">Agent: {agent} ×</button>}
+          {model && <button type="button" onClick={() => setModel("")} className="rounded-full bg-accent/10 px-2 py-1 text-accent">模型: {model} ×</button>}
+          {project && <button type="button" onClick={() => setProject("")} className="rounded-full bg-accent/10 px-2 py-1 text-accent">项目: {project} ×</button>}
+        </div>
+      )}
 
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-6">
         <Stat label="会话数" value={data.summary.sessions} detail={`项目 ${data.summary.projects}`} />
@@ -163,8 +180,8 @@ export function SessionsPanel() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Ranking title="项目" rows={data.projects.map((item) => ({ label: item.project, value: item.tokens, cost: item.cost_usd, detail: `${item.sessions} 个会话` }))} max={projectMax} />
-        <Ranking title="模型" rows={data.models.map((item) => ({ label: item.model, value: item.tokens, cost: item.cost_usd, detail: `${item.sessions} 个会话` }))} max={modelMax} />
+        <Ranking title="项目" rows={data.projects.map((item) => ({ label: item.project, value: item.tokens, cost: item.cost_usd, detail: `${item.sessions} 个会话` }))} max={projectMax} active={project} onSelect={(value) => setProject(project === value ? "" : value)} />
+        <Ranking title="模型" rows={data.models.map((item) => ({ label: item.model, value: item.tokens, cost: item.cost_usd, detail: `${item.sessions} 个会话` }))} max={modelMax} active={model} onSelect={(value) => setModel(model === value ? "" : value)} />
       </div>
 
       <div className="rounded-lg border border-border bg-surface p-4">
@@ -212,8 +229,8 @@ function Stat({ label, value, detail }: { label: string; value: string | number;
   return <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p><p className="mt-1 text-[10px] text-text-secondary">{detail}</p></div>;
 }
 
-function Ranking({ title, rows, max }: { title: string; rows: Array<{ label: string; value: number; cost: number; detail: string }>; max: number }) {
-  return <div className="rounded-lg border border-border bg-surface p-4"><h3 className="mb-3 text-sm font-medium">{title}</h3><div className="space-y-3">{rows.slice(0, 8).map((item) => <div key={item.label}><div className="flex justify-between gap-3 text-xs"><span className="truncate">{item.label}</span><span className="shrink-0 tabular-nums">{compact(item.value)} <span className="text-emerald-600">{money(item.cost)}</span></span></div><div className="mt-1 h-1.5 rounded-full bg-sidebar"><div className="h-full rounded-full bg-accent" style={{ width: `${(item.value / max) * 100}%` }} /></div><p className="mt-1 text-[10px] text-text-secondary">{item.detail}</p></div>)}{rows.length === 0 && <p className="text-xs text-text-secondary">没有数据。</p>}</div></div>;
+function Ranking({ title, rows, max, active, onSelect }: { title: string; rows: Array<{ label: string; value: number; cost: number; detail: string }>; max: number; active?: string; onSelect?: (value: string) => void }) {
+  return <div className="rounded-lg border border-border bg-surface p-4"><h3 className="mb-3 text-sm font-medium">{title}</h3><div className="space-y-1">{rows.slice(0, 8).map((item) => <button key={item.label} type="button" onClick={() => onSelect?.(item.label)} className={`w-full rounded-md px-2 py-2 text-left transition-colors hover:bg-sidebar ${active === item.label ? "bg-accent/10 ring-1 ring-accent/30" : ""}`}><div className="flex justify-between gap-3 text-xs"><span className="truncate">{item.label}</span><span className="shrink-0 tabular-nums">{compact(item.value)} <span className="text-emerald-600">{money(item.cost)}</span></span></div><div className="mt-1 h-1.5 rounded-full bg-sidebar"><div className="h-full rounded-full bg-accent" style={{ width: `${(item.value / max) * 100}%` }} /></div><p className="mt-1 text-[10px] text-text-secondary">{item.detail}</p></button>)}{rows.length === 0 && <p className="text-xs text-text-secondary">没有数据。</p>}</div></div>;
 }
 
 function SessionLine({ item, metric, onClick, expanded }: { item: UsageSessionRow; metric: string; onClick?: () => void; expanded?: boolean }) {
