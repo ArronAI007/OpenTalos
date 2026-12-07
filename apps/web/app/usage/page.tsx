@@ -88,6 +88,8 @@ export default function UsagePage() {
   const [requestOffset, setRequestOffset] = useState(0);
   const [requestTick, setRequestTick] = useState(0);
   const [usageTab, setUsageTab] = useState<"overview" | "requests" | "sessions" | "context">("overview");
+  const [sessionRefreshSeconds, setSessionRefreshSeconds] = useState(5);
+  const [sessionRefreshTick, setSessionRefreshTick] = useState(0);
   const [requestQuery, setRequestQuery] = useState("");
   const [requestStatus, setRequestStatus] = useState("");
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -100,6 +102,12 @@ export default function UsagePage() {
     }, 10000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (usageTab !== "sessions" || !sessionRefreshSeconds) return;
+    const timer = window.setTimeout(() => setSessionRefreshTick((value) => value + 1), sessionRefreshSeconds * 1000);
+    return () => window.clearTimeout(timer);
+  }, [usageTab, sessionRefreshSeconds, sessionRefreshTick]);
 
   useEffect(() => {
     const element = tableWrapRef.current;
@@ -432,13 +440,14 @@ export default function UsagePage() {
         description="统计 Gateway 调用与 Codex / Claude / Pi 会话日志；运行 trace 只用于执行诊断，不作为账单。"
         actions={
           <>
-            <button
-              type="button"
-              onClick={() => void downloadUsageCsv(csvOptions).catch((reason) => setError(reason instanceof Error ? reason.message : "导出失败"))}
-              className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar"
-            >
-              导出 CSV
-            </button>
+            {usageTab === "sessions" && (
+              <>
+                <button type="button" onClick={() => setSessionRefreshTick((value) => value + 1)} className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar">刷新</button>
+                <select value={sessionRefreshSeconds} onChange={(event) => setSessionRefreshSeconds(Number(event.target.value))} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm" title="刷新周期">
+                  <option value={5}>5 秒</option><option value={10}>10 秒</option><option value={30}>30 秒</option><option value={60}>1 分钟</option><option value={300}>5 分钟</option><option value={900}>15 分钟</option><option value={1800}>30 分钟</option><option value={0}>关闭</option>
+                </select>
+              </>
+            )}
             <Link
               href="/runs"
               className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar"
@@ -516,7 +525,6 @@ export default function UsagePage() {
           ))}
           <span className="flex-1" />
           <input value={requestQuery} onChange={(event) => { setRequestQuery(event.target.value); setRequestOffset(0); }} placeholder="搜索模型、供应商、会话" className="min-w-48 rounded-lg border border-border bg-surface px-3 py-1.5 text-sm" />
-          <button type="button" onClick={() => setRequestTick((value) => value + 1)} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">刷新</button>
           <button type="button" onClick={() => void downloadUsageCsv(csvOptions).catch((reason) => setError(reason instanceof Error ? reason.message : "导出失败"))} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">导出 CSV</button>
         </div>
 
@@ -920,7 +928,7 @@ export default function UsagePage() {
       </div>
 
       <div className={usageTab === "sessions" ? "" : "hidden"}>
-        <SessionsPanel />
+        <SessionsPanel refreshTick={sessionRefreshTick} />
       </div>
 
       <div className={usageTab === "overview" ? "mt-6" : "hidden"}>

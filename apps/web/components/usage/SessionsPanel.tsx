@@ -90,14 +90,12 @@ function shapeRows(data: UsageSessionsResponse, metric: string) {
   }));
 }
 
-export function SessionsPanel() {
+export function SessionsPanel({ refreshTick }: { refreshTick: number }) {
   const [period, setPeriod] = useState<(typeof PERIODS)[number][0]>("30d");
   const [agent, setAgent] = useState("");
   const [model, setModel] = useState("");
   const [project, setProject] = useState("");
   const [search, setSearch] = useState("");
-  const [tick, setTick] = useState(0);
-  const [refreshSeconds, setRefreshSeconds] = useState(5);
   const [includeCache, setIncludeCache] = useState(false);
   const [hoveredDay, setHoveredDay] = useState<{ day: string; x: number; y: number } | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -107,12 +105,6 @@ export function SessionsPanel() {
   const [shapeMetric, setShapeMetric] = useState("messages");
   const [topMetric, setTopMetric] = useState("tokens");
   const [expanded, setExpanded] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!refreshSeconds) return;
-    const timer = window.setTimeout(() => setTick((value) => value + 1), refreshSeconds * 1000);
-    return () => window.clearTimeout(timer);
-  }, [refreshSeconds, tick]);
 
   useEffect(() => {
     fetchUsageSessions({
@@ -125,7 +117,7 @@ export function SessionsPanel() {
     })
       .then((value) => { setData(value); setError(null); setLastUpdated(new Date()); })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "加载会话失败"));
-  }, [period, agent, model, project, tick]);
+  }, [period, agent, model, project, refreshTick]);
 
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
@@ -195,9 +187,7 @@ export function SessionsPanel() {
         <select value={model} onChange={(event) => setModel(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"><option value="">全部模型</option>{data.models.map((item) => <option key={item.model}>{item.model}</option>)}</select>
         <select value={project} onChange={(event) => setProject(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"><option value="">全部文件夹</option>{data.filters.projects.map((item) => <option key={item}>{item}</option>)}</select>
         <span className="flex-1" />
-        <button type="button" onClick={() => setTick((value) => value + 1)} className="rounded-lg border border-border px-3 py-1.5 text-xs">刷新</button>
         <span className="text-[10px] text-text-secondary">{lastUpdated ? `更新于 ${lastUpdated.toLocaleTimeString("zh-CN", { hour12: false })}` : ""}</span>
-        <select value={refreshSeconds} onChange={(event) => setRefreshSeconds(Number(event.target.value))} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs" title="刷新周期"><option value={5}>5 秒</option><option value={10}>10 秒</option><option value={30}>30 秒</option><option value={60}>1 分钟</option><option value={300}>5 分钟</option><option value={900}>15 分钟</option><option value={1800}>30 分钟</option><option value={0}>关闭</option></select>
         <span className="text-xs text-text-secondary">≈{money(data.summary.cost_usd)}{data.summary.unpriced_models ? `+ ${data.summary.unpriced_models} 个模型未计价` : ""}</span>
       </div>
 
