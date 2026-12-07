@@ -111,3 +111,12 @@ describe("cache shape", () => {
     );
     expect(readCachedAppearance()?.contrast).toBe("normal");
   });
+
+describe("rememberSidebarPrefs", () => {
+  test("keeps the sidebar localStorage keys in sync", async () => {
+    const { rememberSidebarPrefs } = await import("@/lib/appearance");
+    rememberSidebarPrefs(false, true);
+    expect(localStorage.getItem("opentalos.showProjects")).toBe("0");
+    expect(localStorage.getItem("opentalos.showProviderSearch")).toBe("1");
+  });
+});

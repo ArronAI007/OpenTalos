@@ -3,7 +3,12 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-import { applyAppearance, rememberAppearance, toAppearance } from "@/lib/appearance";
+import {
+  applyAppearance,
+  rememberAppearance,
+  rememberSidebarPrefs,
+  toAppearance,
+} from "@/lib/appearance";
 
 import {
   ActivityIcon,
@@ -214,6 +219,7 @@ export default function SettingsPage() {
     const appearance = toAppearance(draft);
     applyAppearance(appearance);
     rememberAppearance(appearance);
+    rememberSidebarPrefs(draft.show_projects, draft.show_provider_search);
   }, [draft]);
 
   const patch = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {

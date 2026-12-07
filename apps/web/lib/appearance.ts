@@ -124,6 +124,22 @@ export function hydrateAppearance(
     .catch(() => undefined);
 }
 
+/**
+ * Sidebar toggles live in their own localStorage keys (the sidebar reads them
+ * directly), so the settings page must keep them in sync too.
+ */
+export function rememberSidebarPrefs(
+  showProjects: boolean,
+  showProviderSearch: boolean
+): void {
+  try {
+    localStorage.setItem("opentalos.showProjects", showProjects ? "1" : "0");
+    localStorage.setItem("opentalos.showProviderSearch", showProviderSearch ? "1" : "0");
+  } catch {
+    // Ignore: private windows can reject writes.
+  }
+}
+
 /** Whitelist so prices/tokens/settings never end up in browser storage. */
 export function toAppearance(settings: AppearanceSettings): AppearanceSettings {
   return {
