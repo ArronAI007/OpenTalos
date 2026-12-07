@@ -31,6 +31,6 @@
 
 ## Notes
 
-- 盘点基线：`DEFAULT_SETTINGS` 62 键；死键 37、无入口 1（`colorblind`）、无消费 1（`allowance_display`）。
+- 盘点基线：`DEFAULT_SETTINGS` 62 键；死键 40、无入口 1（`colorblind`，决定删除）、无消费 1（`allowance_display`，补消费）；删除后保留 21 键。
 - 外观冷启动属 011，未纳入本 spec；托盘/快捷面板等桌面原生能力如需保留需独立立项。
 - 附录 A 的键清单是 FR-004 的验收依据，删除时需同步清理类型定义与校验规则。

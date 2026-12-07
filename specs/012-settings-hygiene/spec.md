@@ -16,9 +16,13 @@
 
 | 类型 | 含义 | 数量 | 示例 |
 |---|---|---|---|
-| A. 无人消费 | 既无控件也无任何读取方，纯死配置 | 37 | `image_model`、`search_model`、`reply_style`、`auto_backup`、`tray_pace` |
+| A. 无人消费 | 既无控件也无任何读取方，纯死配置 | 40 | `image_model`、`search_model`、`reply_style`、`auto_backup`、`tray_pace` |
 | B. 有消费无入口 | 代码会读，但界面上找不到开关 | 1 | `colorblind`（外观逻辑读取，设置页无控件） |
 | C. 有入口无消费 | 界面能改，但没有任何地方读它 | 1 | `allowance_display`（额度显示 已用/剩余） |
+| 保留 | 有控件且有消费方 | 20 | `theme`、`day_start`、`tray_show_usage`、`proxy` |
+
+> 合计 62 键：40（A）+ 1（B）+ 1（C）+ 20（保留）。本 spec 目标是 A、B 删除（41），C 补消费。
+> 删除后保留 21 键（20 + `allowance_display`）。
 
 > 主题、语言、强调色、字号、字体、壁纸、减少动画、对比度属于「有消费有入口」，其冷启动问题由
 > `011-ui-consistency-fixes` 处理，不在本 spec 范围。
@@ -48,7 +52,7 @@
 
 作为维护者，我希望清掉那些只存在于默认值和类型定义里的配置键，避免后来者以为它们是可用能力。
 
-**Why this priority**: 37 个死键会被误读为"隐藏功能"，也会在设置导入导出中制造噪声；清理成本低、收益明确。
+**Why this priority**: 41 个死键会被误读为"隐藏功能"，也会在设置导入导出中制造噪声；清理成本低、收益明确。
 
 **Independent Test**: 删除死键后，设置读取、保存、导入、导出、恢复默认全部正常，且设置页与接口文档里不再出现这些键。
 
@@ -127,7 +131,7 @@
 
 **死键清理**
 
-- **FR-004**: 系统 MUST 删除无 UI 且无消费方的配置键，共 37 个（清单见附录 A）。
+- **FR-004**: 系统 MUST 删除无 UI 且无消费方的配置键，共 41 个（清单见附录 A；含 FR-009 决定删除的 `colorblind`）。
 - **FR-005**: 删除后，设置读取接口 MUST NOT 返回这些键；校验逻辑 MUST 同步移除对应规则。
 - **FR-006**: 设置导出 MUST 只包含当前存在的键。
 - **FR-007**: 设置导入 MUST 忽略未知键并成功导入其余键，不得因未知键失败。
@@ -169,12 +173,12 @@
 ## Assumptions
 
 - **口径来源**：以 `app_settings.DEFAULT_SETTINGS` 的 62 个键为盘点基线。
-- **清理优先**：对 37 个死键默认选择"删除"而不是"补功能"；它们大多是从上游产品移植过来的残留。
+- **清理优先**：对 41 个死键默认选择"删除"而不是"补功能"；它们大多是从上游产品移植过来的残留。
 - **不做迁移脚本**：旧 JSON 中的未知键在导入时忽略即可，不需要一次性写入迁移。
 - **文档同步**：009 §6 的设置清单随本 spec 一并修订（与 `013-reference-doc-alignment` 协调）。
 - **范围外**：外观设置冷启动（属于 011）、托盘/快捷面板等桌面原生能力（如需保留，应作为独立特性重新立项）。
 
-## 附录 A：待删除配置键清单（37）
+## 附录 A：待删除配置键清单（41）
 
 ```text
 image_model, search_model, reply_style, in_uncached, session_terminal,
@@ -184,8 +188,11 @@ auto_check_updates, auto_backup, provider_in_model_names,
 model_ids_as_names, provider_before_model, loading_bird, tray_click,
 tray_windows, tray_logos, tray_bird, tray_claude_logo, tray_pace, tray_number,
 panel_artifacts, bar_icon, quick_panel_shortcut, open_at_login,
-restore_agents_on_quit, quit_ask, gateway_paused, lightweight, keep_awake, wsl_agents
+restore_agents_on_quit, quit_ask, gateway_paused, lightweight, keep_awake,
+wsl_agents, dock, gpu_rendering, colorblind
 ```
 
-> 注：`colorblind`（类型 B）不计入删除清单，按 FR-009 二选一处理；
-> `allowance_display`（类型 C）按 FR-002 补消费点。
+> 注：`timezone` 与 `github_token` 在仓库中只有同名但无关的引用（`datetime.timezone`、
+> 隐私规则 id），不构成设置消费方，按死键处理；删除时不得动隐私规则。
+> `colorblind` 属类型 B，本 spec 决定**删除**（键 + `.colorblind` 样式 + 读取），见 research R4。
+> `allowance_display`（类型 C）按 FR-002 补消费点，不删除。
