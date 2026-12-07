@@ -6,6 +6,7 @@ import os
 import signal
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any
 
 from .base import TransportEventsMixin
@@ -14,6 +15,30 @@ DEFAULT_MAX_MESSAGE_BYTES = 16 * 1024 * 1024
 STDIN_CLOSE_GRACE_MS = 500
 DEFAULT_CLOSE_TIMEOUT_MS = 2000
 STDERR_RING_BUFFER_BYTES = 64 * 1024
+
+def child_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    """Environment for MCP child processes.
+
+    The launcher exports PYTHONPATH=<repo>/packages for the app itself. Passing
+    it through shadows third-party packages that share a repo directory name
+    (`mcp` is the obvious one), so the repo packages dir is stripped here.
+    """
+    env = dict(os.environ)
+    repo_packages = Path(__file__).resolve().parents[2]
+    raw = env.get("PYTHONPATH", "")
+    if raw:
+        kept = [
+            entry
+            for entry in raw.split(os.pathsep)
+            if entry and Path(entry).resolve() != repo_packages
+        ]
+        if kept:
+            env["PYTHONPATH"] = os.pathsep.join(kept)
+        else:
+            env.pop("PYTHONPATH", None)
+    if extra:
+        env.update(extra)
+    return env
 
 _live_process_groups: set[int] = set()
 _exit_hook_installed = False
@@ -60,7 +85,7 @@ class StdioTransport(TransportEventsMixin):
         self._closed = False
 
     async def start(self) -> None:
-        merged_env = {**os.environ, **self._env} if self._env else None
+        merged_env = child_env(self._env)
         kwargs: dict[str, Any] = {}
         if sys.platform != "win32":
             kwargs["start_new_session"] = True

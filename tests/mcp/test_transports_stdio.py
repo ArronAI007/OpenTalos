@@ -84,3 +84,31 @@ class TestHostExitCleanupHook:
         os.killpg(pgid, signal.SIGKILL)
         _live_process_groups.discard(pgid)
         _live_process_groups.discard(normal_pgid)
+
+
+def test_child_env_strips_the_repo_packages_from_pythonpath(monkeypatch) -> None:
+    import os
+    import sys
+    from pathlib import Path
+
+    from mcp.transports.stdio import child_env
+
+    repo_packages = Path(__file__).resolve().parents[2] / "packages"
+    monkeypatch.setenv(
+        "PYTHONPATH", os.pathsep.join([str(repo_packages), "/tmp/other-site"])
+    )
+
+    env = child_env()
+
+    assert env["PYTHONPATH"] == "/tmp/other-site"
+
+
+def test_child_env_drops_pythonpath_when_it_only_has_repo_packages(monkeypatch) -> None:
+    from pathlib import Path
+
+    from mcp.transports.stdio import child_env
+
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[2] / "packages"))
+
+    assert "PYTHONPATH" not in child_env()
+    assert child_env({"EXTRA": "1"})["EXTRA"] == "1"
