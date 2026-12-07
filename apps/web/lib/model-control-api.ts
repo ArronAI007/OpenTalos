@@ -1,6 +1,19 @@
 import { API_URL } from "./api";
 import type { GatewayRequest } from "./gateway-api";
 
+declare global {
+  interface Window {
+    pywebview?: {
+      api?: {
+        save_usage_csv?: (
+          url: string,
+          filename?: string
+        ) => Promise<{ saved?: string | null; cancelled?: boolean; error?: string }>;
+      };
+    };
+  }
+}
+
 export interface ProviderPreset {
   id: string;
   label: string;
@@ -525,7 +538,13 @@ export async function downloadUsageCsv(options?: {
   account_name?: string;
   client_name?: string;
 }): Promise<void> {
-  const response = await fetch(usageCsvUrl(options), { cache: "no-store" });
+  const url = usageCsvUrl(options);
+  if (window.pywebview?.api?.save_usage_csv) {
+    const result = await window.pywebview.api.save_usage_csv(url, "opentalos-usage.csv");
+    if (result?.saved || result?.cancelled) return;
+    throw new Error(result?.error ?? "CSV export failed");
+  }
+  const response = await fetch(url, { cache: "no-store" });
   if (!response.ok) {
     throw new Error(`CSV export failed: ${response.status} ${response.statusText}`);
   }

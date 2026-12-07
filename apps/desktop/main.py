@@ -8,6 +8,7 @@ import sys
 import threading
 from pathlib import Path
 
+from apps.desktop.bridge import DesktopBridge
 from apps.desktop.config import DesktopConfig, DesktopConfigError
 from apps.desktop.controller import DesktopController
 from apps.desktop.single_instance import ActivationListener, send_activation
@@ -99,6 +100,7 @@ def main(argv: list[str] | None = None) -> int:
             height=840,
             min_size=(900, 600),
             hidden=args.tray_only,
+            js_api=DesktopBridge(),
             confirm_close=False,
             background_color="#f4f4f6",
         )
