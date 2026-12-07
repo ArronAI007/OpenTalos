@@ -15,7 +15,7 @@ import {
   listUsageRequests,
   fetchUsageReport,
   listQuotaSnapshots,
-  usageCsvUrl,
+  downloadUsageCsv,
   type AlertSettings,
   type ProviderAccount,
   type QuotaSnapshot,
@@ -204,11 +204,11 @@ export default function UsagePage() {
   };
 
   const usage = gatewayUsage ?? controlUsage;
-  const exportUrl = usageCsvUrl({
+  const csvOptions = {
     ...periodRange(requestPeriod, customStart, customEnd),
     status: requestStatus || undefined,
     search: requestQuery.trim() || undefined,
-  });
+  };
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
   const formatMoney = (value: number) =>
     `${usage?.currency ?? "USD"} ${value.toFixed(4)}`;
@@ -432,12 +432,13 @@ export default function UsagePage() {
         description="统计 Gateway 调用与 Codex / Claude / Pi 会话日志；运行 trace 只用于执行诊断，不作为账单。"
         actions={
           <>
-            <a
-              href={exportUrl}
+            <button
+              type="button"
+              onClick={() => void downloadUsageCsv(csvOptions).catch((reason) => setError(reason instanceof Error ? reason.message : "导出失败"))}
               className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar"
             >
               导出 CSV
-            </a>
+            </button>
             <Link
               href="/runs"
               className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar"
@@ -516,7 +517,7 @@ export default function UsagePage() {
           <span className="flex-1" />
           <input value={requestQuery} onChange={(event) => { setRequestQuery(event.target.value); setRequestOffset(0); }} placeholder="搜索模型、供应商、会话" className="min-w-48 rounded-lg border border-border bg-surface px-3 py-1.5 text-sm" />
           <button type="button" onClick={() => setRequestTick((value) => value + 1)} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">刷新</button>
-          <a href={exportUrl} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">导出 CSV</a>
+          <button type="button" onClick={() => void downloadUsageCsv(csvOptions).catch((reason) => setError(reason instanceof Error ? reason.message : "导出失败"))} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">导出 CSV</button>
         </div>
 
         <p className="mb-2 text-xs text-text-secondary">统计网关调用与会话日志调用；本地拒绝的请求不计入汇总。</p>

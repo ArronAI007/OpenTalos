@@ -516,6 +516,31 @@ export function usageCsvUrl(options?: {
   return `${API_URL}/api/model-control/usage.csv?${params.toString()}`;
 }
 
+export async function downloadUsageCsv(options?: {
+  start?: string;
+  end?: string;
+  status?: string;
+  search?: string;
+  provider?: string;
+  account_name?: string;
+  client_name?: string;
+}): Promise<void> {
+  const response = await fetch(usageCsvUrl(options), { cache: "no-store" });
+  if (!response.ok) {
+    throw new Error(`CSV export failed: ${response.status} ${response.statusText}`);
+  }
+  const blob = await response.blob();
+  const href = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = href;
+  anchor.download = "opentalos-usage.csv";
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
 export async function fetchUsageSummary(): Promise<UsageSummary> {
   return fetchJson<UsageSummary>(`${API_URL}/api/model-control/usage`, {
     cache: "no-store",

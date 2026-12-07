@@ -788,16 +788,18 @@ def create_model_control_router(
         account_name: str | None = None,
         client_name: str | None = None,
     ) -> PlainTextResponse:
+        csv_text = await asyncio.to_thread(
+            usage_log.export_csv,
+            start=start,
+            end=end,
+            status=status,
+            search=search,
+            provider=provider,
+            account_name=account_name,
+            client_name=client_name,
+        )
         return PlainTextResponse(
-            usage_log.export_csv(
-                start=start,
-                end=end,
-                status=status,
-                search=search,
-                provider=provider,
-                account_name=account_name,
-                client_name=client_name,
-            ),
+            csv_text,
             media_type="text/csv",
             headers={"Content-Disposition": 'attachment; filename="opentalos-usage.csv"'},
         )
