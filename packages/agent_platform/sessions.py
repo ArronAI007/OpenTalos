@@ -362,7 +362,7 @@ class LocalSessionService:
                         messages.append({"role": "user", "content": text, "timestamp": stamp})
             elif kind == "assistant/message" and isinstance(data, dict):
                 if include_messages:
-                    text = _content_text((data.get("message") or {}).get("content"))
+                    text = _content_text((data.get("message") or {}).get("content"), role="assistant")
                     if text:
                         messages.append({"role": "assistant", "content": text, "timestamp": stamp})
                 usage = data.get("usage")
