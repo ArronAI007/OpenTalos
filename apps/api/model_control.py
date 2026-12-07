@@ -782,6 +782,8 @@ def create_model_control_router(
     async def usage_csv(
         start: str | None = None,
         end: str | None = None,
+        status: str | None = None,
+        search: str | None = None,
         provider: str | None = None,
         account_name: str | None = None,
         client_name: str | None = None,
@@ -790,6 +792,8 @@ def create_model_control_router(
             usage_log.export_csv(
                 start=start,
                 end=end,
+                status=status,
+                search=search,
                 provider=provider,
                 account_name=account_name,
                 client_name=client_name,

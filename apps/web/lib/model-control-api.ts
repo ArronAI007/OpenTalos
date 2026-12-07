@@ -500,8 +500,20 @@ export async function setPriceCurrency(currency: string): Promise<string> {
   return payload.currency;
 }
 
-export function usageCsvUrl(): string {
-  return `${API_URL}/api/model-control/usage.csv`;
+export function usageCsvUrl(options?: {
+  start?: string;
+  end?: string;
+  status?: string;
+  search?: string;
+  provider?: string;
+  account_name?: string;
+  client_name?: string;
+}): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(options ?? {})) {
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  return `${API_URL}/api/model-control/usage.csv?${params.toString()}`;
 }
 
 export async function fetchUsageSummary(): Promise<UsageSummary> {

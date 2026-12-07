@@ -892,9 +892,11 @@ class GatewayRequestLog:
     def export_csv(
         self,
         *,
-        limit: int = 10000,
+        limit: int = 200000,
         start: str | None = None,
         end: str | None = None,
+        status: str | None = None,
+        search: str | None = None,
         provider: str | None = None,
         account_name: str | None = None,
         client_name: str | None = None,
@@ -915,8 +917,26 @@ class GatewayRequestLog:
         if end:
             clauses.append("created_at <= ?")
             values.append(end)
+        if status == "failed":
+            clauses.append("status != 'ok'")
+        elif status == "retry_success":
+            clauses.append(
+                "status = 'ok' AND EXISTS ("
+                "SELECT 1 FROM gateway_requests child"
+                " WHERE child.parent_request_id = gateway_requests.id)"
+            )
+        elif status:
+            clauses.append("status = ?")
+            values.append(status)
+        if search:
+            needle = f"%{search.strip()}%"
+            clauses.append(
+                "(id LIKE ? OR model_requested LIKE ? OR model_resolved LIKE ?"
+                " OR provider LIKE ? OR account_name LIKE ? OR client_name LIKE ?)"
+            )
+            values.extend([needle] * 6)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
-        values.append(max(1, min(limit, 10000)))
+        values.append(max(1, min(limit, 500000)))
         with self._connect() as connection:
             rows = connection.execute(
                 "SELECT * FROM gateway_requests"
@@ -946,6 +966,8 @@ class GatewayRequestLog:
                 "status",
                 "http_status",
                 "duration_ms",
+                "ttft_ms",
+                "reasoning_effort",
                 "input_tokens",
                 "output_tokens",
                 "cached_tokens",
@@ -981,6 +1003,8 @@ class GatewayRequestLog:
                     value["status"],
                     value["http_status"],
                     value["duration_ms"],
+                    value["ttft_ms"],
+                    value["reasoning_effort"],
                     value["input_tokens"],
                     value["output_tokens"],
                     value["cached_tokens"],

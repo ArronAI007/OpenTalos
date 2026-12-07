@@ -36,6 +36,32 @@ import {
   MetricCard,
 } from "@/components/ui/ManagementPage";
 
+function periodRange(
+  period: "today" | "24h" | "7d" | "30d" | "all" | "custom",
+  customStart: string,
+  customEnd: string,
+): { start?: string; end?: string } {
+  if (period === "custom") {
+    return {
+      start: customStart ? `${customStart}T00:00:00` : undefined,
+      end: customEnd ? `${customEnd}T23:59:59` : undefined,
+    };
+  }
+  if (period === "all") return {};
+  const now = new Date();
+  const start = new Date(now);
+  if (period === "today") start.setHours(0, 0, 0, 0);
+  else if (period === "24h") start.setTime(now.getTime() - 24 * 3600_000);
+  else {
+    start.setDate(start.getDate() - (period === "7d" ? 7 : 30));
+    start.setHours(0, 0, 0, 0);
+  }
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return {
+    start: `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}T${pad(start.getHours())}:${pad(start.getMinutes())}:${pad(start.getSeconds())}`,
+  };
+}
+
 export default function UsagePage() {
   const [controlUsage, setControlUsage] = useState<UsageSummary | null>(null);
   const [gatewayUsage, setGatewayUsage] = useState<GatewayUsageSummary | null>(null);
@@ -178,6 +204,11 @@ export default function UsagePage() {
   };
 
   const usage = gatewayUsage ?? controlUsage;
+  const exportUrl = usageCsvUrl({
+    ...periodRange(requestPeriod, customStart, customEnd),
+    status: requestStatus || undefined,
+    search: requestQuery.trim() || undefined,
+  });
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
   const formatMoney = (value: number) =>
     `${usage?.currency ?? "USD"} ${value.toFixed(4)}`;
@@ -187,27 +218,10 @@ export default function UsagePage() {
     }).format(value);
 
   useEffect(() => {
-    const now = new Date();
-    const start = new Date(now);
-    if (requestPeriod === "today") {
-      start.setHours(0, 0, 0, 0);
-    } else if (requestPeriod === "24h") {
-      start.setTime(now.getTime() - 24 * 3600_000);
-    } else if (requestPeriod === "7d") {
-      start.setTime(now.getTime() - 7 * 86400_000);
-    } else if (requestPeriod === "30d") {
-      start.setTime(now.getTime() - 30 * 86400_000);
-    }
-    const pad = (value: number) => String(value).padStart(2, "0");
-    const localStamp = (value: Date) =>
-      `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}T${pad(value.getHours())}:${pad(value.getMinutes())}:${pad(value.getSeconds())}`;
+    const range = periodRange(requestPeriod, customStart, customEnd);
     const options = {
-      start: requestPeriod === "custom"
-        ? customStart ? `${customStart}T00:00:00` : undefined
-        : requestPeriod === "all"
-          ? undefined
-          : localStamp(start),
-      end: requestPeriod === "custom" && customEnd ? `${customEnd}T23:59:59` : undefined,
+      start: range.start,
+      end: range.end,
       status: requestStatus || undefined,
       search: requestQuery.trim() || undefined,
     };
@@ -419,7 +433,7 @@ export default function UsagePage() {
         actions={
           <>
             <a
-              href={usageCsvUrl()}
+              href={exportUrl}
               className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar"
             >
               导出 CSV
@@ -502,7 +516,7 @@ export default function UsagePage() {
           <span className="flex-1" />
           <input value={requestQuery} onChange={(event) => { setRequestQuery(event.target.value); setRequestOffset(0); }} placeholder="搜索模型、供应商、会话" className="min-w-48 rounded-lg border border-border bg-surface px-3 py-1.5 text-sm" />
           <button type="button" onClick={() => setRequestTick((value) => value + 1)} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">刷新</button>
-          <a href={usageCsvUrl()} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">导出 CSV</a>
+          <a href={exportUrl} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">导出 CSV</a>
         </div>
 
         <p className="mb-2 text-xs text-text-secondary">统计网关调用与会话日志调用；本地拒绝的请求不计入汇总。</p>
