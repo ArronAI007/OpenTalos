@@ -132,7 +132,7 @@ export function SessionsPanel({ refreshTick, active, dayStart = 0 }: { refreshTi
     const rows = [...(data?.sessions ?? [])];
     if (topMetric === "cost") rows.sort((a, b) => b.cost_usd - a.cost_usd);
     else if (topMetric === "active") rows.sort((a, b) => b.active_seconds - a.active_seconds);
-    else rows.sort((a, b) => b.tokens - a.tokens);
+    else rows.sort((a, b) => (b.tokens ?? 0) - (a.tokens ?? 0));
     return rows.slice(0, 5);
   }, [data?.sessions, topMetric]);
   const recentSessions = useMemo(() => {

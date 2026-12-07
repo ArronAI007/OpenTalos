@@ -102,3 +102,12 @@ describe("cache shape", () => {
     expect(localStorage.getItem("opentalos.language")).toBe("en");
   });
 });
+
+  test("accepts the 'normal' contrast option used by the settings page", async () => {
+    const { readCachedAppearance } = await import("@/lib/appearance");
+    localStorage.setItem(
+      CACHE_KEY,
+      JSON.stringify({ v: 1, theme: "light", language: "zh", accent: "", text_size: "normal", ui_font: "", code_font: "", wallpaper: "", reduce_motion: false, contrast: "normal" })
+    );
+    expect(readCachedAppearance()?.contrast).toBe("normal");
+  });

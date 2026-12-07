@@ -14,14 +14,14 @@ export interface AppearanceSettings {
   code_font: string;
   wallpaper: string;
   reduce_motion: boolean;
-  contrast: "system" | "more" | "default";
+  contrast: "system" | "more" | "normal";
 }
 
 export const APPEARANCE_CACHE_KEY = "opentalos.appearance.v1";
 
 const THEMES = ["system", "light", "dark"] as const;
 const SIZES = ["small", "normal", "large"] as const;
-const CONTRASTS = ["system", "more", "default"] as const;
+const CONTRASTS = ["system", "more", "normal"] as const;
 
 function isString(value: unknown): value is string {
   return typeof value === "string";

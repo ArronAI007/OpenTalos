@@ -79,7 +79,8 @@ class TestConnectAndListToolsHttp:
             http_config = MCPServerConfig(transport="http", url=f"http://127.0.0.1:{port}/mcp")
             # demo server 启动（uvicorn 绑端口）需要一点时间，轮询代替固定 sleep。
             client = None
-            for _ in range(30):
+            # 12s budget: a loaded CI box can take several seconds to bind the port.
+            for _ in range(60):
                 try:
                     client = MCPClient(http_config)
                     await client.connect()
@@ -87,7 +88,7 @@ class TestConnectAndListToolsHttp:
                 except MCPConnectionError:
                     client = None
                     await asyncio.sleep(0.2)
-            assert client is not None, "demo server 在 6 秒内没有就绪"
+            assert client is not None, "demo server 在 12 秒内没有就绪"
             try:
                 tools = await client.list_tools()
                 assert tools[0].name == "get_weather"

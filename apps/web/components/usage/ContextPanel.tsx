@@ -57,7 +57,7 @@ export function ContextPanel({ refreshTick, active, dayStart = 0 }: { refreshTic
 
   useEffect(() => {
     if (!active) return;
-    fetchUsageContext({ start: localStart(period) })
+    fetchUsageContext({ start: localStart(period, dayStart) })
       .then((value) => { setData(value); setLastUpdated(new Date()); setError(null); })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "加载上下文失败"));
   }, [period, refreshTick, active, dayStart]);
