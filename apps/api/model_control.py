@@ -755,9 +755,11 @@ def create_model_control_router(
         end: str | None = None,
         status: str | None = None,
         search: str | None = None,
+        agent: str | None = None,
+        model: str | None = None,
     ) -> dict:
         return usage_log.usage_report(
-            start=start, end=end, status=status, search=search
+            start=start, end=end, status=status, search=search, agent=agent, model=model
         )
 
     @router.get("/usage/requests")
@@ -766,6 +768,8 @@ def create_model_control_router(
         end: str | None = None,
         status: str | None = None,
         search: str | None = None,
+        agent: str | None = None,
+        model: str | None = None,
         limit: int = Query(100, ge=1, le=500),
         offset: int = Query(0, ge=0),
     ) -> dict:
@@ -774,6 +778,8 @@ def create_model_control_router(
             end=end,
             status=status,
             search=search,
+            agent=agent,
+            model=model,
             limit=limit,
             offset=offset,
         )
@@ -784,6 +790,8 @@ def create_model_control_router(
         end: str | None = None,
         status: str | None = None,
         search: str | None = None,
+        agent: str | None = None,
+        model: str | None = None,
         provider: str | None = None,
         account_name: str | None = None,
         client_name: str | None = None,
@@ -794,6 +802,8 @@ def create_model_control_router(
             end=end,
             status=status,
             search=search,
+            agent=agent,
+            model=model,
             provider=provider,
             account_name=account_name,
             client_name=client_name,

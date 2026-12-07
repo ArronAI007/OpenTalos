@@ -518,6 +518,8 @@ export function usageCsvUrl(options?: {
   end?: string;
   status?: string;
   search?: string;
+  agent?: string;
+  model?: string;
   provider?: string;
   account_name?: string;
   client_name?: string;
@@ -534,6 +536,8 @@ export async function downloadUsageCsv(options?: {
   end?: string;
   status?: string;
   search?: string;
+  agent?: string;
+  model?: string;
   provider?: string;
   account_name?: string;
   client_name?: string;
@@ -721,6 +725,8 @@ export async function listUsageRequests(options?: {
   end?: string;
   status?: string;
   search?: string;
+  agent?: string;
+  model?: string;
   limit?: number;
   offset?: number;
 }): Promise<UsageRequestPage> {
@@ -765,6 +771,7 @@ export interface UsageReport {
   heatmap: UsageReportBucket[];
   daily_series: UsageReportSeriesRow[];
   hourly_series: UsageReportSeriesRow[];
+  filters?: { agents: string[]; models: string[] };
   breakdown: Array<{
     model_resolved: string | null;
     provider: string | null;
@@ -782,6 +789,8 @@ export async function fetchUsageReport(options?: {
   end?: string;
   status?: string;
   search?: string;
+  agent?: string;
+  model?: string;
 }): Promise<UsageReport> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(options ?? {})) {

@@ -92,6 +92,8 @@ export default function UsagePage() {
   const [refreshTick, setRefreshTick] = useState(0);
   const [requestQuery, setRequestQuery] = useState("");
   const [requestStatus, setRequestStatus] = useState("");
+  const [requestAgent, setRequestAgent] = useState("");
+  const [requestModel, setRequestModel] = useState("");
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [usageTick, setUsageTick] = useState(0);
@@ -210,6 +212,8 @@ export default function UsagePage() {
     ...periodRange(requestPeriod, customStart, customEnd),
     status: requestStatus || undefined,
     search: requestQuery.trim() || undefined,
+    agent: requestAgent || undefined,
+    model: requestModel || undefined,
   };
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
   const formatMoney = (value: number) =>
@@ -226,6 +230,8 @@ export default function UsagePage() {
       end: range.end,
       status: requestStatus || undefined,
       search: requestQuery.trim() || undefined,
+      agent: requestAgent || undefined,
+      model: requestModel || undefined,
     };
     let retried = false;
     const retry = () => {
@@ -265,7 +271,7 @@ export default function UsagePage() {
         setHeatMonths(months);
       })
       .catch(retry);
-  }, [requestPeriod, customStart, customEnd, requestStatus, requestQuery, requestOffset, requestTick, refreshTick, usageTab]);
+  }, [requestPeriod, customStart, customEnd, requestStatus, requestQuery, requestAgent, requestModel, requestOffset, requestTick, refreshTick, usageTab]);
 
   const requestRows = requestPage?.requests ?? [];
   const requestSummary = report?.summary ?? requestPage?.summary;
@@ -513,6 +519,15 @@ export default function UsagePage() {
               {status === "" ? "全部" : status === "failed" ? "失败" : "重试后成功"}
             </button>
           ))}
+          <span className="mx-1 h-4 w-px bg-border" />
+          <select value={requestAgent} onChange={(event) => { setRequestAgent(event.target.value); setRequestOffset(0); }} className="rounded-lg border border-border bg-surface px-2 py-1 text-xs">
+            <option value="">全部 Agent</option>
+            {(report?.filters?.agents ?? []).map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+          <select value={requestModel} onChange={(event) => { setRequestModel(event.target.value); setRequestOffset(0); }} className="rounded-lg border border-border bg-surface px-2 py-1 text-xs">
+            <option value="">全部模型</option>
+            {(report?.filters?.models ?? []).map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
           <span className="flex-1" />
           <input value={requestQuery} onChange={(event) => { setRequestQuery(event.target.value); setRequestOffset(0); }} placeholder="搜索模型、供应商、会话" className="min-w-48 rounded-lg border border-border bg-surface px-3 py-1.5 text-sm" />
           <button type="button" onClick={() => void downloadUsageCsv(csvOptions).catch((reason) => setError(reason instanceof Error ? reason.message : "导出失败"))} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">导出 CSV</button>

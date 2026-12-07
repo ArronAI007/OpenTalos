@@ -344,6 +344,8 @@ class GatewayRequestLog:
         end: str | None = None,
         status: str | None = None,
         search: str | None = None,
+        agent: str | None = None,
+        model: str | None = None,
     ) -> dict[str, Any]:
         clauses = ["parent_request_id IS NULL"]
         values: list[Any] = []
@@ -369,7 +371,16 @@ class GatewayRequestLog:
                 " OR provider LIKE ? OR account_name LIKE ? OR client_name LIKE ?)"
             )
             values.extend([needle] * 6)
+        base_clauses = list(clauses)
+        base_values = list(values)
+        if agent:
+            clauses.append("client_name = ?")
+            values.append(agent)
+        if model:
+            clauses.append("model_resolved = ?")
+            values.append(model)
         where = " WHERE " + " AND ".join(clauses)
+        filter_where = " WHERE " + " AND ".join(base_clauses)
 
         def aggregate(expression: str) -> list[dict[str, Any]]:
             with self._connect() as connection:
@@ -388,6 +399,19 @@ class GatewayRequestLog:
             return [dict(row) for row in rows]
 
         with self._connect() as connection:
+            filter_agents = connection.execute(
+                "SELECT DISTINCT client_name FROM gateway_requests"
+                f"{filter_where} AND client_name IS NOT NULL AND client_name != ''"
+                " ORDER BY client_name",
+                base_values,
+            ).fetchall()
+            filter_models = connection.execute(
+                "SELECT DISTINCT model_resolved FROM gateway_requests"
+                f"{filter_where} AND model_resolved IS NOT NULL AND model_resolved != ''"
+                " ORDER BY model_resolved",
+                base_values,
+            ).fetchall()
+
             def grouped_series(expression: str) -> list[dict[str, Any]]:
                 rows = connection.execute(
                     f"SELECT {expression} AS bucket,"
@@ -467,6 +491,10 @@ class GatewayRequestLog:
             "daily_series": grouped_series("substr(created_at, 1, 10)"),
             "hourly_series": grouped_series("substr(created_at, 1, 13)"),
             "breakdown": [dict(row) for row in breakdown_rows],
+            "filters": {
+                "agents": [row["client_name"] for row in filter_agents],
+                "models": [row["model_resolved"] for row in filter_models],
+            },
         }
 
     def reprice_usage(
@@ -696,6 +724,8 @@ class GatewayRequestLog:
         end: str | None = None,
         status: str | None = None,
         search: str | None = None,
+        agent: str | None = None,
+        model: str | None = None,
         limit: int = 100,
         offset: int = 0,
     ) -> dict[str, Any]:
@@ -723,6 +753,12 @@ class GatewayRequestLog:
                 " OR provider LIKE ? OR account_name LIKE ? OR client_name LIKE ?)"
             )
             values.extend([needle] * 6)
+        if agent:
+            clauses.append("client_name = ?")
+            values.append(agent)
+        if model:
+            clauses.append("model_resolved = ?")
+            values.append(model)
         where = " WHERE " + " AND ".join(clauses)
         limit = max(1, min(limit, 500))
         offset = max(0, offset)
@@ -897,6 +933,8 @@ class GatewayRequestLog:
         end: str | None = None,
         status: str | None = None,
         search: str | None = None,
+        agent: str | None = None,
+        model: str | None = None,
         provider: str | None = None,
         account_name: str | None = None,
         client_name: str | None = None,
@@ -935,6 +973,12 @@ class GatewayRequestLog:
                 " OR provider LIKE ? OR account_name LIKE ? OR client_name LIKE ?)"
             )
             values.extend([needle] * 6)
+        if agent:
+            clauses.append("client_name = ?")
+            values.append(agent)
+        if model:
+            clauses.append("model_resolved = ?")
+            values.append(model)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         values.append(max(1, min(limit, 500000)))
         with self._connect() as connection:
