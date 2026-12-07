@@ -539,8 +539,10 @@ export async function downloadUsageCsv(options?: {
   client_name?: string;
 }): Promise<void> {
   const url = usageCsvUrl(options);
-  if (window.pywebview?.api?.save_usage_csv) {
-    const result = await window.pywebview.api.save_usage_csv(url, "opentalos-usage.csv");
+  if (window.pywebview) {
+    const save = window.pywebview.api?.save_usage_csv;
+    if (!save) throw new Error("桌面导出接口未就绪，请稍后重试");
+    const result = await save(url, "opentalos-usage.csv");
     if (result?.saved || result?.cancelled) return;
     throw new Error(result?.error ?? "CSV export failed");
   }
