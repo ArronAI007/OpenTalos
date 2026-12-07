@@ -946,6 +946,9 @@ specs/<id>-<name>/
 - 不破坏对话、Agent、资源库和工作台三个独立能力。
 - Python 测试、Web 测试、TypeScript、ESLint 通过。
 - 桌面安装版可启动；CSV 等桌面操作不得导航 WebView。
+- 涉及桌面/打包的变更，必须按 `release/README.md` 的「Smoke Test the Build」跑一遍：
+  构建产物校验（dmg/sha256/codesign/version.json）、冻结版 `--smoke-test` 退出码 0、
+  内置服务可访问、SIGTERM 后无孤儿服务。
 
 ## 11.3 非功能要求
 

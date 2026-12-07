@@ -31,6 +31,92 @@ Useful options:
 --notarize-macos       submit the signed artifacts to Apple
 ```
 
+## Smoke Test the Build
+
+Build into a throwaway directory so `dist/` stays untouched, then run the
+packaged app end to end. These steps were last verified on macOS (x86_64)
+with PyInstaller 6.22 and Node 24.
+
+```bash
+# 1. Full build (web -> PyInstaller -> dmg), ~6 minutes on a laptop.
+uv run python scripts/build_release.py \
+  --version 0.1.0-smoke --build-number 99 \
+  --dist-dir /tmp/ot-release/dist --work-dir /tmp/ot-release/work
+
+# Rebuilding after a Python-only change can reuse the Next.js output (~3 min):
+#   ... --skip-web-build
+```
+
+Check the artifacts:
+
+```bash
+cd /tmp/ot-release/dist
+ls -lh releases/                      # dmg, .sha256, version-independent alias
+shasum -a 256 -c releases/OpenTalos-0.1.0-smoke-macos-$(uname -m | sed 's/x86_64/x86_64/').dmg.sha256
+codesign --verify --deep --strict OpenTalos.app        # adhoc signature is fine
+cat OpenTalos.app/Contents/Resources/version.json      # 0.1.0-smoke
+```
+
+Mount the DMG and confirm the installer payload:
+
+```bash
+hdiutil attach -nobrowse -readonly -mountpoint /tmp/ot-release/mnt \
+  releases/OpenTalos-0.1.0-smoke-macos-x86_64.dmg
+ls /tmp/ot-release/mnt                 # OpenTalos.app, Applications, Uninstall command
+sh -n "/tmp/ot-release/mnt/Uninstall OpenTalos.command"
+hdiutil detach /tmp/ot-release/mnt
+```
+
+Run the frozen app on isolated ports and data (never the real
+`~/Library/Application Support/OpenTalos`):
+
+```bash
+mkdir -p /tmp/ot-release/data
+
+# Startup smoke: services -> window -> exit, ~20s, expect exit code 0.
+OPENTALOS_DATA_DIR=/tmp/ot-release/data \
+API_PORT=19400 GATEWAY_PORT=14421 WEB_PORT=14010 \
+  /tmp/ot-release/dist/OpenTalos.app/Contents/MacOS/OpenTalos \
+  --smoke-test --no-tray
+echo "exit=$?"
+
+# Live check: keep the window hidden, then probe the bundled services.
+OPENTALOS_DATA_DIR=/tmp/ot-release/data2 \
+API_PORT=19401 GATEWAY_PORT=14422 WEB_PORT=14011 \
+  /tmp/ot-release/dist/OpenTalos.app/Contents/MacOS/OpenTalos \
+  --tray-only --no-tray &
+curl -sf  http://127.0.0.1:19401/health          # {"status": "ok"}
+curl -sf  http://127.0.0.1:14422/health          # {"status": "ok", "service": "gateway"}
+curl -sf -o /dev/null http://127.0.0.1:14011/usage   # 200 from bundled Next.js
+```
+
+Expected timings on a warm machine: API healthy in 6-9s, web 200 within ~20s,
+`--smoke-test` total ~20s.
+
+Finally verify shutdown does not orphan services (regression: SIGTERM used to
+leave API/gateway/web running):
+
+```bash
+pkill -TERM -f "OpenTalos.app/Contents/MacOS/OpenTalos --tray-only"
+sleep 8
+lsof -nP -iTCP:19401 -iTCP:14422 -iTCP:14011 -sTCP:LISTEN   # must be empty
+```
+
+Clean up:
+
+```bash
+rm -rf /tmp/ot-release
+```
+
+What these steps do **not** cover (run them on real release candidates):
+
+- `--sign-macos` / `--notarize-macos` with Apple credentials, and the Windows
+  (`Inno Setup`) or Linux (`dpkg-deb`) packages.
+- Installing from the DMG into `/Applications`, Gatekeeper first launch, and
+  the auto-update manifest flow.
+- Running `--uninstall`: it touches Agent-owned configuration snapshots, so
+  only exercise it against a disposable home directory.
+
 ## Update Signing
 
 Generate an update signing key once, then keep the private key outside the
