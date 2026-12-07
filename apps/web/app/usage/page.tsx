@@ -825,7 +825,11 @@ export default function UsagePage() {
                 const hit = request.cached_tokens && request.input_tokens + request.cached_tokens > 0
                   ? (request.cached_tokens / (request.input_tokens + request.cached_tokens)) * 100
                   : 0;
-                const speed = request.duration_ms ? request.output_tokens / (request.duration_ms / 1000) : 0;
+                // Output speed is only defined for gateway calls (log rows lack timing).
+                const speed =
+                  request.source === "gateway" && request.duration_ms
+                    ? request.output_tokens / (request.duration_ms / 1000)
+                    : 0;
                 return (
                   <tr key={request.id} className="border-b border-border last:border-0">
                     <td className="px-3 py-2 font-mono text-[10px] text-text-secondary">{request.created_at.slice(11, 19)}</td>

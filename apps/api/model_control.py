@@ -732,9 +732,7 @@ def create_model_control_router(
         summary_cache_write = sum(item["cache_write_tokens"] for item in session_rows)
         active_seconds = sum(item["active_seconds"] for item in session_rows)
         unpriced_requests = sum(
-            1
-            for row in raw["session_rows"]
-            if row["cost_usd"] is None and int(row["billable"] or 0) == 1
+            int(row.get("unpriced_requests") or 0) for row in raw["session_rows"]
         )
         unpriced = sum(1 for item in model_map.values() if item["tokens"] > 0 and item["cost_usd"] == 0)
         shape_buckets = [(1, 5), (6, 15), (16, 30), (31, 60), (61, 120), (121, None)]

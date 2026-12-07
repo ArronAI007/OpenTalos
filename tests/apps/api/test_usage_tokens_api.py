@@ -63,3 +63,23 @@ async def test_session_summary_exposes_both_token_scopes(seeded) -> None:
     assert body["summary"]["cache_write_tokens"] == 20
     assert body["daily"][0]["tokens"] == 150
     assert body["daily"][0]["total_tokens"] == FIXED_TOTAL
+
+
+async def test_sessions_summary_counts_unpriced_requests(usage_api) -> None:
+    usage_api.log.import_session_usage(
+        [
+            {
+                **SESSION_ROW,
+                "id": "unpriced-session-row",
+                "model_resolved": "hy4-flash-free",
+                "cost_usd": None,
+            }
+        ]
+    )
+
+    body = (
+        await usage_api.client.get("/api/model-control/usage/sessions", params={"limit": 5})
+    ).json()
+
+    assert body["summary"]["unpriced_requests"] == 1
+    assert body["summary"]["unpriced_models"] == 1

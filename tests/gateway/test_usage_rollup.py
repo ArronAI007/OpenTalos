@@ -193,3 +193,22 @@ def test_summary_sees_new_rows_after_refresh(log: GatewayRequestLog) -> None:
     record_fixed(log, created_at=TODAY + timedelta(minutes=45), client_name="Pi")
 
     assert log.usage_summary() == log._usage_summary_raw()
+
+
+def test_session_unpriced_requests_survive_the_rollup(tmp_path: Path) -> None:
+    log = GatewayRequestLog(tmp_path / "gateway.db")
+    log.import_session_usage(
+        [
+            {
+                **_session_row("u1", TODAY + timedelta(hours=1)),
+                "model_resolved": "hy4-flash-free",
+                "cost_usd": None,
+            }
+        ]
+    )
+
+    rollup = log.session_usage_report()
+    raw = log._session_usage_report_raw()
+
+    assert rollup["session_rows"] == raw["session_rows"]
+    assert sum(row["unpriced_requests"] for row in rollup["session_rows"]) == 1

@@ -188,7 +188,7 @@ export function SessionsPanel({ refreshTick, active, dayStart = 0 }: { refreshTi
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-6">
         <Stat label="会话数" value={data.summary.sessions} detail={`中位 ${compact(medianTokens)} · p90 ${compact(p90Tokens)}`} />
         <Stat label="Token" value={compact(summaryTokens)} detail={`${includeCache ? "含缓存" : "不含缓存"} · 输入 ${compact(data.summary.input_tokens)} · 输出 ${compact(data.summary.output_tokens)}`} action={<select value={includeCache ? "1" : "0"} onChange={(event) => setIncludeCache(event.target.value === "1")} className="rounded-md border border-border bg-surface px-1.5 py-0.5 text-[10px]"><option value="0">不含缓存</option><option value="1">含缓存</option></select>} />
-        <Stat label="费用" value={money(data.summary.cost_usd)} detail={data.summary.unpriced_models ? `${data.summary.unpriced_models} 个模型未计价` : "全部已计价"} />
+        <Stat label="费用" value={money(data.summary.cost_usd)} detail={data.summary.unpriced_models ? `${data.summary.unpriced_models} 个模型 · ${data.summary.unpriced_requests} 条请求未计价` : "全部已计价"} />
         <Stat label="缓存读取" value={compact(data.summary.cached_tokens)} detail={`命中率 ${data.summary.input_tokens + data.summary.cached_tokens ? (data.summary.cached_tokens / (data.summary.input_tokens + data.summary.cached_tokens) * 100).toFixed(1) : 0}%`} />
         <Stat label="活跃时长" value={duration(data.summary.active_seconds)} detail={`估算：相邻请求间隔 ≤5 分钟 · 共 ${data.daily.length} 天`} />
         <Stat label="项目" value={data.summary.projects} detail={data.projects[0] ? `${data.projects[0].project} 占 ${topProjectShare}%` : "按会话工作目录"} />

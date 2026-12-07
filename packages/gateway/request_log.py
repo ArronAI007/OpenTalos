@@ -112,6 +112,7 @@ CREATE TABLE IF NOT EXISTS usage_session_model_daily (
   reasoning_tokens INTEGER NOT NULL,
   duration_ms INTEGER NOT NULL,
   cost_usd REAL NOT NULL,
+  unpriced_requests INTEGER NOT NULL DEFAULT 0,
   first_at TEXT,
   last_at TEXT,
   PRIMARY KEY (bucket_day, session_id, client_name, model_resolved, provider, account_name)
@@ -182,6 +183,17 @@ class GatewayRequestLog:
                 connection.execute(
                     "ALTER TABLE gateway_requests ADD COLUMN reasoning_effort TEXT"
                 )
+            rollup_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(usage_session_model_daily)")
+            }
+            if "unpriced_requests" not in rollup_columns:
+                connection.execute(
+                    "ALTER TABLE usage_session_model_daily"
+                    " ADD COLUMN unpriced_requests INTEGER NOT NULL DEFAULT 0"
+                )
+                # Stale rollups lack the new column: force a rebuild.
+                connection.execute("DELETE FROM usage_rollup_state")
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_gateway_requests_created"
                 " ON gateway_requests(created_at)"
@@ -586,6 +598,7 @@ class GatewayRequestLog:
             " COALESCE(SUM(reasoning_tokens), 0),"
             " COALESCE(SUM(duration_ms), 0),"
             " COALESCE(SUM(cost_usd), 0),"
+            " COALESCE(SUM(CASE WHEN billable = 1 AND cost_usd IS NULL THEN 1 ELSE 0 END), 0),"
             " MIN(created_at), MAX(created_at)"
             " FROM gateway_requests WHERE parent_request_id IS NULL AND source = 'session'"
             " AND session_id IS NOT NULL"
@@ -1156,6 +1169,7 @@ class GatewayRequestLog:
                 " COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,"
                 " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COALESCE(SUM(unpriced_requests), 0) AS unpriced_requests,"
                 " COALESCE(SUM(duration_ms), 0) AS duration_ms,"
                 " MIN(first_at) AS started_at, MAX(last_at) AS finished_at"
                 f" FROM usage_session_model_daily{day_where}"
@@ -1238,6 +1252,8 @@ class GatewayRequestLog:
                 " COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,"
                 " COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COALESCE(SUM(CASE WHEN billable = 1 AND cost_usd IS NULL THEN 1 ELSE 0 END), 0)"
+                " AS unpriced_requests,"
                 " COALESCE(SUM(duration_ms), 0) AS duration_ms,"
                 " MIN(created_at) AS started_at, MAX(created_at) AS finished_at"
                 f" FROM gateway_requests{where}"
