@@ -27,6 +27,13 @@ function money(value: number): string {
   return `$${value.toFixed(value < 0.01 ? 3 : 2)}`;
 }
 
+function formatBytes(value: number): string {
+  if (!value) return "—";
+  if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(0)} MB`;
+  if (value >= 1024) return `${(value / 1024).toFixed(0)} KB`;
+  return `${value} B`;
+}
+
 function duration(seconds: number): string {
   if (!seconds) return "—";
   const hours = Math.floor(seconds / 3600);
@@ -150,6 +157,15 @@ export function SessionsPanel() {
       .sort((a, b) => b.finished_at.localeCompare(a.finished_at))
       .slice(0, 8);
   }, [data?.sessions, search]);
+  const recentGroups = useMemo(() => {
+    const groups = new Map<string, UsageSessionRow[]>();
+    for (const item of recentSessions) {
+      const list = groups.get(item.project) ?? [];
+      list.push(item);
+      groups.set(item.project, list);
+    }
+    return [...groups.entries()];
+  }, [recentSessions]);
   const toolWeeks = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of data?.tool_series ?? []) counts.set(item.week, (counts.get(item.week) ?? 0) + item.calls);
@@ -240,7 +256,7 @@ export function SessionsPanel() {
         </div>
         <div className="rounded-lg border border-border bg-surface p-4">
           <div className="mb-3 flex items-center justify-between gap-2"><h3 className="text-sm font-medium">最近会话</h3><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索最近会话" className="w-44 rounded-lg border border-border bg-surface px-2 py-1 text-[10px]" /></div>
-          <div className="space-y-2">{recentSessions.map((item) => <SessionLine key={item.id} item={item} metric="tokens" onClick={() => setExpanded(expanded === item.id ? null : item.id)} expanded={expanded === item.id} />)}</div>
+          <div className="space-y-2">{recentGroups.map(([group, items]) => <div key={group} className="overflow-hidden rounded-md border border-border"><div className="flex flex-wrap items-center justify-between gap-2 bg-sidebar/60 px-3 py-2 text-[10px] text-text-secondary"><span className="font-medium text-text">{group} <span className="ml-1 font-normal">{items[0]?.cwd}</span></span><span>{relativeTime(items[0]?.finished_at ?? "")} · {items.length} 个会话</span></div><div className="px-2">{items.map((item) => <SessionLine key={item.id} item={item} metric="tokens" onClick={() => setExpanded(expanded === item.id ? null : item.id)} expanded={expanded === item.id} />)}</div></div>)}{recentGroups.length === 0 && <p className="text-xs text-text-secondary">没有匹配的会话。</p>}</div>
         </div>
       </div>
 
@@ -264,6 +280,7 @@ function Ranking({ title, rows, max, active, onSelect }: { title: string; rows: 
 }
 
 function SessionLine({ item, metric, onClick, expanded }: { item: UsageSessionRow; metric: string; onClick?: () => void; expanded?: boolean }) {
+  const [copied, setCopied] = useState(false);
   const value = metric === "cost" ? money(item.cost_usd) : metric === "active" ? duration(item.active_seconds) : compact(item.tokens);
   const models = Object.entries(item.model_tokens ?? {});
   const resume = item.agent === "Codex"
@@ -271,8 +288,14 @@ function SessionLine({ item, metric, onClick, expanded }: { item: UsageSessionRo
     : item.agent === "Claude Code"
       ? `cd '${item.cwd ?? ""}' && claude --resume ${item.session_id}`
       : `cd '${item.cwd ?? ""}' && pi --resume ${item.session_id}`;
+  const copyResume = (event: React.MouseEvent) => {
+    event.stopPropagation();
+    navigator.clipboard?.writeText(resume);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1500);
+  };
   return (
-    <div className="-mx-2 border-b border-border px-2 py-2 transition-colors last:border-0 hover:bg-sidebar/60">
+    <div className={`-mx-2 border-b border-border px-2 py-2 transition-colors last:border-0 ${expanded ? "bg-surface" : "hover:bg-sidebar/60"}`}>
       <button type="button" onClick={onClick} className="flex w-full items-center justify-between gap-3 text-left">
         <span className="flex min-w-0 items-center gap-2">
           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent/15 text-[9px] font-semibold text-accent">{item.agent === "Codex" ? "C" : item.agent === "Pi" ? "P" : "A"}</span>
@@ -284,14 +307,19 @@ function SessionLine({ item, metric, onClick, expanded }: { item: UsageSessionRo
         <span className="shrink-0 text-right"><span className="block text-xs font-semibold tabular-nums">{value}</span><span className="text-[10px] text-text-secondary">{compact(item.input_tokens)}/{compact(item.output_tokens)} · 缓存 {compact(item.cached_tokens)}</span></span>
       </button>
       {expanded && (
-        <div className="mt-2 space-y-1.5 rounded-md bg-sidebar p-3 text-[10px] text-text-secondary">
-          <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-2"><span>时间</span><span className="text-text">{item.started_at.slice(0, 16)} – {item.finished_at.slice(0, 16)}</span><span /></div>
-          <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-2"><span>文件夹</span><span className="truncate font-mono text-text">{item.cwd || item.project}</span><button type="button" onClick={() => navigator.clipboard?.writeText(item.cwd ?? "")} className="text-accent">复制</button></div>
-          <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-2"><span>会话 ID</span><span className="truncate font-mono text-text">{item.session_id}</span><button type="button" onClick={() => navigator.clipboard?.writeText(item.session_id)} className="text-accent">复制</button></div>
-          <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-2"><span>继续</span><span className="truncate rounded bg-surface px-2 py-1 font-mono text-text">{resume}</span><button type="button" onClick={() => navigator.clipboard?.writeText(resume)} className="text-accent">复制</button></div>
-          <div className="space-y-1 pt-1">{models.map(([model, tokens]) => <div key={model} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2"><span className="truncate text-text">{model}</span><span className="tabular-nums text-text">{compact(tokens)} · {money(item.model_costs?.[model] ?? 0)}</span></div>)}</div>
-          <div className="grid grid-cols-[52px_minmax(0,1fr)] gap-2"><span>文件</span><span className="truncate font-mono">{item.file || "—"}</span></div>
-          <div className="flex gap-4 pt-1"><span>消息 {item.messages}</span><span>用户 {item.user_messages}</span><span>助手 {item.assistant_messages}</span><span>工具调用 {item.tool_calls}</span></div>
+        <div className="mt-2 rounded-md border border-border bg-surface p-3 text-[10px] text-text-secondary">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3"><span>{relativeTime(item.finished_at)}</span><span>{item.models.join(", ")}</span><span>{item.messages} 条消息</span><span>{formatBytes(item.size_bytes ?? 0)}</span><span className="font-mono">{item.session_id.slice(0, 8)}</span></div>
+            <div className="flex items-center gap-3"><span>输入 {compact(item.input_tokens)} · 输出 {compact(item.output_tokens)} · 缓存 {compact(item.cached_tokens)}</span><span className="text-emerald-600">{money(item.cost_usd)}</span><button type="button" onClick={copyResume} className="rounded-md bg-sidebar px-2.5 py-1 text-xs font-medium text-text hover:bg-accent/10">{copied ? "已复制" : "继续"}</button><button type="button" onClick={copyResume} title="复制继续命令" className="rounded-md border border-border px-2 py-1 font-mono text-text hover:bg-sidebar">❯_</button></div>
+          </div>
+          <div className="mt-3 grid gap-1.5 border-t border-border pt-2">
+            <div className="grid grid-cols-[52px_minmax(0,1fr)] gap-2"><span>时间</span><span className="text-text">{item.started_at.slice(0, 16)} – {item.finished_at.slice(0, 16)}</span></div>
+            <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-2"><span>文件夹</span><span className="truncate font-mono text-text">{item.cwd || item.project}</span><button type="button" onClick={() => navigator.clipboard?.writeText(item.cwd ?? "")} className="text-accent">复制</button></div>
+            <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-2"><span>继续</span><span className="truncate rounded bg-sidebar px-2 py-1 font-mono text-text">{resume}</span><button type="button" onClick={() => navigator.clipboard?.writeText(resume)} className="text-accent">复制</button></div>
+            <div className="space-y-1 pt-1">{models.map(([model, tokens]) => <div key={model} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2"><span className="truncate text-text">{model}</span><span className="tabular-nums text-text">{compact(tokens)} · {money(item.model_costs?.[model] ?? 0)}</span></div>)}</div>
+            <div className="grid grid-cols-[52px_minmax(0,1fr)] gap-2"><span>文件</span><span className="truncate font-mono">{item.file || "—"}</span></div>
+            <div className="flex gap-4 pt-1"><span>用户 {item.user_messages}</span><span>助手 {item.assistant_messages}</span><span>工具调用 {item.tool_calls}</span></div>
+          </div>
         </div>
       )}
     </div>

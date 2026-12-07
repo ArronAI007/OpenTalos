@@ -585,6 +585,7 @@ def create_model_control_router(
             item["tool_calls"] = int(meta.get("tool_calls") or 0)
             item["cwd"] = meta.get("cwd") or ""
             item["file"] = meta.get("file") or ""
+            item["size_bytes"] = int(meta.get("size_bytes") or 0)
             item["tokens"] = total(item)
             item["active_seconds"] = active_map.get((item["session_id"], item["agent"]), item["duration_ms"] / 1000)
 

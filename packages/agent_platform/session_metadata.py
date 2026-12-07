@@ -169,6 +169,7 @@ class SessionMetadataScanner:
             "project": "",
             "cwd": "",
             "file": str(path),
+            "size_bytes": stat.st_size,
             "started_at": _time(None, path, stat.st_mtime),
             "updated_at": _time(None, path, stat.st_mtime),
             "user_messages": 0,

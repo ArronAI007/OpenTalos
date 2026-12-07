@@ -747,6 +747,7 @@ export interface UsageSessionRow {
   model_costs?: Record<string, number>;
   cwd?: string;
   file?: string;
+  size_bytes?: number;
   requests: number;
   tokens: number;
   input_tokens: number;
