@@ -280,19 +280,25 @@ export default function UsagePage() {
         : splitBy === "model_provider"
           ? `${row.model_resolved ?? "未指定模型"} · ${row.provider ?? "未指定供应商"}`
           : row.model_resolved ?? "未指定模型";
-  const metricValue = (row: { total_tokens: number; cost_usd: number; requests: number; output_tokens: number; duration_ms: number }) =>
+  const metricValue = (row: {
+    total_tokens: number; cost_usd: number; requests: number; output_tokens: number;
+    duration_ms: number; gateway_output_tokens?: number; gateway_duration_ms?: number;
+  }) =>
     chartMetric === "cost"
       ? row.cost_usd
       : chartMetric === "requests"
         ? row.requests
         : chartMetric === "speed"
-          ? row.duration_ms > 0 ? row.output_tokens / (row.duration_ms / 1000) : 0
+          ? (row.gateway_duration_ms ?? 0) > 0
+            ? (row.gateway_output_tokens ?? 0) / ((row.gateway_duration_ms ?? 0) / 1000)
+            : 0
           : chartMetric === "traffic"
             ? row.total_tokens * 4
             : row.total_tokens;
   const bucketGroups = new Map<string, Map<string, {
     requests: number; total_tokens: number; input_tokens: number; output_tokens: number;
-    cached_tokens: number; duration_ms: number; cost_usd: number;
+    cached_tokens: number; duration_ms: number; gateway_output_tokens: number;
+    gateway_duration_ms: number; cost_usd: number;
   }>>();
   for (const row of seriesRows) {
     const key = seriesGroup(row);
@@ -301,13 +307,15 @@ export default function UsagePage() {
       groups = new Map();
       bucketGroups.set(row.bucket, groups);
     }
-    const current = groups.get(key) ?? { requests: 0, total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, duration_ms: 0, cost_usd: 0 };
+    const current = groups.get(key) ?? { requests: 0, total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, duration_ms: 0, gateway_output_tokens: 0, gateway_duration_ms: 0, cost_usd: 0 };
     current.requests += row.requests;
     current.total_tokens += row.total_tokens;
     current.input_tokens += row.input_tokens;
     current.output_tokens += row.output_tokens;
     current.cached_tokens += row.cached_tokens;
     current.duration_ms += row.duration_ms;
+    current.gateway_output_tokens += row.gateway_output_tokens ?? 0;
+    current.gateway_duration_ms += row.gateway_duration_ms ?? 0;
     current.cost_usd += row.cost_usd;
     groups.set(key, current);
   }
@@ -338,17 +346,20 @@ export default function UsagePage() {
   const chartMax = Math.max(...chartRows.map((row) => row.total), 1);
   const groupTotals = new Map<string, {
     requests: number; total_tokens: number; input_tokens: number; output_tokens: number;
-    cached_tokens: number; duration_ms: number; cost_usd: number;
+    cached_tokens: number; duration_ms: number; gateway_output_tokens: number;
+    gateway_duration_ms: number; cost_usd: number;
   }>();
   for (const row of seriesRows) {
     const key = seriesGroup(row);
-    const current = groupTotals.get(key) ?? { requests: 0, total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, duration_ms: 0, cost_usd: 0 };
+    const current = groupTotals.get(key) ?? { requests: 0, total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, duration_ms: 0, gateway_output_tokens: 0, gateway_duration_ms: 0, cost_usd: 0 };
     current.requests += row.requests;
     current.total_tokens += row.total_tokens;
     current.input_tokens += row.input_tokens;
     current.output_tokens += row.output_tokens;
     current.cached_tokens += row.cached_tokens;
     current.duration_ms += row.duration_ms;
+    current.gateway_output_tokens += row.gateway_output_tokens ?? 0;
+    current.gateway_duration_ms += row.gateway_duration_ms ?? 0;
     current.cost_usd += row.cost_usd;
     groupTotals.set(key, current);
   }

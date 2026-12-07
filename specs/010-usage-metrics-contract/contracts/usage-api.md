@@ -63,8 +63,9 @@
   "hourly":        [ { "bucket": "2026-12-07T10", "requests": 3, "total_tokens": 1170, "output_tokens": 50, "cached_tokens": 1000, "duration_ms": 1800, "cost_usd": 0.02 } ],
   "daily":         [ { "bucket": "2026-12-07", … } ],
   "heatmap":       [ { "bucket": "2026-12-07", "requests": 3, "total_tokens": 1170, "cached_tokens": 1000, "cost_usd": 0.02 } ],  // ★受筛选（53 周窗口）
-  "daily_series":  [ { "bucket": "2026-12-07", "model_resolved": "…", "provider": "…", "client_name": "…", … } ],
-  "hourly_series": [ … ],
+  "daily_series":  [ { "bucket": "2026-12-07", "model_resolved": "…", "provider": "…", "client_name": "…",
+                       "gateway_output_tokens": 42, "gateway_duration_ms": 1200, … } ],  // ★仅网关行有计时
+  "hourly_series": [ … ],  // 同字段；图表“速度”必须用 gateway_output_tokens / gateway_duration_ms
   "breakdown":     [ { "model_resolved": "…", "provider": "…", "account_name": "…", "client_name": "…", "requests": 3, "total_tokens": 1170, "cached_tokens": 1000, "cost_usd": 0.02 } ],
   "filters":       { "agents": ["Codex"], "models": ["gpt-4o"] }
 }

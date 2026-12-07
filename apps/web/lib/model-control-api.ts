@@ -763,6 +763,9 @@ export interface UsageReportSeriesRow {
   output_tokens: number;
   cached_tokens: number;
   duration_ms: number;
+  /** Only gateway calls have timing; output speed uses these two. */
+  gateway_output_tokens?: number;
+  gateway_duration_ms?: number;
   cost_usd: number;
 }
 

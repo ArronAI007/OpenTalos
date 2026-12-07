@@ -212,3 +212,58 @@ def test_session_unpriced_requests_survive_the_rollup(tmp_path: Path) -> None:
 
     assert rollup["session_rows"] == raw["session_rows"]
     assert sum(row["unpriced_requests"] for row in rollup["session_rows"]) == 1
+
+
+def test_rollup_migrates_a_database_without_the_unpriced_column(tmp_path: Path) -> None:
+    import sqlite3
+
+    db = tmp_path / "gateway.db"
+    # An older database: model-daily table lacks unpriced_requests.
+    connection = sqlite3.connect(db)
+    connection.executescript(
+        """
+        CREATE TABLE gateway_requests (
+          id TEXT PRIMARY KEY, created_at TEXT NOT NULL, finished_at TEXT,
+          model_requested TEXT NOT NULL, model_resolved TEXT, provider TEXT,
+          account_name TEXT, stream INTEGER NOT NULL, client TEXT, client_name TEXT,
+          session_id TEXT, turn_id TEXT, agent_run_id TEXT, parent_request_id TEXT,
+          attempt INTEGER NOT NULL DEFAULT 1, billable INTEGER NOT NULL DEFAULT 1,
+          status TEXT NOT NULL, http_status INTEGER, duration_ms INTEGER,
+          input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+          cached_tokens INTEGER NOT NULL DEFAULT 0, reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+          cache_write_tokens INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL DEFAULT 'gateway',
+          context_window INTEGER, ttft_ms INTEGER, reasoning_effort TEXT, cost_usd REAL,
+          cost_currency TEXT NOT NULL DEFAULT 'USD', error TEXT, routing_trace TEXT
+        );
+        CREATE TABLE usage_session_model_daily (
+          bucket_day TEXT NOT NULL, session_id TEXT NOT NULL, client_name TEXT,
+          model_resolved TEXT, provider TEXT, account_name TEXT,
+          requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL,
+          output_tokens INTEGER NOT NULL, cached_tokens INTEGER NOT NULL,
+          cache_write_tokens INTEGER NOT NULL, reasoning_tokens INTEGER NOT NULL,
+          duration_ms INTEGER NOT NULL, cost_usd REAL NOT NULL,
+          first_at TEXT, last_at TEXT,
+          PRIMARY KEY (bucket_day, session_id, client_name, model_resolved, provider, account_name)
+        );
+        """
+    )
+    connection.commit()
+    connection.close()
+
+    log = GatewayRequestLog(db)
+    log.import_session_usage([{**_session_row("m1", TODAY), "cost_usd": None}])
+
+    rollup = log.session_usage_report()
+    raw = log._session_usage_report_raw()
+
+    assert rollup["session_rows"] == raw["session_rows"]
+    assert sum(row["unpriced_requests"] for row in rollup["session_rows"]) == 1
+
+
+def test_series_carries_gateway_only_timing(log: GatewayRequestLog) -> None:
+    report = log.usage_report()
+    series = report["hourly_series"]
+    assert sum(row["gateway_output_tokens"] for row in series) == report["summary"]["timed_output_tokens"]
+    assert sum(row["gateway_duration_ms"] for row in series) == report["summary"]["duration_ms"]
+    # session rows have no gateway timing, so the gateway output is smaller than all output
+    assert report["summary"]["timed_output_tokens"] < report["summary"]["output_tokens"]

@@ -18,6 +18,7 @@ from storage.sqlite import connect as open_sqlite
 TOTAL_TOKENS_SQL = "(input_tokens + output_tokens + cached_tokens + cache_write_tokens)"
 HEATMAP_WINDOW_SQL = "created_at >= date('now', '-370 day')"
 SESSION_ACTIVE_GAP_SECONDS = 300
+ROLLUP_FORMAT = "2"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS gateway_requests (
@@ -457,11 +458,13 @@ class GatewayRequestLog:
         rows = int(current["rows"])
         ledger_revision = _revision(connection, "ledger_revision")
         cost_revision = _revision(connection, "cost_revision")
+        rollup_format = _revision(connection, "rollup_format")
         state = connection.execute(
             "SELECT last_rowid, rows, ledger_revision, cost_revision FROM usage_rollup_state WHERE id = 1"
         ).fetchone()
         if (
             not force
+            and rollup_format == ROLLUP_FORMAT
             and state is not None
             and int(state["last_rowid"]) == max_rowid
             and int(state["rows"]) == rows
@@ -472,6 +475,7 @@ class GatewayRequestLog:
         full_rebuild = (
             force
             or state is None
+            or rollup_format != ROLLUP_FORMAT
             or state["cost_revision"] != cost_revision
             or rows < int(state["rows"])
         )
@@ -508,6 +512,11 @@ class GatewayRequestLog:
             " rows = excluded.rows, ledger_revision = excluded.ledger_revision,"
             " cost_revision = excluded.cost_revision, built_at = excluded.built_at",
             (max_rowid, rows, ledger_revision, cost_revision, _now()),
+        )
+        connection.execute(
+            "INSERT INTO usage_meta(key, value) VALUES ('rollup_format', ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (ROLLUP_FORMAT,),
         )
 
     def _rebuild_scope(self, connection: sqlite3.Connection, *, hour: str | None) -> None:
@@ -587,7 +596,10 @@ class GatewayRequestLog:
             day_params = ()
             day_clause = ""
         connection.execute(
-            "INSERT INTO usage_session_model_daily"
+            "INSERT INTO usage_session_model_daily (bucket_day, session_id, client_name,"
+            " model_resolved, provider, account_name, requests, input_tokens, output_tokens,"
+            " cached_tokens, cache_write_tokens, reasoning_tokens, duration_ms, cost_usd,"
+            " unpriced_requests, first_at, last_at)"
             " SELECT substr(created_at, 1, 10) AS bucket_day, session_id, client_name,"
             " model_resolved, provider, account_name,"
             " COUNT(*) AS requests,"
@@ -713,6 +725,8 @@ class GatewayRequestLog:
                 " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
                 " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
                 " COALESCE(SUM(duration_ms), 0) AS duration_ms,"
+                " COALESCE(SUM(gateway_output_tokens), 0) AS gateway_output_tokens,"
+                " COALESCE(SUM(gateway_duration_ms), 0) AS gateway_duration_ms,"
                 " COALESCE(SUM(cost_usd), 0) AS cost_usd"
                 f" FROM usage_hourly{where_sql}"
                 " GROUP BY bucket_hour, model_resolved, provider, client_name"
@@ -789,10 +803,21 @@ class GatewayRequestLog:
                     "output_tokens": 0,
                     "cached_tokens": 0,
                     "duration_ms": 0,
+                    "gateway_output_tokens": 0,
+                    "gateway_duration_ms": 0,
                     "cost_usd": 0.0,
                 },
             )
-            for field in ("requests", "total_tokens", "input_tokens", "output_tokens", "cached_tokens", "duration_ms"):
+            for field in (
+                "requests",
+                "total_tokens",
+                "input_tokens",
+                "output_tokens",
+                "cached_tokens",
+                "duration_ms",
+                "gateway_output_tokens",
+                "gateway_duration_ms",
+            ):
                 bucket[field] += int(row[field])
             bucket["cost_usd"] += float(row["cost_usd"] or 0)
         daily_series = [
@@ -899,6 +924,10 @@ class GatewayRequestLog:
                     " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
                     " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
                     " COALESCE(SUM(duration_ms), 0) AS duration_ms,"
+                    " COALESCE(SUM(CASE WHEN source = 'gateway' THEN output_tokens ELSE 0 END), 0)"
+                    " AS gateway_output_tokens,"
+                    " COALESCE(SUM(CASE WHEN source = 'gateway' THEN duration_ms ELSE 0 END), 0)"
+                    " AS gateway_duration_ms,"
                     " COALESCE(SUM(cost_usd), 0) AS cost_usd"
                     f" FROM gateway_requests{where}"
                     f" GROUP BY {expression}, model_resolved, provider, client_name"
@@ -984,10 +1013,21 @@ class GatewayRequestLog:
                     "output_tokens": 0,
                     "cached_tokens": 0,
                     "duration_ms": 0,
+                    "gateway_output_tokens": 0,
+                    "gateway_duration_ms": 0,
                     "cost_usd": 0.0,
                 },
             )
-            for key in ("requests", "total_tokens", "input_tokens", "output_tokens", "cached_tokens", "duration_ms"):
+            for key in (
+                "requests",
+                "total_tokens",
+                "input_tokens",
+                "output_tokens",
+                "cached_tokens",
+                "duration_ms",
+                "gateway_output_tokens",
+                "gateway_duration_ms",
+            ):
                 series[key] += int(row[key])
             series["cost_usd"] += float(row["cost_usd"] or 0)
 
@@ -1415,7 +1455,7 @@ class GatewayRequestLog:
         total = int(summary["requests"])
         input_tokens = int(summary["input_tokens"])
         cached_tokens = int(summary["cached_tokens"])
-        return {
+        page = {
             "requests": [_row(row) for row in rows],
             "total": total,
             "limit": limit,
@@ -1436,6 +1476,9 @@ class GatewayRequestLog:
                 "cost_usd": float(summary["cost_usd"] or 0),
                 "unpriced_requests": int(summary["unpriced_requests"]),
                 "duration_ms": int(summary["duration_ms"] or 0),
+                "timed_output_tokens": int(summary["timed_output_tokens"] or 0),
+                "session_requests": int(summary["session_requests"] or 0),
+                "gateway_requests": int(summary["gateway_requests"] or 0),
                 "cache_hit_rate": (
                     cached_tokens / (input_tokens + cached_tokens) * 100
                     if input_tokens + cached_tokens
@@ -1443,6 +1486,7 @@ class GatewayRequestLog:
                 ),
             },
         }
+        return _quantize_costs(page)
 
     def account_health(self) -> list[dict[str, Any]]:
         cutoff = (

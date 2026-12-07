@@ -83,3 +83,10 @@ async def test_sessions_summary_counts_unpriced_requests(usage_api) -> None:
 
     assert body["summary"]["unpriced_requests"] == 1
     assert body["summary"]["unpriced_models"] == 1
+
+
+async def test_requests_summary_matches_report_summary(seeded) -> None:
+    report = (await seeded.client.get("/api/model-control/usage/report")).json()["summary"]
+    page = (await seeded.client.get("/api/model-control/usage/requests")).json()["summary"]
+
+    assert page == report
