@@ -485,6 +485,54 @@ def create_model_control_router(
         created = await asyncio.to_thread(usage_log.import_session_usage, rows)
         return {"scanned": len(rows), "created": created, "total": usage_log.query_requests(limit=1)["total"]}
 
+    @router.get("/usage/context")
+    async def usage_context(
+        start: str | None = None,
+        end: str | None = None,
+    ) -> dict:
+        rows = usage_log.context_usage(start=start, end=end)
+        metadata = cached_session_metadata() or []
+        agents: list[dict] = []
+        for row in rows:
+            agent = row["agent"]
+            cache_total = int(row["input_tokens"]) + int(row["cached_tokens"])
+            related = [
+                item for item in metadata
+                if item.get("agent") == agent
+                and (not start or str(item.get("updated_at") or "") >= start)
+            ]
+            compactions = sum(int(item.get("compactions") or 0) for item in related)
+            thresholds = [
+                token
+                for item in related
+                for token in (item.get("compaction_tokens") or [])
+            ]
+            agents.append(
+                {
+                    "agent": agent,
+                    "requests": int(row["requests"]),
+                    "avg_context": int(row["avg_context"]),
+                    "max_context": int(row["max_context"]),
+                    "cached_tokens": int(row["cached_tokens"]),
+                    "cache_hit_rate": (
+                        int(row["cached_tokens"]) / cache_total * 100
+                        if cache_total
+                        else 0
+                    ),
+                    "cost_usd": float(row["cost_usd"] or 0),
+                    "compactions": compactions,
+                    "compaction_threshold": (
+                        int(sum(thresholds) / len(thresholds)) if thresholds else None
+                    ),
+                }
+            )
+        summary = usage_log.usage_summary()
+        return {
+            "agents": agents,
+            "gateway_contexts": summary.get("contexts", []),
+            "prompts_available": False,
+        }
+
     @router.get("/usage/sessions")
     async def usage_sessions(
         start: str | None = None,

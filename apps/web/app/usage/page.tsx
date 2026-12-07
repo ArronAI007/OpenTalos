@@ -29,6 +29,7 @@ import {
   type GatewayUsageSummary,
 } from "@/lib/gateway-api";
 import { getAppSettings, type AppSettings } from "@/lib/settings-api";
+import { ContextPanel } from "@/components/usage/ContextPanel";
 import { SessionsPanel } from "@/components/usage/SessionsPanel";
 import {
   ManagementPageHeader,
@@ -899,49 +900,8 @@ export default function UsagePage() {
         )}
       </div>
 
-      <div className={usageTab === "context" ? "mt-6" : "hidden"}>
-        <h2 className="mb-2 text-sm font-medium">上下文占用</h2>
-        {(usage?.contexts.length ?? 0) === 0 ? (
-          <p className="text-sm text-text-secondary">还没有带上下文窗口的模型调用。</p>
-        ) : (
-          <div className="overflow-x-auto rounded-lg border border-border bg-surface">
-            <table className="w-full min-w-[680px] text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-xs text-text-secondary">
-                  <th className="px-4 py-2 font-medium">模型</th>
-                  <th className="px-3 py-2 font-medium">Provider / 账号</th>
-                  <th className="px-3 py-2 font-medium">请求</th>
-                  <th className="px-3 py-2 font-medium">平均输入</th>
-                  <th className="px-3 py-2 font-medium">上下文窗口</th>
-                  <th className="px-4 py-2 font-medium">平均占用</th>
-                </tr>
-              </thead>
-              <tbody>
-                {usage?.contexts.map((context) => (
-                  <tr
-                    key={`${context.model_resolved}-${context.account_name ?? ""}`}
-                    className="border-b border-border last:border-0"
-                  >
-                    <td className="px-4 py-2 font-mono text-xs">{context.model_resolved}</td>
-                    <td className="px-3 py-2 text-text-secondary">
-                      {context.provider ?? "—"} / {context.account_name ?? "—"}
-                    </td>
-                    <td className="px-3 py-2 tabular-nums">{context.requests}</td>
-                    <td className="px-3 py-2 tabular-nums">
-                      {Math.round(context.avg_input_tokens)}
-                    </td>
-                    <td className="px-3 py-2 tabular-nums">
-                      {formatNumber(context.context_window)}
-                    </td>
-                    <td className="px-4 py-2 tabular-nums">
-                      {((context.avg_input_tokens / context.context_window) * 100).toFixed(1)}%
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+      <div className={usageTab === "context" ? "" : "hidden"}>
+        <ContextPanel />
       </div>
 
       <div className={usageTab === "sessions" ? "" : "hidden"}>

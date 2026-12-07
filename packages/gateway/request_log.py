@@ -505,6 +505,31 @@ class GatewayRequestLog:
                 )
             return len(updates)
 
+    def context_usage(self, *, start: str | None = None, end: str | None = None) -> list[dict[str, Any]]:
+        clauses = ["parent_request_id IS NULL", "source = 'session'"]
+        values: list[Any] = []
+        if start:
+            clauses.append("created_at >= ?")
+            values.append(start)
+        if end:
+            clauses.append("created_at <= ?")
+            values.append(end)
+        where = " WHERE " + " AND ".join(clauses)
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT client_name AS agent, COUNT(*) AS requests,"
+                " COALESCE(AVG(input_tokens + cached_tokens), 0) AS avg_context,"
+                " COALESCE(MAX(input_tokens + cached_tokens), 0) AS max_context,"
+                " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
+                " COALESCE(SUM(cached_tokens), 0) AS cached_tokens,"
+                " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+                " COALESCE(SUM(duration_ms), 0) AS duration_ms"
+                f" FROM gateway_requests{where}"
+                " GROUP BY client_name ORDER BY requests DESC",
+                values,
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def session_usage_report(
         self,
         *,

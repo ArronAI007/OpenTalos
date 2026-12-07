@@ -180,6 +180,8 @@ class SessionMetadataScanner:
             "tools": Counter(),
             "skills": Counter(),
             "tool_days": Counter(),
+            "compactions": 0,
+            "compaction_tokens": [],
         }
 
     def _codex_index(self) -> dict[str, str]:
@@ -207,6 +209,11 @@ class SessionMetadataScanner:
                 item["cwd"] = _text(payload.get("cwd")) or item["cwd"]
             elif kind == "turn_context":
                 model = _text(payload.get("model")) or model
+            elif kind == "compacted":
+                item["compactions"] += 1
+                tokens = int(payload.get("tokens_before") or payload.get("tokensBefore") or 0)
+                if tokens:
+                    item["compaction_tokens"].append(tokens)
             elif kind == "response_item":
                 ptype = payload.get("type")
                 if ptype == "message":
@@ -288,6 +295,12 @@ class SessionMetadataScanner:
             kind = row.get("type")
             if kind == "session":
                 item["cwd"] = _text(row.get("cwd")) or item["cwd"]
+                continue
+            if kind == "compaction":
+                item["compactions"] += 1
+                tokens = int(row.get("tokensBefore") or 0)
+                if tokens:
+                    item["compaction_tokens"].append(tokens)
                 continue
             if kind == "model_change":
                 model = _text(row.get("modelId")) or model

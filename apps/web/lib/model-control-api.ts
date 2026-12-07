@@ -808,3 +808,40 @@ export async function fetchUsageSessions(options?: {
     { cache: "no-store" }
   );
 }
+
+export interface UsageContextAgent {
+  agent: string;
+  requests: number;
+  avg_context: number;
+  max_context: number;
+  cached_tokens: number;
+  cache_hit_rate: number;
+  cost_usd: number;
+  compactions: number;
+  compaction_threshold: number | null;
+}
+
+export interface UsageContextResponse {
+  agents: UsageContextAgent[];
+  gateway_contexts: Array<{
+    model_resolved: string;
+    provider: string | null;
+    account_name: string | null;
+    requests: number;
+    avg_input_tokens: number;
+    max_input_tokens: number;
+    context_window: number;
+  }>;
+  prompts_available: boolean;
+}
+
+export async function fetchUsageContext(options?: { start?: string; end?: string }): Promise<UsageContextResponse> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(options ?? {})) {
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  return fetchJson<UsageContextResponse>(
+    `${API_URL}/api/model-control/usage/context?${params.toString()}`,
+    { cache: "no-store" }
+  );
+}
