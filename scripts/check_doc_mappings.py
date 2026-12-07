@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Check that specs/009's API and table mappings match the implementation.
+"""Check that the functional reference's API and table mappings match the implementation.
+
+The reference doc is a local-only spec artifact (specs/ is git-ignored); pass
+--doc when running from a checkout that keeps it elsewhere.
 
 Static only: scans route decorators and CREATE TABLE statements, parses the
-reference doc, and reports drift. See specs/013-reference-doc-alignment/ for
-the contract.
+reference doc, and reports drift.
 
 Exit codes: 0 = consistent, 1 = drift found, 2 = could not run.
 """
@@ -193,6 +195,13 @@ def main(argv: list[str] | None = None) -> int:
 
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parents[1]
     doc = Path(args.doc) if args.doc else root / DEFAULT_DOC
+    if not doc.is_file() and not args.doc:
+        print(
+            "cannot check doc mappings: reference doc is not tracked in the repo; "
+            "pass --doc <path> or keep specs/ locally",
+            file=sys.stderr,
+        )
+        return 2
     try:
         findings = check(doc, root)
         apis, tables = parse_doc(doc.read_text(encoding="utf-8"))

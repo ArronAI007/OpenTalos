@@ -62,4 +62,6 @@ def test_baseline_artifacts_are_repository_relative() -> None:
     baseline_dir = Path(BASELINE_DIR)
 
     assert not baseline_dir.is_absolute()
-    assert baseline_dir.parts[:2] == ("specs", "007-magpie-python-parity")
+    # specs/ is local-only (git-ignored); the machine-readable baseline that
+    # CI needs lives under tests/fixtures instead.
+    assert baseline_dir.parts[:3] == ("tests", "fixtures", "magpie_parity")

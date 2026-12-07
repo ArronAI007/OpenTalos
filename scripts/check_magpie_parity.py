@@ -1,4 +1,8 @@
-"""Validate the pinned Magpie parity manifest used by the Python desktop port."""
+"""Validate the pinned Magpie parity baseline kept under tests/fixtures.
+
+The spec documents themselves live in the local-only specs/ tree (git-ignored),
+so the machine-readable baseline that tests need is tracked separately.
+"""
 
 from __future__ import annotations
 
@@ -11,7 +15,7 @@ from typing import Any
 from jsonschema import Draft202012Validator, FormatChecker
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-BASELINE_DIR = Path("specs/007-magpie-python-parity")
+BASELINE_DIR = Path("tests/fixtures/magpie_parity")
 EXPECTED_MAGPIE_COMMIT = "9dcec6751323674bc1ad9f52b13ec8fc081b4de6"
 REQUIRED_AREAS = {
     "accounts",
