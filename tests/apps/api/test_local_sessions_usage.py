@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from conftest import write_codex_session
 
+from agent_platform.sessions import LocalSessionService
+from gateway.request_log import GatewayRequestLog
+
 SESSION_ID = "11111111-1111-1111-1111-111111111111"
 
 
@@ -78,3 +81,35 @@ async def test_source_filter_keeps_tokens(local_sessions_api) -> None:
     response = await local_sessions_api.client.get("/api/local-sessions", params={"source": "codex"})
 
     assert response.json()["sessions"][0]["tokens"] == 42
+
+
+async def test_create_app_wires_the_ledger_into_local_sessions(tmp_path, scripted_client, monkeypatch) -> None:
+    """Regression: main.py must hand the usage ledger to the router."""
+    import httpx
+    from db import ChatStore
+    from main import create_app
+    from runtime import ChatRuntime
+
+    monkeypatch.setenv("OPENTALOS_DATA_DIR", str(tmp_path / "data"))
+    home = tmp_path / "home"
+    home.mkdir()
+    write_codex_session(home, SESSION_ID)
+
+    db_path = tmp_path / "chat.db"
+    GatewayRequestLog(db_path).import_session_usage(
+        [_ledger_row("r1", client_name="Codex", session_id=SESSION_ID, tokens=150)]
+    )
+    runtime = ChatRuntime(ChatStore(db_path), trace_dir=tmp_path / "traces")
+    app = create_app(
+        runtime,
+        eval_cases_path=tmp_path / "eval_cases.json",
+        local_session_service=LocalSessionService(
+            home, cache_path=tmp_path / "session-metadata.json"
+        ),
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        payload = (await client.get("/api/local-sessions")).json()
+
+    assert payload["sessions"][0]["tokens"] == 150

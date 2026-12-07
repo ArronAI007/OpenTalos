@@ -545,11 +545,9 @@ def create_model_control_router(
         offset: int = Query(0, ge=0),
     ) -> dict:
         raw = usage_log.session_usage_report(start=start, end=end, model=model)
-        metadata = cached_session_metadata()
-        if metadata is None:
-            from agent_platform.session_metadata import scan_session_metadata
-
-            metadata = await asyncio.to_thread(scan_session_metadata)
+        # Never scan inline: a cold metadata cache must not block the tab.
+        # The background warmup/loop fills it; until then report metadata_ready=false.
+        metadata = cached_session_metadata() or []
         meta_by_id: dict[str, dict] = {}
         for item in metadata:
             meta_by_id.setdefault(item["session_id"], item)

@@ -464,7 +464,12 @@ def create_app(
     app.include_router(create_agent_platform_router(agent_platform_service))
     local_session_service = local_session_service or LocalSessionService()
     app.state.local_session_service = local_session_service
-    app.include_router(create_local_session_router(local_session_service))
+    # Pass the ledger so the list can show per-session tokens (011 FR-001).
+    local_session_usage = GatewayRequestLog(runtime.store.path)
+    app.state.local_session_usage = local_session_usage
+    app.include_router(
+        create_local_session_router(local_session_service, local_session_usage)
+    )
 
     privacy_store = privacy_store or PrivacyStore(runtime.store.path)
     privacy_engine = PrivacyEngine(

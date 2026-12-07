@@ -42,3 +42,19 @@ async def test_empty_filter_returns_empty_payloads(usage_api) -> None:
 
     assert page["requests"] == []
     assert page["summary"]["requests"] == 0
+
+
+async def test_sessions_tab_never_scans_inline(usage_api, monkeypatch) -> None:
+    import agent_platform.session_metadata as metadata
+
+    def boom(*args, **kwargs):
+        raise AssertionError("usage/sessions must not scan on the request path")
+
+    monkeypatch.setattr(metadata, "scan_session_metadata", boom)
+
+    response = await usage_api.client.get("/api/model-control/usage/sessions")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["metadata_ready"] is False
+    assert body["sessions"] == []
