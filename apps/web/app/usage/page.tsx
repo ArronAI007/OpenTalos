@@ -90,7 +90,6 @@ export default function UsagePage() {
   const [usageTab, setUsageTab] = useState<"overview" | "requests" | "sessions" | "context">("overview");
   const [refreshSeconds, setRefreshSeconds] = useState(5);
   const [refreshTick, setRefreshTick] = useState(0);
-  const [requestQuery, setRequestQuery] = useState("");
   const [requestStatus, setRequestStatus] = useState("");
   const [requestAgent, setRequestAgent] = useState("");
   const [requestModel, setRequestModel] = useState("");
@@ -211,7 +210,6 @@ export default function UsagePage() {
   const csvOptions = {
     ...periodRange(requestPeriod, customStart, customEnd),
     status: requestStatus || undefined,
-    search: requestQuery.trim() || undefined,
     agent: requestAgent || undefined,
     model: requestModel || undefined,
   };
@@ -229,7 +227,6 @@ export default function UsagePage() {
       start: range.start,
       end: range.end,
       status: requestStatus || undefined,
-      search: requestQuery.trim() || undefined,
       agent: requestAgent || undefined,
       model: requestModel || undefined,
     };
@@ -271,7 +268,7 @@ export default function UsagePage() {
         setHeatMonths(months);
       })
       .catch(retry);
-  }, [requestPeriod, customStart, customEnd, requestStatus, requestQuery, requestAgent, requestModel, requestOffset, requestTick, refreshTick, usageTab]);
+  }, [requestPeriod, customStart, customEnd, requestStatus, requestAgent, requestModel, requestOffset, requestTick, refreshTick, usageTab]);
 
   const requestRows = requestPage?.requests ?? [];
   const requestSummary = report?.summary ?? requestPage?.summary;
@@ -529,7 +526,6 @@ export default function UsagePage() {
             {(report?.filters?.models ?? []).map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
           <span className="flex-1" />
-          <input value={requestQuery} onChange={(event) => { setRequestQuery(event.target.value); setRequestOffset(0); }} placeholder="搜索模型、供应商、会话" className="min-w-48 rounded-lg border border-border bg-surface px-3 py-1.5 text-sm" />
           <button type="button" onClick={() => void downloadUsageCsv(csvOptions).catch((reason) => setError(reason instanceof Error ? reason.message : "导出失败"))} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">导出 CSV</button>
         </div>
 

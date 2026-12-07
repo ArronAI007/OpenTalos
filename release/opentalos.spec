@@ -38,6 +38,8 @@ for package in (
 ):
     hiddenimports += collect_submodules(package)
 hiddenimports += [
+    "zstandard",
+    "zstandard.backend_c",
     "apps.api.main",
     "apps.api.release_routes",
     "apps.gateway.main",

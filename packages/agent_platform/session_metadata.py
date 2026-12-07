@@ -16,7 +16,13 @@ _SESSION_UUID = re.compile(
     r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
     re.IGNORECASE,
 )
-_SOURCE_LABELS = {"codex": "Codex", "claude": "Claude Code", "pi": "Pi"}
+_SOURCE_LABELS = {
+    "codex": "Codex",
+    "claude": "Claude Code",
+    "pi": "Pi",
+    "dsh": "DeepSeek Harness",
+    "workbuddy": "WorkBuddy",
+}
 _CORE_TOOLS = {
     "bash", "read", "write", "edit", "apply_patch", "exec_command",
     "write_stdin", "update_plan", "js", "glob", "grep", "webfetch",
@@ -27,15 +33,25 @@ _CORE_TOOLS = {
 
 def _json_lines(path: Path) -> Iterator[dict[str, Any]]:
     try:
-        with path.open("r", encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                try:
-                    row = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(row, dict):
-                    yield row
-    except OSError:
+        opener = path.open("rb")
+        if path.suffix == ".zstd":
+            import zstandard
+
+            payload = zstandard.ZstdDecompressor().stream_reader(opener).read()
+            lines = payload.decode("utf-8", errors="replace").splitlines()
+        else:
+            lines = opener.read().decode("utf-8", errors="replace").splitlines()
+        for raw_line in lines:
+            text = raw_line.strip()
+            if not text:
+                continue
+            try:
+                row = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict):
+                yield row
+    except (OSError, ImportError):
         return
 
 
@@ -44,7 +60,7 @@ def _text(value: Any) -> str:
 
 
 def _session_id(path: Path) -> str:
-    match = _SESSION_UUID.search(path.stem)
+    match = _SESSION_UUID.search(str(path))
     return match.group(1).lower() if match else path.stem
 
 
@@ -124,6 +140,8 @@ class SessionMetadataScanner:
             ("codex", self._paths(".codex/sessions", ".codex/archived_sessions"), self._codex),
             ("claude", self._paths(".claude/projects"), self._claude),
             ("pi", self._paths(".pi/agent/sessions"), self._pi),
+            ("dsh", self._paths(".dsh/sessions"), self._dsh),
+            ("workbuddy", self._paths(".workbuddy/projects"), self._workbuddy),
         ):
             for path in paths:
                 try:
@@ -155,7 +173,7 @@ class SessionMetadataScanner:
         for root in roots:
             base = self.home / root
             if base.is_dir():
-                paths.extend(path for path in base.rglob("*.jsonl") if path.is_file())
+                paths.extend(path for path in base.rglob("*") if path.is_file() and path.suffix in {".jsonl", ".zstd"})
         return sorted(paths, key=lambda path: path.stat().st_mtime, reverse=True)
 
     def _base(self, source: str, path: Path) -> dict[str, Any]:
@@ -183,6 +201,103 @@ class SessionMetadataScanner:
             "compactions": 0,
             "compaction_tokens": [],
         }
+
+    def _dsh(self, path: Path) -> dict[str, Any]:
+        item = self._base("dsh", path)
+        first_user = ""
+        model = ""
+        for row in _json_lines(path):
+            kind = row.get("type")
+            data = row.get("data")
+            if kind == "session" and isinstance(data, dict):
+                item["cwd"] = _text(data.get("cwd")) or item["cwd"]
+                continue
+            if kind == "request/header" and isinstance(data, dict):
+                header = data.get("header")
+                if isinstance(header, dict):
+                    config = header.get("config")
+                    if isinstance(config, dict):
+                        model = _text(config.get("model")) or model
+                continue
+            if kind == "user/message" and isinstance(data, dict):
+                text = _text(data.get("text")) or _content_text(data.get("content"))
+                if text:
+                    item["user_messages"] += 1
+                    item["messages"] += 1
+                    first_user = first_user or text
+                continue
+            if kind != "assistant/message" or not isinstance(data, dict):
+                continue
+            item["assistant_messages"] += 1
+            item["messages"] += 1
+            message = data.get("message")
+            if not isinstance(message, dict):
+                continue
+            source = message.get("source")
+            if isinstance(source, dict):
+                model = _text(source.get("model")) or model
+            content = message.get("content")
+            if not isinstance(content, list):
+                continue
+            for part in content:
+                if not isinstance(part, dict) or part.get("type") != "tool-call":
+                    continue
+                name = _text(part.get("name"))
+                if not name:
+                    continue
+                item["tools"][name] += 1
+                item["tool_calls"] += 1
+                try:
+                    day = datetime.fromtimestamp(float(row.get("time")) / 1000).strftime("%Y-%m-%d")
+                except (TypeError, ValueError):
+                    day = ""
+                if day:
+                    item["tool_days"][f"{name}|{day}"] += 1
+        item["title"] = _title(first_user, f"DSH 会话 {item['session_id'][:8]}")
+        item["project"] = Path(item["cwd"]).name if item["cwd"] else "未分组"
+        item["models"] = [model] if model else []
+        return item
+
+    def _workbuddy(self, path: Path) -> dict[str, Any]:
+        item = self._base("workbuddy", path)
+        first_user = ""
+        model = ""
+        for row in _json_lines(path):
+            kind = row.get("type")
+            if kind == "ai-title":
+                item["title"] = _text(row.get("aiTitle")) or item["title"]
+                item["cwd"] = _text(row.get("cwd")) or item["cwd"]
+                continue
+            if kind == "file-history-snapshot":
+                item["cwd"] = _text(row.get("cwd")) or item["cwd"]
+                continue
+            if kind != "message":
+                continue
+            role = row.get("role")
+            content = row.get("content")
+            provider = row.get("providerData")
+            if isinstance(provider, dict):
+                model = _text(provider.get("model")) or model
+            if role == "user":
+                text = _content_text(content)
+                if text:
+                    item["user_messages"] += 1
+                    item["messages"] += 1
+                    first_user = first_user or text
+            elif role == "assistant":
+                item["assistant_messages"] += 1
+                item["messages"] += 1
+                if isinstance(content, list):
+                    for part in content:
+                        if isinstance(part, dict) and part.get("type") in {"tool-call", "tool_use"}:
+                            name = _text(part.get("name"))
+                            if name:
+                                item["tools"][name] += 1
+                                item["tool_calls"] += 1
+        item["title"] = item["title"] or _title(first_user, f"WorkBuddy 会话 {item['session_id'][:8]}")
+        item["project"] = Path(item["cwd"]).name if item["cwd"] else "未分组"
+        item["models"] = [model] if model else []
+        return item
 
     def _codex_index(self) -> dict[str, str]:
         if self._codex_titles is None:

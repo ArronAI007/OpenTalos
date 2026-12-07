@@ -24,23 +24,32 @@ _SOURCE_LABELS = {
     "codex": "Codex",
     "claude": "Claude Code",
     "pi": "Pi",
+    "dsh": "DeepSeek Harness",
+    "workbuddy": "WorkBuddy",
 }
 
 
 def _json_lines(path: Path) -> Iterator[dict[str, Any]]:
     try:
-        with path.open("r", encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                text = line.strip()
-                if not text:
-                    continue
-                try:
-                    row = json.loads(text)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(row, dict):
-                    yield row
-    except OSError:
+        opener = path.open("rb")
+        if path.suffix == ".zstd":
+            import zstandard
+
+            payload = zstandard.ZstdDecompressor().stream_reader(opener).read()
+            lines = payload.decode("utf-8", errors="replace").splitlines()
+        else:
+            lines = opener.read().decode("utf-8", errors="replace").splitlines()
+        for raw_line in lines:
+            text = raw_line.strip()
+            if not text:
+                continue
+            try:
+                row = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict):
+                yield row
+    except (OSError, ImportError):
         return
 
 
@@ -70,6 +79,16 @@ def _local_time(value: str | None, path: Path) -> str:
     return datetime.fromtimestamp(path.stat().st_mtime).strftime("%Y-%m-%dT%H:%M:%S.%f")
 
 
+def _epoch_time(value: Any, path: Path, fallback: float) -> str:
+    try:
+        number = float(value)
+        if number > 10_000_000_000:
+            number /= 1000
+        return datetime.fromtimestamp(number).strftime("%Y-%m-%dT%H:%M:%S.%f")
+    except (TypeError, ValueError, OSError):
+        return _local_time(None, path, fallback)
+
+
 def _provider(model: str, source: str) -> str:
     name = model.lower()
     if name.startswith("claude"):
@@ -88,7 +107,7 @@ def _provider(model: str, source: str) -> str:
 
 
 def _session_id(path: Path) -> str:
-    match = _SESSION_UUID.search(path.stem)
+    match = _SESSION_UUID.search(str(path))
     if match:
         return match.group(1).lower()
     return hashlib.sha1(str(path).encode()).hexdigest()[:16]
@@ -107,6 +126,8 @@ class SessionUsageScanner:
             ("codex", self._codex_paths(), self._codex_rows),
             ("claude", self._claude_paths(), self._claude_rows),
             ("pi", self._pi_paths(), self._pi_rows),
+            ("dsh", self._files(self.home / ".dsh" / "sessions", "*.jsonl.zstd"), self._dsh_rows),
+            ("workbuddy", self._files(self.home / ".workbuddy" / "projects", "*.jsonl"), self._workbuddy_rows),
         ):
             for path in paths:
                 try:
@@ -322,6 +343,75 @@ class SessionUsageScanner:
                     reasoning_tokens=_int(usage.get("reasoning")),
                     cost_usd=cost_usd,
                     duration_ms=_int(message.get("durationMs") or row.get("durationMs")) or None,
+                )
+            )
+        return rows
+
+    def _dsh_rows(self, path: Path) -> list[dict[str, Any]]:
+        session_id = _session_id(path)
+        rows: list[dict[str, Any]] = []
+        model = "dsh"
+        for row in _json_lines(path):
+            kind = row.get("type")
+            if kind == "session":
+                model = _text((row.get("data") or {}).get("model")) or model
+                continue
+            if kind != "assistant/message":
+                continue
+            data = row.get("data")
+            if not isinstance(data, dict):
+                continue
+            usage = data.get("usage")
+            if not isinstance(usage, dict):
+                continue
+            message = data.get("message")
+            source = message.get("source") if isinstance(message, dict) else None
+            if isinstance(source, dict):
+                model = _text(source.get("model")) or model
+            rows.append(
+                self._row(
+                    source="dsh",
+                    session_id=session_id,
+                    timestamp=_epoch_time(row.get("time"), path, path.stat().st_mtime),
+                    model=model,
+                    input_tokens=_int(usage.get("inputTokens")),
+                    output_tokens=_int(usage.get("outputTokens")),
+                    cached_tokens=_int(usage.get("cacheReadTokens")),
+                    cache_write_tokens=_int(usage.get("cacheWriteTokens")),
+                    duration_ms=None,
+                )
+            )
+        return rows
+
+    def _workbuddy_rows(self, path: Path) -> list[dict[str, Any]]:
+        session_id = _session_id(path)
+        rows: list[dict[str, Any]] = []
+        model = "workbuddy"
+        for row in _json_lines(path):
+            if row.get("type") != "message" or row.get("role") != "assistant":
+                continue
+            provider = row.get("providerData")
+            if not isinstance(provider, dict):
+                continue
+            model = _text(provider.get("model")) or model
+            usage = provider.get("rawUsage")
+            if not isinstance(usage, dict):
+                continue
+            details = usage.get("prompt_tokens_details")
+            cached = _int(details.get("cached_tokens")) if isinstance(details, dict) else 0
+            cached = cached or _int(usage.get("prompt_cache_hit_tokens"))
+            prompt = _int(usage.get("prompt_tokens"))
+            rows.append(
+                self._row(
+                    source="workbuddy",
+                    session_id=session_id,
+                    timestamp=_epoch_time(row.get("timestamp"), path, path.stat().st_mtime),
+                    model=model,
+                    input_tokens=max(0, prompt - cached),
+                    output_tokens=_int(usage.get("completion_tokens")),
+                    cached_tokens=cached,
+                    reasoning_tokens=_int((usage.get("completion_tokens_details") or {}).get("reasoning_tokens")) if isinstance(usage.get("completion_tokens_details"), dict) else 0,
+                    duration_ms=None,
                 )
             )
         return rows
