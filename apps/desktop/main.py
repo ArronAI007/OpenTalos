@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import signal
 import sys
 import threading
 from pathlib import Path
@@ -89,6 +90,24 @@ def main(argv: list[str] | None = None) -> int:
             supervisor.stop()
             listener.stop()
             return 1
+
+    def terminate(signum: int, frame: object) -> None:
+        # SIGTERM (logout, kill, force quit) must not orphan the supervised
+        # services: stop them before exiting.
+        active = controller_ref[0] if controller_ref else None
+        try:
+            if active is not None:
+                active.shutdown()
+            elif supervisor is not None:
+                supervisor.stop()
+        finally:
+            raise SystemExit(0)
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            signal.signal(sig, terminate)
+        except (ValueError, OSError):
+            pass
 
     controller: DesktopController | None = None
     try:
