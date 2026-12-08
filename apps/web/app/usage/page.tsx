@@ -33,7 +33,6 @@ import { ContextPanel } from "@/components/usage/ContextPanel";
 import { SessionsPanel } from "@/components/usage/SessionsPanel";
 import {
   ManagementPageHeader,
-  MetricCard,
 } from "@/components/ui/ManagementPage";
 
 function periodRange(
@@ -61,7 +60,6 @@ export default function UsagePage() {
   const [gatewayUsage, setGatewayUsage] = useState<GatewayUsageSummary | null>(null);
   const [quotaHistory, setQuotaHistory] = useState<QuotaSnapshot[]>([]);
   const [quotaHistoryPage, setQuotaHistoryPage] = useState(0);
-  const [overviewProvider, setOverviewProvider] = useState("");
   const [quotaMode, setQuotaMode] = useState<"daily" | "changes" | "all">("daily");
   const [quotaDailyRequests, setQuotaDailyRequests] = useState<Map<string, number>>(new Map());
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
@@ -85,7 +83,7 @@ export default function UsagePage() {
   const [requestOffset, setRequestOffset] = useState(0);
   const [requestPageSize, setRequestPageSize] = useState(5);
   const [requestJump, setRequestJump] = useState("");
-  const [requestProvider, setRequestProvider] = useState("");
+  const [providerFilter, setProviderFilter] = useState("");
   const [requestSort, setRequestSort] = useState<{ key: string; order: "asc" | "desc" }>({
     key: "created_at",
     order: "desc",
@@ -185,7 +183,7 @@ export default function UsagePage() {
     status: requestStatus || undefined,
     agent: requestAgent || undefined,
     model: requestModel || undefined,
-    provider: requestProvider || undefined,
+    provider: providerFilter || undefined,
   };
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
   const accountProviders = new Map(accounts.map((account) => [account.id, account.provider]));
@@ -239,9 +237,9 @@ export default function UsagePage() {
       quotaRows.push({ ...quota, delta: deltas.get(quota.id) ?? null });
     }
   }
-  const filteredQuotaHistory = overviewProvider
+  const filteredQuotaHistory = providerFilter
     ? quotaRows.filter(
-        (quota) => accountProviders.get(quota.account_id) === overviewProvider
+        (quota) => accountProviders.get(quota.account_id) === providerFilter
       )
     : quotaRows;
   const QUOTA_PAGE_SIZE = 10;
@@ -261,9 +259,6 @@ export default function UsagePage() {
     const pad = (part: number) => String(part).padStart(2, "0");
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
   };
-  const overviewBucket = overviewProvider
-    ? usage?.providers.find((item) => item.provider === overviewProvider)
-    : undefined;
   const formatMoney = (value: number) =>
     `${usage?.currency ?? "USD"} ${value.toFixed(2)}`;
   const quotaDisplay = (quota: QuotaSnapshot) =>
@@ -303,7 +298,7 @@ export default function UsagePage() {
       status: requestStatus || undefined,
       agent: requestAgent || undefined,
       model: requestModel || undefined,
-      provider: requestProvider || undefined,
+      provider: providerFilter || undefined,
       sort: ({
         created_at: "time",
         cost_usd: "cost",
@@ -353,7 +348,7 @@ export default function UsagePage() {
         setHeatMonths(months);
       })
       .catch(retry);
-  }, [requestPeriod, customStart, customEnd, dayStart, requestStatus, requestAgent, requestModel, requestProvider, requestSort, requestOffset, requestTick, refreshTick, usageTab, requestPageSize]);
+  }, [requestPeriod, customStart, customEnd, dayStart, requestStatus, requestAgent, requestModel, providerFilter, requestSort, requestOffset, requestTick, refreshTick, usageTab, requestPageSize]);
 
   const requestRows = requestPage?.requests ?? [];
   const autoHiddenColumns = (() => {
@@ -481,6 +476,9 @@ export default function UsagePage() {
     .map(([label, values]) => ({ label, values, value: metricValue(values) }))
     .sort((a, b) => b.value - a.value);
   const topGroupValue = Math.max(...chartGroups.map((group) => group.value), 1);
+  const overviewBucket = providerFilter
+    ? usage?.providers.find((item) => item.provider === providerFilter)
+    : undefined;
   const chartColors = chartPalette(settings?.colorblind_safe);
   const renderRequestCell = (request: (typeof requestRows)[number], key: string) => {
     const hit =
@@ -640,13 +638,38 @@ export default function UsagePage() {
     <section className="p-6">
       <ManagementPageHeader />
 
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+        <span className="text-text-secondary">时间：</span>
+        {(["today", "24h", "7d", "30d", "all"] as const).map((period) => (
+          <button key={period} type="button" onClick={() => { setRequestPeriod(period); setRequestOffset(0); }} className={`rounded-lg border px-2.5 py-1 text-xs ${requestPeriod === period ? "border-accent text-accent" : "border-border text-text-secondary hover:bg-sidebar"}`}>
+            {{ today: "今天", "24h": "24 小时", "7d": "7 天", "30d": "30 天", all: "全部" }[period]}
+          </button>
+        ))}
+        <button type="button" onClick={() => setRequestPeriod("custom")} className={`rounded-lg border px-2.5 py-1 text-xs ${requestPeriod === "custom" ? "border-accent text-accent" : "border-border text-text-secondary hover:bg-sidebar"}`}>自定义</button>
+        {requestPeriod === "custom" && (
+          <>
+            <input type="date" value={customStart} onChange={(event) => setCustomStart(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1 text-xs" />
+            <input type="date" value={customEnd} onChange={(event) => setCustomEnd(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1 text-xs" />
+          </>
+        )}
+        <span className="mx-1 h-4 w-px bg-border" />
+        <span>Provider：</span>
+        <select
+          value={providerFilter}
+          onChange={(event) => { setProviderFilter(event.target.value); setRequestOffset(0); }}
+          className="rounded-lg border border-border bg-surface px-2 py-1 text-xs"
+        >
+          <option value="">全部 Provider</option>
+          {providers.map((provider) => <option key={provider} value={provider}>{provider}</option>)}
+        </select>
+      </div>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface p-1">
         <div className="flex flex-wrap gap-1">
           {([
-            ["overview", "概览"],
-            ["requests", "请求"],
-            ["sessions", "会话"],
-            ["context", "上下文"],
+            ["overview", "总览"],
+            ["requests", "调用明细"],
+            ["sessions", "会话分析"],
+            ["context", "上下文效率"],
           ] as const).map(([id, label]) => (
             <button
               key={id}
@@ -669,60 +692,9 @@ export default function UsagePage() {
         </div>
       </div>
 
-      <div className={`mb-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-4 ${usageTab === "overview" ? "" : "hidden"}`}>
-        <MetricCard
-          label="总请求"
-          value={overviewBucket?.requests ?? usage?.requests ?? 0}
-          detail={`${usage?.clients.length ?? 0} 个客户端`}
-        />
-        <MetricCard
-          label="Gateway Token"
-          value={formatNumber(overviewBucket?.total_tokens ?? usage?.total_tokens ?? 0)}
-          detail={`${formatNumber(overviewBucket?.input_tokens ?? usage?.input_tokens ?? 0)} 输入 / ${formatNumber(overviewBucket?.output_tokens ?? usage?.output_tokens ?? 0)} 输出 · 缓存 ${formatNumber(overviewBucket?.cached_tokens ?? usage?.cached_tokens ?? 0)} · 推理 ${formatNumber(overviewBucket?.reasoning_tokens ?? usage?.reasoning_tokens ?? 0)}`}
-        />
-        <MetricCard
-          label="Provider 数量"
-          value={overviewProvider ? 1 : usage?.providers.length ?? 0}
-          detail={overviewProvider ?? "全部 Provider"}
-        >
-          <select
-            value={overviewProvider}
-            onChange={(event) => {
-              setOverviewProvider(event.target.value);
-              setQuotaHistoryPage(0);
-            }}
-            className="w-full rounded-md border border-border bg-surface px-2 py-1 text-xs"
-          >
-            <option value="">全部 Provider</option>
-            {providers.map((provider) => (
-              <option key={provider} value={provider}>{provider}</option>
-            ))}
-          </select>
-        </MetricCard>
-        <MetricCard
-          label="估算成本"
-          value={formatMoney(overviewBucket?.cost_usd ?? usage?.cost_usd ?? 0)}
-          detail="按 Gateway 账本统计"
-        />
-      </div>
-
-      {error && usageTab === "overview" && <p className="mb-3 text-sm text-red-500">{error}</p>}
-
-      <div className={usageTab === "requests" ? "" : "hidden"}>
+      <div>
+        <div className={usageTab === "requests" ? "" : "hidden"}>
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <span className="text-text-secondary">时间：</span>
-          {(["today", "24h", "7d", "30d", "all"] as const).map((period) => (
-            <button key={period} type="button" onClick={() => { setRequestPeriod(period); setRequestOffset(0); }} className={`rounded-lg border px-2.5 py-1 text-xs ${requestPeriod === period ? "border-accent text-accent" : "border-border text-text-secondary hover:bg-sidebar"}`}>
-              {{ today: "今天", "24h": "24 小时", "7d": "7 天", "30d": "30 天", all: "全部" }[period]}
-            </button>
-          ))}
-          <button type="button" onClick={() => setRequestPeriod("custom")} className={`rounded-lg border px-2.5 py-1 text-xs ${requestPeriod === "custom" ? "border-accent text-accent" : "border-border text-text-secondary hover:bg-sidebar"}`}>自定义</button>
-          {requestPeriod === "custom" && (
-            <>
-              <input type="date" value={customStart} onChange={(event) => setCustomStart(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1 text-xs" />
-              <input type="date" value={customEnd} onChange={(event) => setCustomEnd(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1 text-xs" />
-            </>
-          )}
           <span className="mx-1 h-4 w-px bg-border" />
           <span className="text-text-secondary">状态：</span>
           {(["", "failed", "retry_success"] as const).map((status) => (
@@ -738,10 +710,6 @@ export default function UsagePage() {
           <select value={requestModel} onChange={(event) => { setRequestModel(event.target.value); setRequestOffset(0); }} className="rounded-lg border border-border bg-surface px-2 py-1 text-xs">
             <option value="">全部模型</option>
             {(report?.filters?.models ?? []).map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
-          <select value={requestProvider} onChange={(event) => { setRequestProvider(event.target.value); setRequestOffset(0); }} className="rounded-lg border border-border bg-surface px-2 py-1 text-xs">
-            <option value="">全部 Provider</option>
-            {providers.map((provider) => <option key={provider} value={provider}>{provider}</option>)}
           </select>
           <span className="flex-1" />
           <label className="flex items-center gap-1 text-text-secondary">
@@ -762,7 +730,7 @@ export default function UsagePage() {
             type="button"
             onClick={() => {
               const periodLabel = { today: "今天", "24h": "24 小时", "7d": "7 天", "30d": "30 天", all: "全部", custom: "自定义" }[requestPeriod];
-              const scope = `导出当前筛选：${periodLabel}${requestStatus ? ` · ${requestStatus}` : ""}${requestAgent ? ` · Agent ${requestAgent}` : ""}${requestModel ? ` · 模型 ${requestModel}` : ""}${requestProvider ? ` · Provider ${requestProvider}` : ""}，共 ${requestTotal} 条。继续？`;
+              const scope = `导出当前筛选：${periodLabel}${requestStatus ? ` · ${requestStatus}` : ""}${requestAgent ? ` · Agent ${requestAgent}` : ""}${requestModel ? ` · 模型 ${requestModel}` : ""}${providerFilter ? ` · Provider ${providerFilter}` : ""}，共 ${requestTotal} 条。继续？`;
               if (!window.confirm(scope)) return;
               void downloadUsageCsv(csvOptions).catch((reason) => setError(reason instanceof Error ? reason.message : "导出失败"));
             }}
@@ -778,20 +746,31 @@ export default function UsagePage() {
             : `数据源：会话日志 ${requestSummary?.session_requests ?? 0} 条（未经过 Gateway）`}
           ；被拒绝的请求计入请求数，但不计费。
         </p>
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2 text-xs text-text-secondary">
+            <span>{overviewBucket?.requests ?? requestSummary?.requests ?? 0} 条请求</span>
+            <span>·</span>
+            <span>{formatNumber((requestSummary?.input_tokens ?? 0) + (requestSummary?.output_tokens ?? 0))} 计费 token</span>
+            <span>·</span>
+            <span>{formatMoney(overviewBucket?.cost_usd ?? requestSummary?.cost_usd ?? 0)}</span>
+            <span>·</span>
+            <span>Gateway {requestSummary?.gateway_requests ?? 0} / 会话 {requestSummary?.session_requests ?? 0}</span>
+          </div>
+        </div>
+        <div className={usageTab === "overview" ? "" : "hidden"}>
         <div className="mb-3 grid overflow-hidden rounded-lg border border-border bg-surface sm:grid-cols-2 xl:grid-cols-5">
           <div className="px-4 py-4">
             <p className="text-xs text-text-secondary" title="输入 + 输出 + 缓存读取（含缓存）">Token（含缓存）</p>
-            <p className="mt-1 text-3xl font-semibold tabular-nums">{formatNumber(requestSummary?.total_tokens ?? 0)}</p>
+            <p className="mt-1 text-3xl font-semibold tabular-nums">{formatNumber(overviewBucket?.total_tokens ?? requestSummary?.total_tokens ?? 0)}</p>
             <p className="mt-1 text-xs text-text-secondary">{uncachedOnly ? "未缓存输入" : "输入"} {formatNumber(inputTokens(requestSummary?.input_tokens ?? 0, requestSummary?.cached_tokens ?? 0))} · 输出 {formatNumber(requestSummary?.output_tokens ?? 0)} · 缓存 {formatNumber(requestSummary?.cached_tokens ?? 0)}</p>
           </div>
           <div className="border-t border-border px-4 py-4 sm:border-l sm:border-t-0">
             <p className="text-xs text-text-secondary">请求</p>
-            <p className="mt-1 text-3xl font-semibold tabular-nums">{requestSummary?.requests ?? 0}</p>
+            <p className="mt-1 text-3xl font-semibold tabular-nums">{overviewBucket?.requests ?? requestSummary?.requests ?? 0}</p>
             <p className="mt-1 text-xs text-text-secondary">{requestSummary?.requests ? "全部请求" : "没有失败"}</p>
           </div>
           <div className="border-t border-border px-4 py-4 sm:border-l sm:border-t-0">
             <p className="text-xs text-text-secondary">费用</p>
-            <p className="mt-1 text-3xl font-semibold tabular-nums text-emerald-600">{formatMoney(requestSummary?.cost_usd ?? 0)}</p>
+            <p className="mt-1 text-3xl font-semibold tabular-nums text-emerald-600">{formatMoney(overviewBucket?.cost_usd ?? requestSummary?.cost_usd ?? 0)}</p>
             <p className="mt-1 text-xs text-text-secondary">{(requestSummary?.unpriced_requests ?? 0) > 0 ? `按模型价格估算 · ${requestSummary?.unpriced_requests} 条未计价` : "按模型价格估算"}</p>
           </div>
           <div className="border-t border-border px-4 py-4 sm:border-l sm:border-t-0">
@@ -1005,7 +984,7 @@ export default function UsagePage() {
         </div>
 
         <div className="mb-3 grid gap-2 sm:grid-cols-3">
-          <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary">全部请求</p><p className="mt-1 text-xl font-semibold">{requestSummary?.requests ?? 0}</p><p className="text-xs text-text-secondary">{formatNumber((requestSummary?.input_tokens ?? 0) + (requestSummary?.output_tokens ?? 0))} 计费 token（不含缓存）</p></div>
+          <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary">全部请求</p><p className="mt-1 text-xl font-semibold">{overviewBucket?.requests ?? requestSummary?.requests ?? 0}</p><p className="text-xs text-text-secondary">{formatNumber((requestSummary?.input_tokens ?? 0) + (requestSummary?.output_tokens ?? 0))} 计费 token（不含缓存）</p></div>
           <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary" title="本机 OpenTalos API 调用，计入 Gateway 账本">经过 Gateway</p><p className="mt-1 text-xl font-semibold">{requestSummary?.gateway_requests ?? 0}</p><p className="text-xs text-text-secondary">OpenTalos 账本</p></div>
           <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary" title="Codex / Claude / Pi 的本地会话日志，未调用 Gateway">不经过 Gateway</p><p className="mt-1 text-xl font-semibold">{requestSummary?.session_requests ?? 0}</p><p className="text-xs text-text-secondary">Codex / Claude / Pi 会话日志</p></div>
         </div>
@@ -1077,6 +1056,8 @@ export default function UsagePage() {
 
 
 
+        </div>
+        <div className={usageTab === "requests" ? "" : "hidden"}>
         <div className="mb-2 flex items-center justify-end">
           <div className="relative">
             <button
@@ -1221,6 +1202,7 @@ export default function UsagePage() {
         </div>
       </div>
 
+        </div>
       <div className={usageTab === "context" ? "" : "hidden"}>
         <ContextPanel refreshTick={refreshTick} active={usageTab === "context"} dayStart={dayStart} />
       </div>
