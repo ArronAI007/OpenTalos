@@ -14,7 +14,6 @@ import {
   listQuotaHistory,
   listUsageRequests,
   fetchUsageReport,
-  listQuotaSnapshots,
   refreshProviderQuotas,
   downloadUsageCsv,
   type AlertSettings,
@@ -62,7 +61,6 @@ function periodRange(
 export default function UsagePage() {
   const [controlUsage, setControlUsage] = useState<UsageSummary | null>(null);
   const [gatewayUsage, setGatewayUsage] = useState<GatewayUsageSummary | null>(null);
-  const [quotas, setQuotas] = useState<QuotaSnapshot[]>([]);
   const [quotaHistory, setQuotaHistory] = useState<QuotaSnapshot[]>([]);
   const [quotaHistoryPage, setQuotaHistoryPage] = useState(0);
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
@@ -126,7 +124,6 @@ export default function UsagePage() {
     Promise.allSettled([
       fetchUsageSummary(),
       fetchGatewayUsage(),
-      listQuotaSnapshots(),
       listProviderAccounts(),
       listQuotaHistory({ limit: 50 }),
       getAlertSettings(),
@@ -135,7 +132,6 @@ export default function UsagePage() {
       ([
         control,
         gateway,
-        nextQuotas,
         nextAccounts,
         nextHistory,
         nextAlertSettings,
@@ -143,7 +139,6 @@ export default function UsagePage() {
       ]) => {
       if (control.status === "fulfilled") setControlUsage(control.value);
       if (gateway.status === "fulfilled") setGatewayUsage(gateway.value);
-      if (nextQuotas.status === "fulfilled") setQuotas(nextQuotas.value);
       if (nextAccounts.status === "fulfilled") setAccounts(nextAccounts.value);
       if (nextHistory.status === "fulfilled") setQuotaHistory(nextHistory.value);
       if (nextAlertSettings.status === "fulfilled") {
@@ -169,11 +164,7 @@ export default function UsagePage() {
     setQuotaBusy(true);
     try {
       await refreshProviderQuotas();
-      const [nextQuotas, nextHistory] = await Promise.all([
-        listQuotaSnapshots(),
-        listQuotaHistory({ limit: 50 }),
-      ]);
-      setQuotas(nextQuotas);
+      const nextHistory = await listQuotaHistory({ limit: 50 });
       setQuotaHistory(nextHistory);
       setError(null);
     } catch (err) {
@@ -919,9 +910,17 @@ export default function UsagePage() {
         </div>
       </div>
 
+      <div className={usageTab === "context" ? "" : "hidden"}>
+        <ContextPanel refreshTick={refreshTick} active={usageTab === "context"} dayStart={dayStart} />
+      </div>
+
+      <div className={usageTab === "sessions" ? "" : "hidden"}>
+        <SessionsPanel refreshTick={refreshTick} active={usageTab === "sessions"} dayStart={dayStart} />
+      </div>
+
       <div className={usageTab === "overview" ? "mt-6" : "hidden"}>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-medium">配额余额</h2>
+          <h2 className="text-sm font-medium">配额历史</h2>
           <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
             <label className="flex items-center gap-1">
               自动刷新
@@ -965,46 +964,6 @@ export default function UsagePage() {
             </button>
           </div>
         </div>
-        {quotas.length === 0 ? (
-          <p className="text-sm text-text-secondary">还没有配额快照。</p>
-        ) : (
-          <div className="overflow-x-auto rounded-lg border border-border bg-surface">
-            <table className="w-full min-w-[420px] text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-xs text-text-secondary">
-                  <th className="px-4 py-2 font-medium">账号</th>
-                  <th className="px-3 py-2 font-medium">窗口</th>
-                  <th className="px-4 py-2 font-medium">额度</th>
-                </tr>
-              </thead>
-              <tbody>
-                {quotas.map((quota) => (
-                  <tr key={quota.id} className="border-b border-border last:border-0">
-                    <td className="px-4 py-2">
-                      {accountNames.get(quota.account_id) ?? quota.account_id}
-                    </td>
-                    <td className="px-3 py-2 text-text-secondary">{quota.window_name}</td>
-                    <td className="px-4 py-2 tabular-nums" title={quotaDisplay(quota).detail}>
-                      {quotaDisplay(quota).value}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      <div className={usageTab === "context" ? "" : "hidden"}>
-        <ContextPanel refreshTick={refreshTick} active={usageTab === "context"} dayStart={dayStart} />
-      </div>
-
-      <div className={usageTab === "sessions" ? "" : "hidden"}>
-        <SessionsPanel refreshTick={refreshTick} active={usageTab === "sessions"} dayStart={dayStart} />
-      </div>
-
-      <div className={usageTab === "overview" ? "mt-6" : "hidden"}>
-        <h2 className="mb-2 text-sm font-medium">配额历史</h2>
         {quotaHistory.length === 0 ? (
           <p className="text-sm text-text-secondary">还没有历史快照。</p>
         ) : (
