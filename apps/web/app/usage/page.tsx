@@ -56,8 +56,8 @@ export default function UsagePage() {
   const [gatewayUsage, setGatewayUsage] = useState<GatewayUsageSummary | null>(null);
   const [quotaHistory, setQuotaHistory] = useState<QuotaSnapshot[]>([]);
   const [quotaHistoryPage, setQuotaHistoryPage] = useState(0);
-  const [quotaProvider, setQuotaProvider] = useState("");
   const [overviewProvider, setOverviewProvider] = useState("");
+  const [changesOnly, setChangesOnly] = useState(true);
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [requestPage, setRequestPage] = useState<UsageRequestPage | null>(null);
   const [report, setReport] = useState<UsageReport | null>(null);
@@ -171,10 +171,36 @@ export default function UsagePage() {
   };
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
   const accountProviders = new Map(accounts.map((account) => [account.id, account.provider]));
-  const providers = [...new Set(accounts.map((account) => account.provider))].sort();
-  const filteredQuotaHistory = quotaProvider
-    ? quotaHistory.filter((quota) => accountProviders.get(quota.account_id) === quotaProvider)
+  const providers = [
+    ...new Set([
+      ...accounts.map((account) => account.provider),
+      ...(usage?.providers ?? []).map((item) => item.provider),
+    ]),
+  ].sort();
+  const quotaHistoryAscending = [...quotaHistory].sort((a, b) =>
+    a.read_at.localeCompare(b.read_at)
+  );
+  const quotaDelta = new Map<string, number | null>();
+  const quotaLatest = new Set<string>();
+  const quotaPrevious = new Map<string, QuotaSnapshot>();
+  for (const quota of quotaHistoryAscending) {
+    const key = `${quota.account_id}:${quota.window_name}`;
+    const previous = quotaPrevious.get(key);
+    quotaDelta.set(quota.id, previous ? quota.remaining - previous.remaining : null);
+    quotaPrevious.set(key, quota);
+    quotaLatest.add(quota.id);
+  }
+  const baseQuotaHistory = changesOnly
+    ? quotaHistory.filter(
+        (quota) => quotaDelta.get(quota.id) !== 0 || quotaLatest.has(quota.id)
+      )
     : quotaHistory;
+  const filteredQuotaHistory = overviewProvider
+    ? baseQuotaHistory.filter(
+        (quota) => accountProviders.get(quota.account_id) === overviewProvider
+      )
+    : baseQuotaHistory;
+  const QUOTA_PAGE_SIZE = 10;
   const formatQuotaWindow = (name: string) =>
     name.startsWith("balance:")
       ? `余额（${name.split(":")[1] ?? ""}）`
@@ -189,7 +215,7 @@ export default function UsagePage() {
     ? usage?.providers.find((item) => item.provider === overviewProvider)
     : undefined;
   const formatMoney = (value: number) =>
-    `${usage?.currency ?? "USD"} ${value.toFixed(4)}`;
+    `${usage?.currency ?? "USD"} ${value.toFixed(2)}`;
   const quotaDisplay = (quota: QuotaSnapshot) =>
     allowanceValue(quota, settings?.allowance_display === "left" ? "left" : "used");
   const formatNumber = (value: number) =>
@@ -468,12 +494,15 @@ export default function UsagePage() {
         >
           <select
             value={overviewProvider}
-            onChange={(event) => setOverviewProvider(event.target.value)}
+            onChange={(event) => {
+              setOverviewProvider(event.target.value);
+              setQuotaHistoryPage(0);
+            }}
             className="w-full rounded-md border border-border bg-surface px-2 py-1 text-xs"
           >
             <option value="">全部 Provider</option>
-            {(usage?.providers ?? []).map((item) => (
-              <option key={item.provider} value={item.provider}>{item.provider}</option>
+            {providers.map((provider) => (
+              <option key={provider} value={provider}>{provider}</option>
             ))}
           </select>
         </MetricCard>
@@ -880,20 +909,15 @@ export default function UsagePage() {
           <h2 className="text-sm font-medium">额度消耗记录</h2>
           <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
             <label className="flex items-center gap-1">
-              Provider
-              <select
-                value={quotaProvider}
+              <input
+                type="checkbox"
+                checked={changesOnly}
                 onChange={(event) => {
-                  setQuotaProvider(event.target.value);
+                  setChangesOnly(event.target.checked);
                   setQuotaHistoryPage(0);
                 }}
-                className="rounded-md border border-border bg-surface px-1.5 py-0.5"
-              >
-                <option value="">全部 Provider</option>
-                {providers.map((provider) => (
-                  <option key={provider} value={provider}>{provider}</option>
-                ))}
-              </select>
+              />
+              仅显示余额变化
             </label>
             <label className="flex items-center gap-1">
               自动刷新
@@ -947,18 +971,26 @@ export default function UsagePage() {
                   <th className="px-4 py-2 font-medium">Provider</th>
                   <th className="px-3 py-2 font-medium">窗口</th>
                   <th className="px-3 py-2 font-medium">额度</th>
+                  <th className="px-3 py-2 font-medium">变化</th>
                   <th className="px-4 py-2 font-medium">读取时间</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredQuotaHistory.slice(quotaHistoryPage * 5, quotaHistoryPage * 5 + 5).map((quota) => (
+                {filteredQuotaHistory.slice(quotaHistoryPage * QUOTA_PAGE_SIZE, quotaHistoryPage * QUOTA_PAGE_SIZE + QUOTA_PAGE_SIZE).map((quota) => (
                   <tr key={quota.id} className="border-b border-border last:border-0">
                     <td className="px-4 py-2">
                       {accountProviders.get(quota.account_id) ?? accountNames.get(quota.account_id) ?? quota.account_id}
                     </td>
                     <td className="px-3 py-2 text-text-secondary">{formatQuotaWindow(quota.window_name)}</td>
                     <td className="px-3 py-2 tabular-nums" title={quotaDisplay(quota).detail}>
-                      {quotaDisplay(quota).value}
+                      {quota.window_name.startsWith("balance")
+                        ? `${quota.remaining.toFixed(2)} ${quota.unit}`
+                        : quotaDisplay(quota).value}
+                    </td>
+                    <td className="px-3 py-2 tabular-nums text-xs text-text-secondary">
+                      {quotaDelta.get(quota.id) == null
+                        ? "—"
+                        : `${quotaDelta.get(quota.id)! > 0 ? "+" : ""}${quotaDelta.get(quota.id)!.toFixed(2)} ${quota.unit}`}
                     </td>
                     <td className="px-4 py-2 text-xs text-text-secondary">
                       {formatReadAt(quota.read_at)}
@@ -969,8 +1001,8 @@ export default function UsagePage() {
             </table>
             <div className="flex items-center justify-between border-t border-border px-4 py-2 text-xs text-text-secondary">
               <button type="button" onClick={() => setQuotaHistoryPage((page) => Math.max(0, page - 1))} disabled={quotaHistoryPage === 0} className="rounded border border-border px-2 py-1 disabled:opacity-40">上一页</button>
-              <span>第 {quotaHistoryPage + 1} / {Math.max(1, Math.ceil(filteredQuotaHistory.length / 5))} 页</span>
-              <button type="button" onClick={() => setQuotaHistoryPage((page) => Math.min(Math.max(0, Math.ceil(filteredQuotaHistory.length / 5) - 1), page + 1))} disabled={quotaHistoryPage + 1 >= Math.ceil(filteredQuotaHistory.length / 5)} className="rounded border border-border px-2 py-1 disabled:opacity-40">下一页</button>
+              <span>第 {quotaHistoryPage + 1} / {Math.max(1, Math.ceil(filteredQuotaHistory.length / QUOTA_PAGE_SIZE))} 页 · 共 {filteredQuotaHistory.length} 条</span>
+              <button type="button" onClick={() => setQuotaHistoryPage((page) => Math.min(Math.max(0, Math.ceil(filteredQuotaHistory.length / QUOTA_PAGE_SIZE) - 1), page + 1))} disabled={quotaHistoryPage + 1 >= Math.ceil(filteredQuotaHistory.length / QUOTA_PAGE_SIZE)} className="rounded border border-border px-2 py-1 disabled:opacity-40">下一页</button>
             </div>
           </div>
         )}

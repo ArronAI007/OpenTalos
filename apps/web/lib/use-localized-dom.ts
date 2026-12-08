@@ -1263,6 +1263,8 @@ const EN: Record<string, string> = {
   "页": "page",
   "次": " times",
   "个": "",
+  "变化": "Change",
+  "仅显示余额变化": "Only balance changes",
   "Provider 过滤": "Provider filter",
   "全部 Provider": "All providers",
   "额度消耗记录": "Quota usage history",
