@@ -34,8 +34,8 @@ export function SkillCard({ skill, onToggleAdded }: SkillCardProps) {
           <PuzzleIcon width={32} height={32} className={tint.icon} />
         </div>
         <div className="p-3">
-          <p className="text-sm font-medium">{skill.name}</p>
-          <p className="mt-1 line-clamp-2 text-xs text-text-secondary">{skill.description}</p>
+          <p data-no-i18n className="text-sm font-medium">{skill.name}</p>
+          <p data-no-i18n className="mt-1 line-clamp-2 text-xs text-text-secondary">{skill.description}</p>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <span className="flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-text-secondary">
               <LogoMark size={12} />

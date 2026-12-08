@@ -206,7 +206,7 @@ export function SkillDetailModal({ open, onClose, skill, onToggleAdded }: SkillD
               </div>
             )}
 
-            <h2 className="text-lg font-semibold">{skill.name}</h2>
+            <h2 data-no-i18n className="text-lg font-semibold">{skill.name}</h2>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
               <span className="flex items-center gap-1">
                 <LogoMark size={12} />
@@ -235,7 +235,7 @@ export function SkillDetailModal({ open, onClose, skill, onToggleAdded }: SkillD
               </button>
             </div>
 
-            <p className="mt-4 border-t border-border pt-4 text-sm text-text-secondary">{skill.description}</p>
+            <p data-no-i18n className="mt-4 border-t border-border pt-4 text-sm text-text-secondary">{skill.description}</p>
 
             {examples === null ? null : examples.length === 0 ? null : (
               <div className="mt-4 space-y-2">
