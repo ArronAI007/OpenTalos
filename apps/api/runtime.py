@@ -178,11 +178,13 @@ class ChatRuntime:
         memory_enabled: bool = False,
         budget_tokens: int | None = None,
         bash_requires_approval: bool = False,
+        settings=None,
     ) -> None:
         self._store = store
         self._session_store = None
         self._capability_store = CapabilityStore(store.path)
         self._session_approvals: set[tuple[str, str]] = set()
+        self._settings = settings
         self._model_client = model_client  # None → 首次需要时按控制面/Gateway 构造
         self._model_control_store: ControlPlaneStore | None = None
         # 控制面默认模型存在时，Chat 通过本地 Gateway 调用，和 Codex/Pi 共用同一本账。
@@ -550,15 +552,24 @@ class ChatRuntime:
     async def _suffix_for(self, task: dict[str, Any]) -> str | None:
         """系统提示词的追加段。默认 Agent = 技能清单；用户自建 Agent = 角色设定 + 技能清单
         （其 skills 非空时只保留其中仍在「我的技能」里的那些）。Agent 已被删除则退回默认。"""
+        from agent_runtime.reply_style import reply_style_suffix
+
         agent_id = task.get("agent_id")
         definition = await asyncio.to_thread(self._store.get_agent, agent_id) if agent_id else None
+        style = ""
+        if self._settings is not None:
+            style = reply_style_suffix(self._settings.get().get("reply_style"))
         if definition is None:
-            return self._skills_suffix
-        skills = self._added_skills
-        if definition["skills"]:
-            skills = [skill for skill in skills if skill.name in definition["skills"]]
-        skills_part = format_skills_for_system_prompt(skills) or None
-        return "\n\n".join(part for part in (definition["system_prompt"], skills_part) if part)
+            base = self._skills_suffix
+        else:
+            skills = self._added_skills
+            if definition["skills"]:
+                skills = [skill for skill in skills if skill.name in definition["skills"]]
+            skills_part = format_skills_for_system_prompt(skills) or None
+            base = "\n\n".join(
+                part for part in (definition["system_prompt"], skills_part) if part
+            )
+        return "\n\n".join(part for part in (base, style) if part) or None
 
     async def _get_agent(self, task: dict[str, Any]) -> Agent:
         agent = self._agents.get(task["id"])

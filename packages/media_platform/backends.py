@@ -8,6 +8,12 @@ import httpx
 
 from .service import GeneratedMedia
 
+DEFAULT_IMAGE_MODEL = "gpt-image-1"
+
+
+def configured_image_model(settings: dict) -> str:
+    return str(settings.get("image_model") or "").strip() or DEFAULT_IMAGE_MODEL
+
 
 class OpenAIImageBackend:
     def __init__(
@@ -15,7 +21,7 @@ class OpenAIImageBackend:
         api_key: str,
         *,
         base_url: str = "https://api.openai.com/v1",
-        model: str = "gpt-image-1",
+        model: str = DEFAULT_IMAGE_MODEL,
         client: httpx.AsyncClient | None = None,
     ) -> None:
         self.api_key = api_key

@@ -183,7 +183,7 @@ export const SETTINGS_DEFAULTS: AppSettings = {
   session_terminal: "system",
   session_terminal_command: "",
   gpu_rendering: true,
-  provider_in_model_names: false,
+  provider_in_model_names: true,
   bare_model_ids: false,
   provider_first: false,
   model_card_details: "full",

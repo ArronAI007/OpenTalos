@@ -231,19 +231,28 @@ class AgentPlatformService:
             routing_preference=routing_preference,
         )
 
+    def _configured_model(self, model: str) -> str:
+        """Agent configs follow the user's model-naming choice (015 T041)."""
+        from model_platform.app_settings import AppSettingsStore
+        from model_platform.control_plane import ControlPlaneStore
+        from model_platform.model_naming import configured_model_id
+
+        settings = AppSettingsStore(ControlPlaneStore(self.store.path)).get()
+        return configured_model_id(model, settings)
+
     def preview_configuration(self, agent_id: str) -> dict[str, Any]:
         definition = self.definition(agent_id)
         binding = self.store.get_binding(agent_id)
         if binding is None or not binding["model"]:
             raise AgentConfigError("configure a model binding first")
-        return self.config.preview(definition, model=binding["model"])
+        return self.config.preview(definition, model=self._configured_model(binding["model"]))
 
     def apply_configuration(self, agent_id: str) -> dict[str, Any]:
         definition = self.definition(agent_id)
         binding = self.store.get_binding(agent_id)
         if binding is None or not binding["model"]:
             raise AgentConfigError("configure a model binding first")
-        return self.config.apply(definition, model=binding["model"])
+        return self.config.apply(definition, model=self._configured_model(binding["model"]))
 
     def restore_configuration(self, agent_id: str) -> dict[str, Any]:
         self.definition(agent_id)

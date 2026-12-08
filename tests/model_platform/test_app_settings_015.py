@@ -23,7 +23,7 @@ def test_new_keys_have_documented_defaults() -> None:
         "lightweight_mode": False,
         "session_terminal": "system",
         "gpu_rendering": True,
-        "provider_in_model_names": False,
+        "provider_in_model_names": True,
         "bare_model_ids": False,
         "provider_first": False,
         "model_card_details": "full",

@@ -639,6 +639,28 @@ export default function SettingsPage() {
             <LinkRow label="运行健康" value="查看 API、Gateway 和运行记录" href="/runs" />
           </SettingsCard>
 
+          <SettingsCard title="模型显示与命名" description="决定模型名如何展示、如何写入 Agent 配置。">
+            <ToggleRow label="模型名包含供应商" description="显示为 provider/model。" checked={draft.provider_in_model_names} onChange={(value) => patch("provider_in_model_names", value)} />
+            <ToggleRow label="使用裸模型 id" description="界面、/v1/models 与 Agent 配置都去掉供应商前缀。" checked={draft.bare_model_ids} onChange={(value) => patch("bare_model_ids", value)} />
+            <ToggleRow label="供应商排在前面" description="模型列表按供应商分组排序。" checked={draft.provider_first} onChange={(value) => patch("provider_first", value)} />
+            <SettingRow label="卡片密度" description="供应商卡片显示更多或更少的模型徽标。">
+              <select value={draft.model_card_details} onChange={(event) => patch("model_card_details", event.target.value as AppSettings["model_card_details"])} className={inputCls}>
+                <option value="full">完整</option>
+                <option value="compact">紧凑</option>
+              </select>
+            </SettingRow>
+            <ToggleRow label="输入按未缓存口径" description="用量页输入列与摘要扣除缓存读取。" checked={draft.in_uncached} onChange={(value) => patch("in_uncached", value)} />
+            <SettingRow label="图片模型" description="留空使用默认 gpt-image-1；填写 provider/model 或裸 id。">
+              <input value={draft.image_model} onChange={(event) => patch("image_model", event.target.value)} placeholder="gpt-image-1" className={inputCls} />
+            </SettingRow>
+            <SettingRow label="回复风格" description="追加到 Agent 系统提示词，影响回答详略。">
+              <select value={draft.reply_style} onChange={(event) => patch("reply_style", event.target.value as AppSettings["reply_style"])} className={inputCls}>
+                <option value="concise">简洁</option>
+                <option value="balanced">均衡</option>
+                <option value="detailed">详细</option>
+              </select>
+            </SettingRow>
+          </SettingsCard>
           <SettingsCard title="路由" description="默认模型、路由策略和路由组。">
             <InfoRow label="默认聊天模型" value={defaults?.chat ? `${defaults.chat.provider}/${defaults.chat.model_id}` : "自动选择"} />
             <LinkRow label="路由设置" value="优先级、失败切换和会话粘性" href="/routing" />

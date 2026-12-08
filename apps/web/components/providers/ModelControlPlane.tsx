@@ -48,6 +48,8 @@ import {
   type UsageSummary,
 } from "@/lib/model-control-api";
 import { listSubscriptions, type SubscriptionAccount } from "@/lib/m7-api";
+import { displayModelName, type NamingSettings } from "@/lib/model-naming";
+import { getAppSettings } from "@/lib/settings-api";
 import { TrashIcon } from "@/components/ui/icons";
 import { ProviderIcon } from "./ProviderIcon";
 
@@ -73,6 +75,7 @@ const GATEWAY_URL =
   process.env.NEXT_PUBLIC_GATEWAY_URL ?? "http://127.0.0.1:3421";
 
 export function ModelControlPlane() {
+  const [naming, setNaming] = useState<NamingSettings>({});
   const [presets, setPresets] = useState<ProviderPreset[]>([]);
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [profiles, setProfiles] = useState<ControlPlaneProfile[]>([]);
@@ -539,6 +542,17 @@ export function ModelControlPlane() {
   };
 
   useEffect(() => {
+    void getAppSettings().then((settings) =>
+      setNaming({
+        provider_in_model_names: settings.provider_in_model_names,
+        bare_model_ids: settings.bare_model_ids,
+        provider_first: settings.provider_first,
+        model_card_details: settings.model_card_details,
+      })
+    );
+  }, []);
+
+  useEffect(() => {
     const apply = () => {
       setShowProviderSearch(localStorage.getItem("opentalos.showProviderSearch") !== "0");
     };
@@ -855,7 +869,7 @@ export function ModelControlPlane() {
                     <option value="">自动选择</option>
                     {(models[account.id] ?? []).map((model) => (
                       <option key={model.id} value={`${account.id}::${model.model_id}`}>
-                        {model.model_id}
+                        {displayModelName(account.provider, model.model_id, naming)}
                       </option>
                     ))}
                   </select>
@@ -877,8 +891,12 @@ export function ModelControlPlane() {
                   )}
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1">
-                  {(models[account.id] ?? []).slice(0, 6).map((model) => (
-                    <span key={model.id} className="rounded border border-border px-1.5 py-0.5 text-[10px] text-text-secondary">{model.model_id}</span>
+                  {(models[account.id] ?? [])
+                    .slice(0, naming.model_card_details === "compact" ? 3 : 6)
+                    .map((model) => (
+                    <span key={model.id} className="rounded border border-border px-1.5 py-0.5 text-[10px] text-text-secondary">
+                      {displayModelName(account.provider, model.model_id, naming)}
+                    </span>
                   ))}
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">

@@ -58,3 +58,12 @@ export function tokenPercentiles(values: Array<number | null | undefined>): { me
   const p90 = measured[Math.min(measured.length - 1, Math.floor(measured.length * 0.9))];
   return { median, p90 };
 }
+
+/** Usage table input column: hide cached tokens when the user asks for uncached. */
+export function visibleInputTokens(
+  input: number,
+  cached: number,
+  uncachedOnly: boolean
+): number {
+  return uncachedOnly ? Math.max(0, input - cached) : input;
+}

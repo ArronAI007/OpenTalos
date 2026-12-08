@@ -34,7 +34,7 @@ import {
   updateAppSettings,
   type AppSettings,
 } from "@/lib/settings-api";
-import { localDateKey, usageRange } from "@/lib/usage-range";
+import { localDateKey, usageRange, visibleInputTokens } from "@/lib/usage-range";
 import { REQUEST_COLUMNS } from "@/lib/usage-columns";
 import { allowanceValue } from "@/lib/allowance";
 import { ContextPanel } from "@/components/usage/ContextPanel";
@@ -233,6 +233,9 @@ export default function UsagePage() {
 
   const usage = gatewayUsage ?? controlUsage;
   const dayStart = settings?.day_start ?? 0;
+  const uncachedOnly = settings?.in_uncached === true;
+  const inputTokens = (input: number, cached: number) =>
+    visibleInputTokens(input, cached, uncachedOnly);
   const csvOptions = {
     ...periodRange(requestPeriod, customStart, customEnd, dayStart),
     status: requestStatus || undefined,
@@ -573,7 +576,7 @@ export default function UsagePage() {
           <div className="px-4 py-4">
             <p className="text-xs text-text-secondary">Token</p>
             <p className="mt-1 text-3xl font-semibold tabular-nums">{formatNumber(requestSummary?.total_tokens ?? 0)}</p>
-            <p className="mt-1 text-xs text-text-secondary">输入 {formatNumber(requestSummary?.input_tokens ?? 0)} · 输出 {formatNumber(requestSummary?.output_tokens ?? 0)} · 缓存 {formatNumber(requestSummary?.cached_tokens ?? 0)}</p>
+            <p className="mt-1 text-xs text-text-secondary">{uncachedOnly ? "未缓存输入" : "输入"} {formatNumber(inputTokens(requestSummary?.input_tokens ?? 0, requestSummary?.cached_tokens ?? 0))} · 输出 {formatNumber(requestSummary?.output_tokens ?? 0)} · 缓存 {formatNumber(requestSummary?.cached_tokens ?? 0)}</p>
           </div>
           <div className="border-t border-border px-4 py-4 sm:border-l sm:border-t-0">
             <p className="text-xs text-text-secondary">请求</p>
@@ -883,7 +886,7 @@ export default function UsagePage() {
                     >
                       {request.reasoning_effort ?? "默认"}
                     </td>
-                    <td className="px-3 py-2 tabular-nums">{formatNumber(request.input_tokens)}</td>
+                    <td className="px-3 py-2 tabular-nums">{formatNumber(inputTokens(request.input_tokens, request.cached_tokens ?? 0))}</td>
                     <td className="px-3 py-2 tabular-nums">{formatNumber(request.output_tokens)}</td>
                     <td className="px-3 py-2 tabular-nums" title="0 表示本次请求没有写入缓存">{formatNumber(request.cache_write_tokens ?? 0)}</td>
                     <td className="px-3 py-2 tabular-nums">{formatNumber(request.cached_tokens ?? 0)}</td>

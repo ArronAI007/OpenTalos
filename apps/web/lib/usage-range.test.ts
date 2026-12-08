@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vitest";
 
-import { localDateKey, tokenPercentiles, usageRange } from "@/lib/usage-range";
+import {
+  localDateKey,
+  tokenPercentiles,
+  usageRange,
+  visibleInputTokens,
+} from "@/lib/usage-range";
 
 describe("tokenPercentiles", () => {
   test("ignores sessions without usage", () => {
@@ -63,5 +68,13 @@ describe("localDateKey", () => {
   test("stays on the local day at both edges", () => {
     expect(localDateKey(new Date(2026, 11, 7, 0, 30))).toBe("2026-12-07");
     expect(localDateKey(new Date(2026, 11, 7, 23, 30))).toBe("2026-12-07");
+  });
+});
+
+describe("visibleInputTokens", () => {
+  test("subtracts cache only when uncached is selected", () => {
+    expect(visibleInputTokens(100, 40, false)).toBe(100);
+    expect(visibleInputTokens(100, 40, true)).toBe(60);
+    expect(visibleInputTokens(10, 40, true)).toBe(0);
   });
 });

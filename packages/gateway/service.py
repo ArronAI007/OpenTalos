@@ -145,9 +145,13 @@ class GatewayService:
         return summary
 
     def models(self) -> list[dict[str, Any]]:
+        from model_platform.app_settings import AppSettingsStore
+        from model_platform.model_naming import display_name, sort_models
+
+        settings = AppSettingsStore(self.store).get()
         models: dict[str, dict[str, Any]] = {}
-        for model in self.store.list_models():
-            public_id = f"{model['provider']}/{model['model_id']}"
+        for model in sort_models(self.store.list_models(), settings):
+            public_id = display_name(model["provider"], model["model_id"], settings)
             models.setdefault(
                 public_id,
                 {

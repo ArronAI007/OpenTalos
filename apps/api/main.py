@@ -41,6 +41,7 @@ from mcp.client import (
     validate_server_config,
 )  # noqa: E402
 from media_platform.backends import OpenAIImageBackend  # noqa: E402
+from media_platform.backends import configured_image_model  # noqa: E402
 from media_platform.service import MediaGenerationService, MediaStore  # noqa: E402
 from media_platform.tools import ImageGenerationTool  # noqa: E402
 from m7_routes import create_m7_router  # noqa: E402
@@ -384,6 +385,7 @@ def create_app(
             memory_enabled=os.environ.get("MEMORY_ENABLED", "0") == "1",
             budget_tokens=int(os.environ["TASK_TOKEN_BUDGET"]) if os.environ.get("TASK_TOKEN_BUDGET") else None,
             bash_requires_approval=os.environ.get("BASH_REQUIRES_APPROVAL", "0") == "1",
+            settings=AppSettingsStore(ControlPlaneStore(_DATA_ROOT / "chat.db")),
         )
     if eval_cases_path is None:
         eval_cases_path = _DATA_ROOT / "eval_cases.json"
@@ -486,7 +488,10 @@ def create_app(
     media_service = media_service or MediaGenerationService(
         MediaStore(runtime.store.path, _DATA_ROOT / "media"),
         image_backend=(
-            OpenAIImageBackend(os.environ["OPENAI_API_KEY"])
+            OpenAIImageBackend(
+                os.environ["OPENAI_API_KEY"],
+                model=configured_image_model(AppSettingsStore(control_store).get()),
+            )
             if os.environ.get("OPENAI_API_KEY")
             else None
         ),
