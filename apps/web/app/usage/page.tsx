@@ -58,6 +58,7 @@ export default function UsagePage() {
   const [quotaHistoryPage, setQuotaHistoryPage] = useState(0);
   const [overviewProvider, setOverviewProvider] = useState("");
   const [quotaMode, setQuotaMode] = useState<"daily" | "changes" | "all">("daily");
+  const [quotaDailyRequests, setQuotaDailyRequests] = useState<Map<string, number>>(new Map());
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [requestPage, setRequestPage] = useState<UsageRequestPage | null>(null);
   const [report, setReport] = useState<UsageReport | null>(null);
@@ -227,6 +228,12 @@ export default function UsagePage() {
       )
     : quotaRows;
   const QUOTA_PAGE_SIZE = 10;
+  const showWindowColumn = new Set(quotaRows.map((quota) => quota.window_name)).size > 1;
+  const quotaDayRequests = (quota: QuotaSnapshot) => {
+    const provider = accountProviders.get(quota.account_id) ?? "";
+    const day = quota.read_at.slice(0, 10);
+    return quotaDailyRequests.get(`${provider}:${day}`) ?? 0;
+  };
   const formatQuotaWindow = (name: string) =>
     name.startsWith("balance:")
       ? `余额（${name.split(":")[1] ?? ""}）`
@@ -248,6 +255,28 @@ export default function UsagePage() {
     new Intl.NumberFormat(settings?.language === "zh" && settings?.number_units === "chinese" ? "zh-CN" : "en-US", {
       notation: "compact",
     }).format(value);
+
+  useEffect(() => {
+    if (quotaHistory.length === 0) return;
+    const oldest = [...quotaHistory]
+      .map((quota) => quota.read_at)
+      .sort()[0]
+      ?.slice(0, 10);
+    if (!oldest) return;
+    const today = new Date();
+    const end = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    fetchUsageReport({ start: `${oldest}T00:00:00`, end: `${end}T23:59:59` })
+      .then((next) => {
+        const counts = new Map<string, number>();
+        for (const row of next.daily_series) {
+          if (!row.provider) continue;
+          const key = `${row.provider}:${row.bucket.slice(0, 10)}`;
+          counts.set(key, (counts.get(key) ?? 0) + row.requests);
+        }
+        setQuotaDailyRequests(counts);
+      })
+      .catch(() => undefined);
+  }, [quotaHistory]);
 
   useEffect(() => {
     const range = periodRange(requestPeriod, customStart, customEnd, dayStart);
@@ -934,22 +963,21 @@ export default function UsagePage() {
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-medium">额度消耗记录</h2>
           <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-            <label className="flex items-center gap-1">
-              显示
-              <select
-                value={quotaMode}
-                onChange={(event) => {
-                  setQuotaMode(event.target.value as "daily" | "changes" | "all");
-                  setQuotaHistoryPage(0);
-                }}
-                className="rounded-md border border-border bg-surface px-1.5 py-0.5"
-              >
-                <option value="daily">按天聚合</option>
-                <option value="changes">仅变化</option>
-                <option value="all">全部快照</option>
-              </select>
-            </label>
-            <label className="flex items-center gap-1">
+            <select
+              value={quotaMode}
+              onChange={(event) => {
+                setQuotaMode(event.target.value as "daily" | "changes" | "all");
+                setQuotaHistoryPage(0);
+              }}
+              title="显示方式"
+              className="h-8 rounded-lg border border-border bg-surface px-2 text-xs"
+            >
+              <option value="daily">按天聚合</option>
+              <option value="changes">仅变化</option>
+              <option value="all">全部快照</option>
+            </select>
+            <span className="h-4 w-px bg-border" />
+            <label className="flex items-center gap-1.5">
               自动刷新
               <select
                 value={settings?.quota_refresh_mode ?? "manual"}
@@ -958,15 +986,15 @@ export default function UsagePage() {
                     quota_refresh_mode: event.target.value as AppSettings["quota_refresh_mode"],
                   })
                 }
-                className="rounded-md border border-border bg-surface px-1.5 py-0.5"
+                className="h-8 rounded-lg border border-border bg-surface px-2 text-xs"
               >
                 <option value="auto">自动</option>
                 <option value="manual">仅手动</option>
               </select>
             </label>
             {settings?.quota_refresh_mode === "auto" && (
-              <label className="flex items-center gap-1">
-                间隔（分钟）
+              <label className="flex items-center gap-1.5">
+                间隔
                 <input
                   type="number"
                   min={1}
@@ -977,15 +1005,16 @@ export default function UsagePage() {
                       quota_refresh_minutes: Number(event.target.value) || 30,
                     })
                   }
-                  className="w-16 rounded-md border border-border bg-surface px-1.5 py-0.5"
+                  className="h-8 w-14 rounded-lg border border-border bg-surface px-2 text-xs"
                 />
+                分钟
               </label>
             )}
             <button
               type="button"
               onClick={() => void handleQuotaRefresh()}
               disabled={quotaBusy}
-              className="rounded-md border border-border px-2 py-1 hover:bg-sidebar disabled:opacity-50"
+              className="h-8 rounded-lg border border-border px-2.5 hover:bg-sidebar disabled:opacity-50"
             >
               {quotaBusy ? "刷新中…" : "立即刷新"}
             </button>
@@ -999,9 +1028,10 @@ export default function UsagePage() {
               <thead>
                 <tr className="border-b border-border text-left text-xs text-text-secondary">
                   <th className="px-4 py-2 font-medium">Provider</th>
-                  <th className="px-3 py-2 font-medium">窗口</th>
+                  {showWindowColumn && <th className="px-3 py-2 font-medium">窗口</th>}
                   <th className="px-3 py-2 font-medium">额度</th>
                   <th className="px-3 py-2 font-medium">变化</th>
+                  {quotaMode === "daily" && <th className="px-3 py-2 font-medium">当日请求数</th>}
                   <th className="px-4 py-2 font-medium">读取时间</th>
                 </tr>
               </thead>
@@ -1011,7 +1041,9 @@ export default function UsagePage() {
                     <td className="px-4 py-2">
                       {accountProviders.get(quota.account_id) ?? accountNames.get(quota.account_id) ?? quota.account_id}
                     </td>
-                    <td className="px-3 py-2 text-text-secondary">{formatQuotaWindow(quota.window_name)}</td>
+                    {showWindowColumn && (
+                      <td className="px-3 py-2 text-text-secondary">{formatQuotaWindow(quota.window_name)}</td>
+                    )}
                     <td className="px-3 py-2 tabular-nums" title={quotaDisplay(quota).detail}>
                       {quota.window_name.startsWith("balance")
                         ? `${quota.remaining.toFixed(2)} ${quota.unit}`
@@ -1020,8 +1052,13 @@ export default function UsagePage() {
                     <td className="px-3 py-2 tabular-nums text-xs text-text-secondary">
                       {quota.delta == null
                         ? "—"
-                        : `${quota.delta > 0 ? "+" : ""}${quota.delta.toFixed(2)} ${quota.unit}`}
+                        : `${Math.abs(quota.delta).toFixed(2)} ${quota.unit}`}
                     </td>
+                    {quotaMode === "daily" && (
+                      <td className="px-3 py-2 tabular-nums text-xs text-text-secondary">
+                        {quotaDayRequests(quota)}
+                      </td>
+                    )}
                     <td className="px-4 py-2 text-xs text-text-secondary">
                       {formatReadAt(quota.read_at)}
                     </td>
