@@ -450,21 +450,6 @@ export default function UsagePage() {
         </div>
       </div>
 
-      <div className={usageTab === "overview" ? "mb-2 flex justify-end" : "hidden"}>
-        <label className="flex items-center gap-2 text-xs text-text-secondary">
-          Provider 过滤
-          <select
-            value={overviewProvider}
-            onChange={(event) => setOverviewProvider(event.target.value)}
-            className="rounded-lg border border-border bg-surface px-2 py-1 text-xs"
-          >
-            <option value="">全部 Provider</option>
-            {(usage?.providers ?? []).map((item) => (
-              <option key={item.provider} value={item.provider}>{item.provider}</option>
-            ))}
-          </select>
-        </label>
-      </div>
       <div className={`mb-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-4 ${usageTab === "overview" ? "" : "hidden"}`}>
         <MetricCard
           label="总请求"
@@ -479,8 +464,19 @@ export default function UsagePage() {
         <MetricCard
           label="Provider 数量"
           value={overviewProvider ? 1 : usage?.providers.length ?? 0}
-          detail={overviewProvider ?? (usage?.providers.map((item) => item.provider).join(" · ") || "还没有 Provider 调用")}
-        />
+          detail={overviewProvider ?? "全部 Provider"}
+        >
+          <select
+            value={overviewProvider}
+            onChange={(event) => setOverviewProvider(event.target.value)}
+            className="w-full rounded-md border border-border bg-surface px-2 py-1 text-xs"
+          >
+            <option value="">全部 Provider</option>
+            {(usage?.providers ?? []).map((item) => (
+              <option key={item.provider} value={item.provider}>{item.provider}</option>
+            ))}
+          </select>
+        </MetricCard>
         <MetricCard
           label="估算成本"
           value={formatMoney(overviewBucket?.cost_usd ?? usage?.cost_usd ?? 0)}

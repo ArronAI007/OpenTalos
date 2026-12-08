@@ -20,16 +20,19 @@ export function MetricCard({
   label,
   value,
   detail,
+  children,
 }: {
   label: string;
   value: string | number;
   detail?: string;
+  children?: ReactNode;
 }) {
   return (
     <div className="min-h-20 rounded-lg border border-border bg-surface px-4 py-3">
       <p className="text-xs text-text-secondary">{label}</p>
       <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p>
       {detail && <p className="mt-0.5 truncate text-xs text-text-secondary">{detail}</p>}
+      {children && <div className="mt-2">{children}</div>}
     </div>
   );
 }
