@@ -5,12 +5,19 @@ from __future__ import annotations
 import urllib.request
 from pathlib import Path
 
+from apps.desktop import shortcuts
 from apps.desktop.platform_actions import capabilities
 
 class DesktopBridge:
     def capabilities(self) -> dict:
         """Which desktop-bound settings this machine can apply (015 T012)."""
         return capabilities()
+
+    def set_shortcut(self, value: str) -> dict:
+        """Register (or clear) the quick-panel shortcut (015 T023/T026)."""
+        if not isinstance(value, str):
+            return {"ok": False, "status": "conflict", "error": "shortcut must be a string"}
+        return shortcuts.apply_shortcut(value)
 
     def save_usage_csv(self, url: str, filename: str = "opentalos-usage.csv") -> dict:
         if not isinstance(url, str) or not url.startswith(("http://127.0.0.1:", "http://localhost:")):

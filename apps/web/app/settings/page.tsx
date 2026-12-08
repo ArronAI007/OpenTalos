@@ -20,6 +20,8 @@ import {
   ShieldIcon,
   SparklesIcon,
 } from "@/components/ui/icons";
+import { applyShortcut, desktopBridge } from "@/lib/desktop-api";
+import { parseTrayWindows, toggleTrayWindow } from "@/lib/desktop-preferences";
 import { GATEWAY_URL } from "@/lib/gateway-api";
 import { SecurityCenter } from "@/components/security/SecurityCenter";
 import { Switch } from "@/components/ui/Switch";
@@ -87,6 +89,8 @@ export default function SettingsPage() {
   const [update, setUpdate] = useState<UpdateCheckResult | null>(null);
   const [otlp, setOtlp] = useState<OtlpSettings | null>(null);
   const [proxyResult, setProxyResult] = useState<ProxyTestResult | null>(null);
+  const [shortcutSaved, setShortcutSaved] = useState("");
+  const [shortcutStatus, setShortcutStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const settingsInitialized = useRef(false);
@@ -112,7 +116,10 @@ export default function SettingsPage() {
         defaultResult,
         otlpResult,
       ] = results;
-      if (settingsResult.status === "fulfilled") setDraft(settingsResult.value);
+      if (settingsResult.status === "fulfilled") {
+        setDraft(settingsResult.value);
+        setShortcutSaved(settingsResult.value.quick_panel_shortcut);
+      }
       if (accountResult.status === "fulfilled") setAccounts(accountResult.value);
       if (releaseResult.status === "fulfilled") setRelease(releaseResult.value);
       if (priceResult.status === "fulfilled") setCurrency(priceResult.value.currency);
@@ -177,6 +184,24 @@ export default function SettingsPage() {
   const patch = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
   };
+
+  async function handleApplyShortcut() {
+    setError(null);
+    setShortcutStatus(null);
+    if (!desktopBridge()) {
+      setShortcutStatus("已保存；桌面端运行时会注册该快捷键");
+      return;
+    }
+    const result = await applyShortcut(draft.quick_panel_shortcut);
+    if (!result.ok) {
+      patch("quick_panel_shortcut", shortcutSaved);
+      setError(result.error ?? "快捷键注册失败");
+      setShortcutStatus(`失败：${result.status ?? "unknown"}`);
+      return;
+    }
+    setShortcutSaved(draft.quick_panel_shortcut);
+    setShortcutStatus(result.status === "unset" ? "已清除快捷键" : "快捷键已注册");
+  }
 
   async function handleProxyTest() {
     setBusy(true);
@@ -439,6 +464,53 @@ export default function SettingsPage() {
           <SettingsCard title="侧栏与页头" description="侧栏和供应商页面的显示项。">
             <ToggleRow label="显示项目切换" description="在侧栏显示项目文件夹和项目分组。" checked={draft.show_projects} onChange={(value) => patch("show_projects", value)} />
             <ToggleRow label="显示供应商搜索" description="在供应商页面显示搜索框。" checked={draft.show_provider_search} onChange={(value) => patch("show_provider_search", value)} />
+          </SettingsCard>
+          <SettingsCard title="菜单栏、托盘与快速面板" description="控制菜单栏图标元素、显示窗口和面板入口。">
+            <ToggleRow label="显示图标" description="在托盘显示 OpenTalos 图标。" checked={draft.tray_show_logo} onChange={(value) => patch("tray_show_logo", value)} />
+            <ToggleRow label="显示节奏条" description="用进度条表示当日成本节奏。" checked={draft.tray_show_pace} onChange={(value) => patch("tray_show_pace", value)} />
+            <ToggleRow label="显示数字徽标" description="在图标上叠加当日 Token 数。" checked={draft.tray_show_number} onChange={(value) => patch("tray_show_number", value)} />
+            <SettingRow label="菜单栏窗口" description="选择菜单栏中显示的内容。">
+              <div className="flex items-center gap-4 text-sm">
+                {(["usage", "cost", "status"] as const).map((window) => (
+                  <label key={window} className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={parseTrayWindows(draft.tray_windows).includes(window)}
+                      onChange={() => patch("tray_windows", toggleTrayWindow(draft.tray_windows, window))}
+                    />
+                    {window === "usage" ? "用量" : window === "cost" ? "金额" : "服务状态"}
+                  </label>
+                ))}
+              </div>
+            </SettingRow>
+            <SettingRow label="点击托盘" description="单击托盘图标时的默认动作。">
+              <select value={draft.tray_click} onChange={(event) => patch("tray_click", event.target.value as AppSettings["tray_click"])} className={inputCls}>
+                <option value="panel">打开快速面板</option>
+                <option value="window">打开主窗口</option>
+              </select>
+            </SettingRow>
+            <SettingRow label="快速面板快捷键" description="需要桌面端运行；冲突时保留原快捷键。">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  value={draft.quick_panel_shortcut}
+                  onChange={(event) => patch("quick_panel_shortcut", event.target.value)}
+                  placeholder="cmd+shift+space"
+                  className={`${inputCls} w-48`}
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleApplyShortcut()}
+                  className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar"
+                >
+                  应用快捷键
+                </button>
+                {shortcutStatus && <span className="text-xs text-text-secondary">{shortcutStatus}</span>}
+              </div>
+            </SettingRow>
+          </SettingsCard>
+          <SettingsCard title="快速面板与启动" description="面板附加信息和启动动画。">
+            <ToggleRow label="面板附加信息" description="在快速面板显示今日请求和最近 Session。" checked={draft.panel_extra} onChange={(value) => patch("panel_extra", value)} />
+            <ToggleRow label="启动动画" description="关闭后直接进入主界面。" checked={draft.startup_animation} onChange={(value) => patch("startup_animation", value)} />
           </SettingsCard>
 
         </div>

@@ -1,4 +1,5 @@
 import { API_URL } from "./api";
+import { writeCachedSettings } from "./settings-cache";
 
 /** Target key set; mirrors `SETTINGS_SPEC` in app_settings.py (015 FR-002). */
 export const SETTINGS_KEYS = [
@@ -284,7 +285,10 @@ export interface ProxyTestResult {
 export async function getAppSettings(): Promise<AppSettings> {
   return fetchJson<{ settings: AppSettings }>(`${API_URL}/api/settings`, {
     cache: "no-store",
-  }).then((data) => data.settings);
+  }).then((data) => {
+    writeCachedSettings(data.settings);
+    return data.settings;
+  });
 }
 
 export async function updateAppSettings(
@@ -294,7 +298,10 @@ export async function updateAppSettings(
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ settings: patch }),
-  }).then((data) => data.settings);
+  }).then((data) => {
+    writeCachedSettings(data.settings);
+    return data.settings;
+  });
 }
 
 export async function resetAppSettings(): Promise<AppSettings> {

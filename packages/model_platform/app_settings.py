@@ -234,6 +234,11 @@ def _validate_shortcut(value: str, key: str) -> None:
         raise ControlPlaneValidationError(f"{key} must not repeat modifiers")
 
 
+def validate_shortcut(value: str) -> None:
+    """Public wrapper shared by the settings table and the desktop binder."""
+    _validate_shortcut(value, "quick_panel_shortcut")
+
+
 def _validate_timezone(value: str, key: str) -> None:
     if not value:
         return

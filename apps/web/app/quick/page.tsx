@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { shouldShowPanelExtra } from "@/lib/desktop-preferences";
 import { fetchGatewayUsage, type GatewayUsageSummary } from "@/lib/gateway-api";
+import { getAppSettings, type AppSettings } from "@/lib/settings-api";
 import { listQuotaSnapshots, type QuotaSnapshot } from "@/lib/model-control-api";
 import { listSessions, type AgentSession } from "@/lib/session-api";
 
@@ -11,15 +13,20 @@ export default function QuickPanelPage() {
   const [usage, setUsage] = useState<GatewayUsageSummary | null>(null);
   const [quotas, setQuotas] = useState<QuotaSnapshot[]>([]);
   const [sessions, setSessions] = useState<AgentSession[]>([]);
+  const [settings, setSettings] = useState<AppSettings | null>(null);
 
   useEffect(() => {
-    Promise.allSettled([fetchGatewayUsage(), listQuotaSnapshots(), listSessions({ limit: 8 })]).then(
-      ([usageResult, quotaResult, sessionResult]) => {
-        if (usageResult.status === "fulfilled") setUsage(usageResult.value);
-        if (quotaResult.status === "fulfilled") setQuotas(quotaResult.value);
-        if (sessionResult.status === "fulfilled") setSessions(sessionResult.value);
-      }
-    );
+    Promise.allSettled([
+      fetchGatewayUsage(),
+      listQuotaSnapshots(),
+      listSessions({ limit: 8 }),
+      getAppSettings(),
+    ]).then(([usageResult, quotaResult, sessionResult, settingsResult]) => {
+      if (usageResult.status === "fulfilled") setUsage(usageResult.value);
+      if (quotaResult.status === "fulfilled") setQuotas(quotaResult.value);
+      if (sessionResult.status === "fulfilled") setSessions(sessionResult.value);
+      if (settingsResult.status === "fulfilled") setSettings(settingsResult.value);
+    });
   }, []);
 
   return (
@@ -41,6 +48,15 @@ export default function QuickPanelPage() {
           <p className="mt-1 text-2xl font-semibold">{usage?.requests ?? 0}</p>
         </div>
       </div>
+
+      {shouldShowPanelExtra(settings) && (
+        <div className="mt-5 rounded-lg border border-border bg-surface p-4">
+          <p className="text-xs font-medium text-text-secondary">面板附加信息</p>
+          <p className="mt-2 text-sm">
+            今日请求 {usage?.requests ?? 0} 次 · 最近 Session {sessions.length} 个
+          </p>
+        </div>
+      )}
 
       <div className="mt-5 grid gap-5 lg:grid-cols-2">
         <div className="rounded-lg border border-border bg-surface">

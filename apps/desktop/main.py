@@ -14,7 +14,10 @@ from apps.desktop.config import DesktopConfig, DesktopConfigError
 from apps.desktop.controller import DesktopController
 from apps.desktop.single_instance import ActivationListener, send_activation
 from apps.desktop.supervisor import ServiceSupervisor
+from apps.desktop import shortcuts
 from apps.desktop.tray import DesktopTray
+from model_platform.app_settings import AppSettingsStore
+from model_platform.control_plane import ControlPlaneStore
 from apps.runtime_paths import resource_root
 from release_platform.installer import (
     InstallError,
@@ -129,8 +132,15 @@ def main(argv: list[str] | None = None) -> int:
         controller.start_update_watcher()
         window.events.closing += controller.on_closing
 
+        settings_store = AppSettingsStore(ControlPlaneStore(config.data_dir / "chat.db"))
+        shortcuts.configure(
+            controller.show_quick,
+            status_sink=settings_store.set_shortcut_status,
+        )
+        shortcuts.apply_shortcut(str(settings_store.get().get("quick_panel_shortcut") or ""))
+
         if not args.no_tray:
-            tray = DesktopTray(config, controller)
+            tray = DesktopTray(config, controller, settings=settings_store.get())
             try:
                 tray.start()
             except Exception as error:
@@ -155,6 +165,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     finally:
         listener.stop()
+        shortcuts.stop_shortcuts()
         if controller is not None:
             controller.shutdown()
         elif supervisor is not None:
