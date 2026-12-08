@@ -978,7 +978,7 @@ export default function UsagePage() {
             </select>
             <span className="h-4 w-px bg-border" />
             <label className="flex items-center gap-1.5">
-              自动刷新
+              刷新
               <select
                 value={settings?.quota_refresh_mode ?? "manual"}
                 onChange={(event) =>
