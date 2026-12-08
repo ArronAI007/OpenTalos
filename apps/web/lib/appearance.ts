@@ -102,6 +102,7 @@ export function applyAppearance(settings: AppearanceSettings): void {
 
   try {
     localStorage.setItem("opentalos.theme", dark ? "dark" : "light");
+    localStorage.setItem("opentalos.language", settings.language);
   } catch {
     // Private windows can reject writes; appearance still applies.
   }
