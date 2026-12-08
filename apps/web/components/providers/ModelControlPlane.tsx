@@ -597,9 +597,6 @@ export function ModelControlPlane() {
       <div className="mb-4 flex items-start justify-between gap-4">
         <div>
           <h2 className="text-base font-semibold">模型控制面</h2>
-          <p className="mt-1 text-xs text-text-secondary">
-            统一管理 Provider 账号、模型目录、默认模型、路由和账号级代理。
-          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
