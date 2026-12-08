@@ -87,7 +87,7 @@ interface NavItem {
 }
 
 const GENERAL_NAV: NavItem[] = [
-  { id: "agents", label: "所有智能体", icon: UsersIcon },
+  { id: "agents", label: "所有 Agent", icon: UsersIcon },
   { id: "instructions", label: "指令", icon: FileTextIcon },
   { id: "memory", label: "记忆", icon: BrainIcon },
   { id: "mcp", label: "MCP 服务器", icon: ServerIcon },
@@ -109,21 +109,9 @@ const LIBRARY_SECTIONS: Partial<Record<SectionId, AgentLibraryKind>> = {
   commands: "commands",
 };
 
-const SECTION_DESCRIPTIONS: Record<SectionId, string> = {
-  agents: "查看本机安装的 Agent、能力边界和可管理资源。",
-  instructions: "每条指令是一个可独立分配给 Agent 的集合；同一 Agent 可叠加多条。",
-  memory: "管理所有 Agent 共用的长期记忆。",
-  mcp: "查看和启停接入 OpenTalos 的 MCP 服务器。",
-  skills: "查看和管理 OpenTalos 技能。",
-  hooks: "保存并应用 Agent Hooks 配置。",
-  environment: "保存可复用的环境变量资源，不读取 Agent 现有密钥。",
-  subagents: "管理 Claude Code、Codex 等 Agent 的子代理定义。",
-  commands: "管理可复用的斜杠命令和提示词。",
-  plugins: "安装、校验和启用 OpenTalos Provider、Middleware 与 UI 插件。",
-};
-
 export default function ResourcesPage() {
   const [section, setSection] = useState<SectionId>("agents");
+  const [showEmptySections, setShowEmptySections] = useState(false);
   const [query, setQuery] = useState("");
   const [skills, setSkills] = useState<SkillsResponse | null>(null);
   const [mcpServers, setMcpServers] = useState<MCPServer[]>([]);
@@ -402,7 +390,12 @@ export default function ResourcesPage() {
 
   const libraryKind = LIBRARY_SECTIONS[section];
   const currentNav = GENERAL_NAV.find((item) => item.id === section);
-  const CurrentIcon = currentNav?.icon;
+  const visibleNav = GENERAL_NAV.filter(
+    (item) => item.id === section || (sectionCounts[item.id] ?? 0) > 0
+  );
+  const emptyNav = GENERAL_NAV.filter(
+    (item) => item.id !== section && (sectionCounts[item.id] ?? 0) === 0
+  );
 
   return (
     <section className="p-6">
@@ -444,29 +437,48 @@ export default function ResourcesPage() {
 
       <div className="grid min-h-[620px] gap-5 lg:grid-cols-[210px_minmax(0,1fr)]">
         <nav className="border-b border-border pb-4 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-4">
-          <NavGroup title="所有智能体" items={GENERAL_NAV} active={section} counts={sectionCounts} onSelect={setSection} />
+          <NavGroup title="Agent" items={visibleNav} active={section} counts={sectionCounts} onSelect={setSection} />
+          {emptyNav.length > 0 && (
+            <div className="mt-3 border-t border-border pt-2">
+              <button
+                type="button"
+                onClick={() => setShowEmptySections((open) => !open)}
+                className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] text-text-secondary hover:bg-surface"
+              >
+                <span>未发现资源</span>
+                <span>{emptyNav.length}</span>
+              </button>
+              {showEmptySections && (
+                <div className="mt-1 space-y-0.5">
+                  {emptyNav.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSection(item.id)}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-text-secondary/60 hover:bg-surface hover:text-text"
+                    >
+                      <item.icon width={15} height={15} className="shrink-0" />
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      <span className="text-[11px]">0</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </nav>
 
         <div className="min-w-0">
-          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="flex items-center gap-2 text-lg font-semibold">
-                {CurrentIcon && <CurrentIcon width={17} height={17} />}
-                {currentNav?.label}
-              </h2>
-              <p className="mt-1 text-sm text-text-secondary">
-                {SECTION_DESCRIPTIONS[section]}
-              </p>
-            </div>
-            {(section === "mcp" || section === "skills") && (
+          {(section === "mcp" || section === "skills") && (
+            <div className="mb-4 flex justify-end">
               <Link
                 href={section === "mcp" ? "/mcp" : "/skills"}
                 className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar"
               >
                 打开完整页面 <ExternalLinkIcon width={13} height={13} />
               </Link>
-            )}
-          </div>
+            </div>
+          )}
 
           <label className="mb-4 flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2">
             <SearchIcon className="shrink-0 text-text-secondary" />

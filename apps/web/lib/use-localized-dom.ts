@@ -1263,6 +1263,8 @@ const EN: Record<string, string> = {
   "页": "page",
   "次": " times",
   "个": "",
+  "所有 Agent": "All agents",
+  "未发现资源": "No resources found",
   "条请求": "requests",
   "计费 token": "billable tokens",
   "/ 会话": "/ sessions",
