@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 
 import {
   fetchUsageSummary,
@@ -73,11 +73,9 @@ export default function UsagePage() {
   const [heatMonths, setHeatMonths] = useState<Array<{ column: number; label: string }>>([]);
   const [hoveredHeat, setHoveredHeat] = useState<{ day: string; tokens: number; requests: number; cost: number; x: number; y: number } | null>(null);
   const [requestPeriod, setRequestPeriod] = useState<"today" | "24h" | "7d" | "30d" | "all" | "custom">("today");
-  const [tableScale, setTableScale] = useState(1);
   const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(new Set());
   const [columnsTouched, setColumnsTouched] = useState(false);
   const [columnMenuOpen, setColumnMenuOpen] = useState(false);
-  const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [requestOffset, setRequestOffset] = useState(0);
@@ -106,19 +104,6 @@ export default function UsagePage() {
     const timer = window.setTimeout(() => setRefreshTick((value) => value + 1), refreshSeconds * 1000);
     return () => window.clearTimeout(timer);
   }, [refreshSeconds, refreshTick, settings?.lightweight_mode]);
-
-  useEffect(() => {
-    const element = tableWrapRef.current;
-    if (!element) return;
-    const updateScale = () => {
-      const width = element.clientWidth;
-      if (width > 0) setTableScale(Math.min(1, width / 1680));
-    };
-    updateScale();
-    const observer = new ResizeObserver(updateScale);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
 
   useEffect(() => {
     getAppSettings()
@@ -1091,10 +1076,10 @@ export default function UsagePage() {
             )}
           </div>
         </div>
-        <div ref={tableWrapRef} className="overflow-hidden rounded-lg border border-border bg-surface">
-          <table className="w-full min-w-[1680px] text-xs" style={{ zoom: tableScale }}>
+        <div className="max-h-[60vh] overflow-auto rounded-lg border border-border bg-surface">
+          <table className="w-full min-w-[1680px] text-xs">
             <thead>
-              <tr className="border-b border-border text-left text-text-secondary">
+              <tr className="sticky top-0 z-10 border-b border-border bg-surface text-left text-[13px] text-text-secondary">
                 {visibleColumns.map((column) => (
                   <th
                     key={column.key}
