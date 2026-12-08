@@ -1360,6 +1360,7 @@ const PATTERNS: Array<[RegExp, string]> = [
   [/^(\d+) 个请求$/, "$1 requests"],
   [/^第 (\d+)-(\d+) 条，共 (\d+) 条$/, "$1-$2 of $3"],
   [/^第 (\d+) \/ (\d+) 页$/, "Page $1 / $2"],
+  [/^第 (\d+) \/ (\d+) 页 · 共 (\d+) 条$/, "Page $1 / $2 · $3 rows"],
   [/^（(\d+) 失败）$/, "($1 failed)"],
   [/^按模型价格估算 · (\d+) 条未计价$/, "Estimated from prices · $1 unpriced"],
   [/^请求指定：(.*)$/, "Requested: $1"],

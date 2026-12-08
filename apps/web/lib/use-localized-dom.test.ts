@@ -40,3 +40,9 @@ describe("dynamic templates", () => {
     expect(translateSource("字节）")).toBe(" bytes)");
   });
 });
+
+describe("quota pagination", () => {
+  test("page with total rows", () => {
+    expect(translateSource("第 1 / 4 页 · 共 37 条")).toBe("Page 1 / 4 · 37 rows");
+  });
+});
