@@ -1076,7 +1076,11 @@ export default function UsagePage() {
                   <label key={column.key} className="flex items-center gap-2 px-1 py-1 text-xs">
                     <input
                       type="checkbox"
-                      checked={!hiddenColumns.has(column.key)}
+                      checked={
+                        columnsTouched
+                          ? !hiddenColumns.has(column.key)
+                          : !autoHiddenColumns.has(column.key)
+                      }
                       onChange={(event) => {
                         setColumnsTouched(true);
                         setHiddenColumns((current) => {
