@@ -1263,6 +1263,7 @@ const EN: Record<string, string> = {
   "页": "page",
   "次": " times",
   "个": "",
+  "客户端": "Client",
   "「默认」表示请求没有指定；会话日志不含该字段": "“Default” means the request did not set it; session logs lack this field",
   "会话日志不记录首字耗时；非流式请求显示「非流式」": "Session logs do not record time to first token; non-streaming requests show “non-streaming”",
   "全部状态": "All statuses",

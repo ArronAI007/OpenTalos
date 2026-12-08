@@ -881,7 +881,12 @@ export default function UsagePage() {
 
         <div className={accountRows.length <= 1 && clientRows.length <= 1 ? "mb-3" : "mb-3 grid gap-2 lg:grid-cols-2"}>
         <div>
-          <h2 className="mb-2 text-sm font-medium">调用记录 · Provider 账号</h2>
+          <h2 className="mb-2 flex flex-wrap items-center gap-2 text-sm font-medium">
+            调用记录 · Provider 账号
+            {accountRows.length <= 1 && clientRows.length <= 1 && clientRows[0] && (
+              <span className="text-xs font-normal text-text-secondary">客户端 {clientRows[0].client_name}</span>
+            )}
+          </h2>
           <div className="overflow-hidden rounded-lg border border-border bg-surface">
             {accountRows.length === 0 ? (
               <p className="px-4 py-8 text-sm text-text-secondary">还没有账号用量。</p>
