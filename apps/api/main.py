@@ -1,5 +1,6 @@
 """聊天会话 API：浏览器前端（apps/web）的唯一后端。启动方式见 scripts/start.sh。"""
 import asyncio
+import datetime
 import base64
 import contextlib
 import json
@@ -56,6 +57,9 @@ from evaluation import (  # noqa: E402
 from runtime import ChatRuntime  # noqa: E402
 from model_control import create_model_control_router  # noqa: E402
 from desktop_routes import create_desktop_router
+from sync_routes import create_sync_router
+from sync_platform.scopes import apply_backup, collect_backup, save_pre_restore
+from sync_platform.service import SyncService, sync_due
 from settings_routes import create_settings_router  # noqa: E402
 from model_platform.control_plane import ControlPlaneStore  # noqa: E402
 from model_platform.app_settings import AppSettingsStore  # noqa: E402
@@ -344,6 +348,21 @@ def _sse(event: dict) -> str:
     return f"{prefix}data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
+async def _sync_loop(service: SyncService) -> None:
+    """Run auto-backup uploads on the configured interval (015 T059)."""
+    while True:
+        try:
+            settings = service.settings.get()
+            state = service.runs.get_state(service.provider()) or {}
+            if sync_due(settings, state.get("last_sync_at"), datetime.datetime.now(datetime.UTC)):
+                await asyncio.to_thread(
+                    service.upload, collect_backup(service.control, _DATA_ROOT)
+                )
+        except Exception:  # noqa: BLE001 - background maintenance never crashes the API
+            pass
+        await asyncio.sleep(1800)
+
+
 def create_app(
     runtime: ChatRuntime | None = None,
     eval_cases_path: Path | None = None,
@@ -398,6 +417,7 @@ def create_app(
         quota_task = None
         session_usage_task = None
         metadata_task = None
+        sync_task = None
         if os.environ.get("OPENTALOS_WARMUP_SCHEDULER", "1") == "1":
             warmup_task = asyncio.create_task(_warmup_loop(subscriptions))
         if os.environ.get("OPENTALOS_ALERT_SCHEDULER", "1") == "1":
@@ -409,6 +429,8 @@ def create_app(
         if os.environ.get("OPENTALOS_SESSION_USAGE_SCHEDULER", "1") == "1":
             session_usage_task = asyncio.create_task(_session_usage_loop(control_store))
             metadata_task = asyncio.create_task(_session_metadata_warmup())
+        if os.environ.get("OPENTALOS_SYNC_SCHEDULER", "1") == "1":
+            sync_task = asyncio.create_task(_sync_loop(sync_service))
         try:
             yield
         finally:
@@ -432,6 +454,10 @@ def create_app(
                 metadata_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await metadata_task
+            if sync_task is not None:
+                sync_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await sync_task
             if session_usage_task is not None:
                 session_usage_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -448,6 +474,19 @@ def create_app(
     app.include_router(create_model_control_router(control_store, model_discovery))
     app.include_router(create_settings_router(control_store))
     app.include_router(create_desktop_router(control_store))
+    sync_service = SyncService(control_store)
+
+    def _apply_backup(files: dict[str, bytes]) -> list[str]:
+        save_pre_restore(_DATA_ROOT, files)
+        return apply_backup(control_store, _DATA_ROOT, files)
+
+    app.include_router(
+        create_sync_router(
+            sync_service,
+            collect=lambda: collect_backup(control_store, _DATA_ROOT),
+            apply_files=_apply_backup,
+        )
+    )
     session_store = SessionStore(runtime.store.path)
     session_store.recover_stale()
     runtime.bind_session_store(session_store)
@@ -523,7 +562,7 @@ def create_app(
             web_fetch=web_fetch,
         )
     )
-    app.include_router(create_release_router())
+    app.include_router(create_release_router(settings_store=control_store))
 
     @app.middleware("http")
     async def _record_http_metrics(request, call_next):

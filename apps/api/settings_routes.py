@@ -31,6 +31,7 @@ class SecretBody(BaseModel):
 
 class ProxyTestBody(BaseModel):
     proxy: str | None = None
+    kind: str = "global"
     url: str = Field(default="https://example.com", min_length=1)
 
 
@@ -100,7 +101,15 @@ def create_settings_router(store: ControlPlaneStore) -> APIRouter:
         parsed = urlparse(target)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise HTTPException(400, "url must be an http(s) URL")
-        proxy = (body.proxy if body.proxy is not None else settings.effective_proxy()) or None
+        if body.kind not in {"global", "update"}:
+            raise HTTPException(400, "proxy_kind_unavailable")
+        from model_platform.proxy_policy import proxy_for
+
+        proxy = (
+            body.proxy
+            if body.proxy is not None
+            else proxy_for(body.kind, settings.get())  # type: ignore[arg-type]
+        ) or None
         if proxy == "direct":
             proxy = None
         if proxy:

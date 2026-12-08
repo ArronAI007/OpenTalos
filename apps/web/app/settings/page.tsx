@@ -24,6 +24,16 @@ import { applyDesktopSetting, applyShortcut, desktopBridge, getDesktopCapabiliti
 import { parseTrayWindows, toggleTrayWindow } from "@/lib/desktop-preferences";
 import { GATEWAY_URL } from "@/lib/gateway-api";
 import { SecurityCenter } from "@/components/security/SecurityCenter";
+import {
+  downloadBackup,
+  getSyncStatus,
+  listSyncRuns,
+  saveSecret,
+  testSyncProvider,
+  uploadBackup,
+  type SyncRun,
+  type SyncStatus,
+} from "@/lib/sync-api";
 import { Switch } from "@/components/ui/Switch";
 import {
   exportUsageOtlp,
@@ -92,6 +102,10 @@ export default function SettingsPage() {
   const [shortcutSaved, setShortcutSaved] = useState("");
   const [shortcutStatus, setShortcutStatus] = useState<string | null>(null);
   const [desktopCaps, setDesktopCaps] = useState<Record<string, { available: boolean; reason?: string }>>({});
+  const [sync, setSync] = useState<SyncStatus | null>(null);
+  const [syncRuns, setSyncRuns] = useState<SyncRun[]>([]);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [secrets, setSecrets] = useState({ sync_webdav_password: "", sync_s3_access_key: "", sync_s3_secret_key: "", sync_github_token: "", sync_passphrase: "" });
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const settingsInitialized = useRef(false);
@@ -129,6 +143,7 @@ export default function SettingsPage() {
       setLoaded(true);
     });
     void getDesktopCapabilities().then(setDesktopCaps);
+    void refreshSync();
   }, []);
 
   useEffect(() => {
@@ -186,6 +201,58 @@ export default function SettingsPage() {
   const patch = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
   };
+
+  async function refreshSync() {
+    const [status, runs] = await Promise.allSettled([getSyncStatus(), listSyncRuns()]);
+    if (status.status === "fulfilled") setSync(status.value);
+    if (runs.status === "fulfilled") setSyncRuns(runs.value.runs);
+  }
+
+  async function handleSaveSecrets() {
+    setSyncMessage(null);
+    try {
+      for (const [name, value] of Object.entries(secrets)) {
+        if (value) await saveSecret(name, value);
+      }
+      setSecrets({ sync_webdav_password: "", sync_s3_access_key: "", sync_s3_secret_key: "", sync_github_token: "", sync_passphrase: "" });
+      setSyncMessage("凭据已保存");
+      await refreshSync();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存凭据失败");
+    }
+  }
+
+  async function handleSyncUpload() {
+    setSyncMessage(null);
+    try {
+      const result = await uploadBackup();
+      setSyncMessage(`已上传 ${result.version}（${result.bytes} 字节）`);
+      await refreshSync();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "上传失败");
+    }
+  }
+
+  async function handleSyncDownload() {
+    setSyncMessage(null);
+    try {
+      const result = await downloadBackup();
+      setSyncMessage(`已恢复 ${result.version}：${result.restored.join(", ")}`);
+      await refreshSync();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "下载恢复失败");
+    }
+  }
+
+  async function handleSyncTest() {
+    setSyncMessage(null);
+    try {
+      const result = await testSyncProvider();
+      setSyncMessage(`连接正常（${result.latency_ms}ms）`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "连接失败");
+    }
+  }
 
   async function applyDesktop(key: keyof AppSettings, value: AppSettings[keyof AppSettings]) {
     patch(key, value as never);
@@ -762,6 +829,77 @@ export default function SettingsPage() {
 
       {activeTab === "backup" && (
         <div className="space-y-5">
+          <SettingsCard title="同步与备份" description="WebDAV / S3 / GitHub 真实上传与恢复；凭据单独保存，不进入导出。">
+            <SettingRow label="同步提供方" description="关闭时不安排自动备份。">
+              <select value={draft.sync_provider} onChange={(event) => patch("sync_provider", event.target.value as AppSettings["sync_provider"])} className={inputCls}>
+                <option value="none">未启用</option>
+                <option value="webdav">WebDAV</option>
+                <option value="s3">S3 兼容</option>
+                <option value="github">GitHub</option>
+              </select>
+            </SettingRow>
+            {draft.sync_provider === "webdav" && (
+              <>
+                <SettingRow label="WebDAV 地址"><input value={draft.sync_webdav_url} onChange={(e) => patch("sync_webdav_url", e.target.value)} placeholder="https://dav.example/backups" className={inputCls} /></SettingRow>
+                <SettingRow label="WebDAV 用户"><input value={draft.sync_webdav_user} onChange={(e) => patch("sync_webdav_user", e.target.value)} className={inputCls} /></SettingRow>
+              </>
+            )}
+            {draft.sync_provider === "s3" && (
+              <>
+                <SettingRow label="S3 Endpoint"><input value={draft.sync_s3_endpoint} onChange={(e) => patch("sync_s3_endpoint", e.target.value)} placeholder="https://s3.example" className={inputCls} /></SettingRow>
+                <SettingRow label="Region / Bucket">
+                  <div className="flex gap-2">
+                    <input value={draft.sync_s3_region} onChange={(e) => patch("sync_s3_region", e.target.value)} className={`${inputCls} w-32`} />
+                    <input value={draft.sync_s3_bucket} onChange={(e) => patch("sync_s3_bucket", e.target.value)} className={inputCls} />
+                  </div>
+                </SettingRow>
+                <SettingRow label="对象前缀"><input value={draft.sync_s3_prefix} onChange={(e) => patch("sync_s3_prefix", e.target.value)} className={inputCls} /></SettingRow>
+              </>
+            )}
+            {draft.sync_provider === "github" && (
+              <>
+                <SettingRow label="仓库" description="owner/repo。"><input value={draft.sync_github_repo} onChange={(e) => patch("sync_github_repo", e.target.value)} placeholder="owner/repo" className={inputCls} /></SettingRow>
+                <SettingRow label="目录"><input value={draft.sync_github_path} onChange={(e) => patch("sync_github_path", e.target.value)} className={inputCls} /></SettingRow>
+              </>
+            )}
+            <SettingRow label="自动备份 / 间隔 / 范围">
+              <div className="flex flex-wrap items-center gap-2">
+                <Switch label="自动备份" checked={draft.auto_backup} onChange={(value) => patch("auto_backup", value)} />
+                <input type="number" min={1} max={720} value={draft.backup_interval_hours} onChange={(e) => patch("backup_interval_hours", Number(e.target.value))} className={`${inputCls} w-20`} />
+                <input value={draft.backup_scopes} onChange={(e) => patch("backup_scopes", e.target.value)} className={`${inputCls} w-56`} />
+              </div>
+            </SettingRow>
+            <SettingRow label="凭据" description="留空表示不修改；保存后只显示是否已设置。">
+              <div className="grid gap-2 md:grid-cols-2">
+                {([
+                  ["sync_webdav_password", "WebDAV 密码"],
+                  ["sync_s3_access_key", "S3 Access Key"],
+                  ["sync_s3_secret_key", "S3 Secret Key"],
+                  ["sync_github_token", "GitHub Token"],
+                  ["sync_passphrase", "加密口令"],
+                ] as const).map(([name, label]) => (
+                  <input key={name} type="password" value={secrets[name]} placeholder={label} onChange={(e) => setSecrets((current) => ({ ...current, [name]: e.target.value }))} className={inputCls} />
+                ))}
+              </div>
+            </SettingRow>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button type="button" onClick={() => void handleSaveSecrets()} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">保存凭据</button>
+              <button type="button" onClick={() => void handleSyncTest()} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">测试连接</button>
+              <button type="button" onClick={() => void handleSyncUpload()} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">立即上传</button>
+              <button type="button" onClick={() => void handleSyncDownload()} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">下载并恢复</button>
+              {syncMessage && <span className="text-xs text-emerald-600">{syncMessage}</span>}
+            </div>
+            <p className="text-xs text-text-secondary">
+              上次同步：{sync?.last_sync_at ?? "无"} · 版本 {sync?.last_version ?? "—"} · 方向 {sync?.last_direction ?? "—"}
+            </p>
+            {syncRuns.length > 0 && (
+              <div className="space-y-1 text-xs text-text-secondary">
+                {syncRuns.slice(0, 5).map((run) => (
+                  <p key={run.id}>{run.started_at.slice(0, 19)} · {run.direction} · {run.status}{run.error ? ` · ${run.error}` : ""}</p>
+                ))}
+              </div>
+            )}
+          </SettingsCard>
           <SettingsCard title="设置备份" description="导出或导入 OpenTalos 应用设置。">
             <div className="mt-3 flex flex-wrap gap-2">
               <button

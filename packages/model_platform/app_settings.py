@@ -92,7 +92,7 @@ SETTINGS_SPEC: dict[str, SettingSpec] = {
     "session_terminal_command": SettingSpec("str", "", max_length=500),
     "gpu_rendering": SettingSpec("bool", True),
     # models / display (015 US3)
-    "provider_in_model_names": SettingSpec("bool", False),
+    "provider_in_model_names": SettingSpec("bool", True),
     "bare_model_ids": SettingSpec("bool", False),
     "provider_first": SettingSpec("bool", False),
     "model_card_details": SettingSpec("enum", "full", ("compact", "full")),
@@ -412,16 +412,9 @@ class AppSettingsStore:
         return replaced
 
     def effective_proxy(self) -> str | None:
-        settings = self.get()
-        active = str(settings.get("active_named_proxy") or "").strip()
-        if active:
-            for item in json.loads(settings.get("named_proxies") or "[]"):
-                if isinstance(item, dict) and item.get("name") == active:
-                    return str(item.get("url") or "") or None
-        proxy = str(settings.get("proxy") or "").strip()
-        if not proxy or proxy == "direct":
-            return None
-        return proxy
+        from model_platform.proxy_policy import proxy_for
+
+        return proxy_for("global", self.get())
 
     def shortcut_status(self) -> str:
         """Read-only registration result written by the desktop shortcut layer."""
