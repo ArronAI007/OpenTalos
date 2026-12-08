@@ -7,6 +7,7 @@ export function ManagementPageHeader({
   description?: string;
   actions?: ReactNode;
 }) {
+  if (!description && !actions) return null;
   return (
     <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
