@@ -242,6 +242,14 @@ class ControlPlaneStore:
             ).fetchall()
         return [_account_row(row) for row in rows]
 
+    def export_accounts(self) -> list[dict[str, Any]]:
+        """Full account rows including API keys, for encrypted backups only."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM control_provider_accounts ORDER BY created_at"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def get_account(self, account_id: str) -> dict[str, Any] | None:
         with self._connect() as connection:
             row = connection.execute(
