@@ -619,7 +619,12 @@ export default function UsagePage() {
           <button type="button" onClick={() => void downloadUsageCsv(csvOptions).catch((reason) => setError(reason instanceof Error ? reason.message : "导出失败"))} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">导出 CSV</button>
         </div>
 
-        <p className="mb-2 text-xs text-text-secondary">统计网关调用与会话日志调用；被拒绝的请求计入请求数，但不计费。</p>
+        <p className="mb-2 text-xs text-text-secondary">
+          {(requestSummary?.gateway_requests ?? 0) > 0
+            ? `数据源：Gateway ${requestSummary?.gateway_requests ?? 0} 条 · 会话日志 ${requestSummary?.session_requests ?? 0} 条`
+            : `数据源：会话日志 ${requestSummary?.session_requests ?? 0} 条（未经过 Gateway）`}
+          ；被拒绝的请求计入请求数，但不计费。
+        </p>
         <div className="mb-3 grid overflow-hidden rounded-lg border border-border bg-surface sm:grid-cols-2 xl:grid-cols-5">
           <div className="px-4 py-4">
             <p className="text-xs text-text-secondary" title="输入 + 输出 + 缓存读取（含缓存）">Token（含缓存）</p>
@@ -832,8 +837,8 @@ export default function UsagePage() {
 
         <div className="mb-3 grid gap-2 sm:grid-cols-3">
           <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary">全部请求</p><p className="mt-1 text-xl font-semibold">{requestSummary?.requests ?? 0}</p><p className="text-xs text-text-secondary">{formatNumber((requestSummary?.input_tokens ?? 0) + (requestSummary?.output_tokens ?? 0))} 计费 token（不含缓存）</p></div>
-          <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary">经过 Gateway</p><p className="mt-1 text-xl font-semibold">{requestSummary?.gateway_requests ?? 0}</p><p className="text-xs text-text-secondary">OpenTalos 账本</p></div>
-          <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary">不经过 Gateway</p><p className="mt-1 text-xl font-semibold">{requestSummary?.session_requests ?? 0}</p><p className="text-xs text-text-secondary">Codex / Claude / Pi 会话日志</p></div>
+          <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary" title="本机 OpenTalos API 调用，计入 Gateway 账本">经过 Gateway</p><p className="mt-1 text-xl font-semibold">{requestSummary?.gateway_requests ?? 0}</p><p className="text-xs text-text-secondary">OpenTalos 账本</p></div>
+          <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary" title="Codex / Claude / Pi 的本地会话日志，未调用 Gateway">不经过 Gateway</p><p className="mt-1 text-xl font-semibold">{requestSummary?.session_requests ?? 0}</p><p className="text-xs text-text-secondary">Codex / Claude / Pi 会话日志</p></div>
         </div>
 
         <div className="mb-3 grid gap-2 lg:grid-cols-2">
