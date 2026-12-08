@@ -182,10 +182,6 @@ export default function MCPPage() {
 
   return (
     <section className="p-6">
-      <p className="mb-4 text-sm text-text-secondary">
-        连接外部 MCP（Model Context Protocol）server，把它暴露的工具接入 agent 的工具集。
-      </p>
-
       <div className="mb-6 rounded-xl border border-border bg-surface p-4">
         <h2 className="mb-3 text-sm font-medium">常用 MCP</h2>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

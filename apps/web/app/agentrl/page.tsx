@@ -190,10 +190,6 @@ export default function AgentRLPage() {
           )}
         </div>
       )}
-      <p className="mb-4 text-sm text-text-secondary">
-        在 Qwen3-0.6B 上跑一次真实的 SFT→GRPO 训练演示（CPU，分钟级，规模很小——仅用于展示流程）。
-      </p>
-
       <div className="mb-6 rounded-xl border border-border bg-surface p-4">
         <h2 className="mb-3 text-sm font-medium">训练配置</h2>
         <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">

@@ -55,11 +55,6 @@ export default function RunsPage() {
   return (
     <section className="p-6">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-3xl text-sm text-text-secondary">
-          运行记录展示 OpenTalos Agent 的执行 trace，用于排查步骤、工具调用和耗时；
-          这里出现的 Token/成本是 trace 诊断值，不是 Provider 账单。模型调用与费用请以
-          Gateway 账本为准。
-        </p>
         <Link
           href="/usage"
           className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar"
