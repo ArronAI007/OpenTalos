@@ -548,7 +548,7 @@ def create_app(
     )
     web_fetch = WebFetchService(privacy=privacy_engine)
     runtime.add_extra_tools([WebFetchTool(web_fetch)])
-    if search_key_store.list_keys("tavily"):
+    if search_key_store.list_keys():
         rotating_search = RotatingTavilyClient(search_key_store)
         runtime.add_extra_tools(
             [WebSearchTool(rotating_search), WebExtractorTool(rotating_search)]

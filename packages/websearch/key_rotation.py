@@ -13,7 +13,7 @@ import httpx
 from pydantic import ValidationError
 
 from .client import WebSearchServiceError
-from .models import ExtractResponse, SearchResponse
+from .models import ExtractResponse, SearchResponse, SearchResult
 
 
 _SCHEMA = """
@@ -204,6 +204,12 @@ class SearchKeyStore:
         return connection
 
 
+class _RetryKey(RuntimeError):
+    def __init__(self, error: Exception) -> None:
+        super().__init__(str(error))
+        self.error = error
+
+
 class RotatingTavilyClient:
     def __init__(
         self,
@@ -218,11 +224,107 @@ class RotatingTavilyClient:
         self._client = client or httpx.AsyncClient(timeout=timeout)
 
     async def search(self, query: str, *, max_results: int = 5) -> SearchResponse:
-        data = await self._request("/search", {"query": query, "max_results": max_results})
+        last_error: Exception | None = None
         try:
+            data = await self._request(
+                "/search", {"query": query, "max_results": max_results}
+            )
             return SearchResponse.model_validate(data)
+        except SearchKeysExhaustedError as error:
+            last_error = error
         except ValidationError as error:
-            raise WebSearchServiceError(f"Unexpected search response shape: {error}") from error
+            raise WebSearchServiceError(
+                f"Unexpected search response shape: {error}"
+            ) from error
+        excluded: set[str] = set()
+        for provider in ("brave", "exa"):
+            while True:
+                try:
+                    key = self._store.select_key(provider, exclude_ids=excluded)
+                except SearchKeysExhaustedError:
+                    break
+                excluded.add(key["id"])
+                try:
+                    return await self._search_with(provider, key, query, max_results)
+                except _RetryKey as error:
+                    last_error = error.error
+                    continue
+                except WebSearchServiceError:
+                    raise
+        raise SearchKeysExhaustedError(
+            f"all search keys failed; last error: {last_error}"
+            if last_error
+            else "no search keys"
+        )
+
+    async def _search_with(
+        self, provider: str, key: dict[str, Any], query: str, max_results: int
+    ) -> SearchResponse:
+        if provider == "tavily":
+            data = await self._request("/search", {"query": query, "max_results": max_results})
+            try:
+                return SearchResponse.model_validate(data)
+            except ValidationError as error:
+                raise WebSearchServiceError(f"Unexpected search response shape: {error}") from error
+        try:
+            if provider == "brave":
+                response = await self._client.get(
+                    "https://api.search.brave.com/res/v1/web/search",
+                    params={"q": query, "count": max_results},
+                    headers={"X-Subscription-Token": key["api_key"], "Accept": "application/json"},
+                )
+            elif provider == "exa":
+                response = await self._client.post(
+                    "https://api.exa.ai/search",
+                    json={"query": query, "numResults": max_results, "contents": {"text": True}},
+                    headers={"x-api-key": key["api_key"], "Content-Type": "application/json"},
+                )
+            else:
+                raise WebSearchServiceError(f"unsupported search provider: {provider}")
+        except httpx.HTTPError as error:
+            self._store.mark_failure(key["id"], str(error))
+            raise _RetryKey(WebSearchServiceError(str(error))) from error
+        self._check_response(key, response)
+        self._store.mark_success(key["id"])
+        payload = response.json()
+        if provider == "brave":
+            results = [
+                SearchResult(
+                    title=str(item.get("title", "")),
+                    url=str(item.get("url", "")),
+                    content=str(item.get("description", "")),
+                    score=1.0,
+                )
+                for item in (payload.get("web") or {}).get("results", [])
+            ]
+        else:
+            results = [
+                SearchResult(
+                    title=str(item.get("title", "")),
+                    url=str(item.get("url", "")),
+                    content=str(item.get("text") or item.get("summary") or ""),
+                    score=float(item.get("score") or 1.0),
+                )
+                for item in payload.get("results", [])
+            ]
+        return SearchResponse(query=query, results=results[:max_results])
+
+    def _check_response(self, key: dict[str, Any], response: httpx.Response) -> None:
+        if response.status_code in {401, 403, 429}:
+            self._store.mark_refused(
+                key["id"],
+                status_code=response.status_code,
+                cooldown_seconds=300 if response.status_code == 429 else 60,
+            )
+            raise _RetryKey(
+                WebSearchServiceError(f"search key refused with HTTP {response.status_code}")
+            )
+        if response.status_code >= 500:
+            self._store.mark_failure(key["id"], response.text)
+            raise _RetryKey(WebSearchServiceError(response.text))
+        if response.status_code >= 400:
+            self._store.mark_failure(key["id"], response.text)
+            raise WebSearchServiceError(response.text)
 
     async def extract(self, urls: list[str]) -> ExtractResponse:
         data = await self._request("/extract", {"urls": urls})

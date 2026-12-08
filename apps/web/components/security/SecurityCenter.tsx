@@ -105,7 +105,7 @@ export function SecurityCenter({
     models: "",
     daily: "",
   });
-  const [searchDraft, setSearchDraft] = useState({ name: "", key: "" });
+  const [searchDraft, setSearchDraft] = useState({ provider: "tavily", name: "", key: "" });
   const [pluginPath, setPluginPath] = useState("");
   const [pluginRepository, setPluginRepository] = useState("");
   const [discoveredPlugins, setDiscoveredPlugins] = useState<DiscoveredPlugin[]>([]);
@@ -763,7 +763,17 @@ export function SecurityCenter({
               </div>
             ))}
           </div>
-          <div className="grid gap-2 sm:grid-cols-[180px_1fr_auto]">
+          <div className="grid gap-2 sm:grid-cols-[120px_180px_1fr_auto]">
+            <select
+              value={searchDraft.provider}
+              onChange={(event) => setSearchDraft({ ...searchDraft, provider: event.target.value })}
+              className="rounded-lg border border-border px-2 py-1.5 text-sm"
+              aria-label="搜索 Provider"
+            >
+              <option value="tavily">Tavily</option>
+              <option value="brave">Brave</option>
+              <option value="exa">Exa</option>
+            </select>
             <input
               value={searchDraft.name}
               onChange={(event) =>
@@ -777,7 +787,7 @@ export function SecurityCenter({
               onChange={(event) =>
                 setSearchDraft({ ...searchDraft, key: event.target.value })
               }
-              placeholder="Tavily API Key"
+              placeholder={`${searchDraft.provider} API Key`}
               type="password"
               className="min-w-0 rounded-lg border border-border px-3 py-1.5 text-sm"
             />
@@ -786,12 +796,12 @@ export function SecurityCenter({
               onClick={() =>
                 void run(async () => {
                   const created = await createSearchKey({
-                    provider: "tavily",
+                    provider: searchDraft.provider,
                     name: searchDraft.name,
                     api_key: searchDraft.key,
                   });
                   setSearchKeys((current) => [created, ...current]);
-                  setSearchDraft({ name: "", key: "" });
+                  setSearchDraft({ provider: searchDraft.provider, name: "", key: "" });
                 }, "搜索 Key 已保存")
               }
               disabled={busy || !searchDraft.name || !searchDraft.key}
