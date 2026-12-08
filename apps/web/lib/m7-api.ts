@@ -5,6 +5,7 @@ export interface PrivacySettings {
   enabled: boolean;
   fail_closed: boolean;
   placeholder_ttl_seconds: number;
+  never_mask: string[];
 }
 
 export interface PrivacyRule {

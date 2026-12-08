@@ -250,6 +250,27 @@ export function SecurityCenter({
             </label>
           </div>
 
+          <label className="block text-sm">
+            <span className="font-medium">永不脱敏的值</span>
+            <span className="ml-2 text-xs text-text-secondary">每行一个；匹配到时保持原样</span>
+            <textarea
+              value={privacy.never_mask.join("\n")}
+              onChange={(event) =>
+                setPrivacy({ ...privacy, never_mask: event.target.value.split("\n") })
+              }
+              onBlur={() =>
+                void run(async () => {
+                  setPrivacy(
+                    await updatePrivacySettings({ never_mask: privacy.never_mask })
+                  );
+                })
+              }
+              rows={3}
+              placeholder="例如：example.com 的测试邮箱、公开文档里的示例 Key"
+              className="mt-1 w-full rounded-lg border border-border px-2 py-1.5 font-mono text-xs"
+            />
+          </label>
+
           <div>
             <h2 className="mb-2 text-sm font-medium">规则</h2>
             <div className="space-y-1">

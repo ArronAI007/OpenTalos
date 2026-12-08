@@ -431,7 +431,18 @@ export function AgentPlatformPanel({
                   </div>
                   <p className="mt-1 break-words text-sm text-text-secondary">
                     {selected.compatibility_path}
-                  </p>
+                  </p>                  {!selected.installed && selected.install_hint && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(selected.install_hint);
+                        setNotice("安装命令已复制");
+                      }}
+                      className="mt-3 rounded-lg border border-border px-2.5 py-1 text-xs hover:bg-sidebar"
+                    >
+                      复制安装命令
+                    </button>
+                  )}
                   <dl className="mt-3 grid gap-2 text-xs text-text-secondary sm:grid-cols-2">
                     <div>
                       <dt className="font-medium text-text">配置位置</dt>

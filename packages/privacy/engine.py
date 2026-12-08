@@ -97,6 +97,13 @@ class PrivacyEngine:
         rules: list[PrivacyRule],
     ) -> MaskResult:
         result = MaskResult(text=text)
+        never = self._settings().get("never_mask", [])
+        protected: dict[str, str] = {}
+        for index, value in enumerate(never):
+            if value and value in result.text:
+                token = f"__OPENTALOS_NEVER_{index}__"
+                result.text = result.text.replace(value, token)
+                protected[token] = value
         for rule in rules:
             matches = list(re.finditer(rule.pattern, result.text, re.DOTALL))
             if not matches:
@@ -172,6 +179,8 @@ class PrivacyEngine:
                 placeholder=result.placeholders[rule.id],
                 details={"count": len(values)},
             )
+        for token, value in protected.items():
+            result.text = result.text.replace(token, value)
         return result
 
     def mask_payload(
@@ -234,6 +243,7 @@ class PrivacyEngine:
                 "enabled": True,
                 "fail_closed": self.fail_closed,
                 "placeholder_ttl_seconds": self.placeholder_ttl_seconds,
+                "never_mask": [],
             }
         settings = self._settings_loader()
         self.fail_closed = bool(settings.get("fail_closed", self.fail_closed))

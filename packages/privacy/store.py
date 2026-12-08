@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS privacy_settings (
   enabled INTEGER NOT NULL DEFAULT 0,
   fail_closed INTEGER NOT NULL DEFAULT 1,
   placeholder_ttl_seconds INTEGER NOT NULL DEFAULT 86400,
+  never_mask TEXT NOT NULL DEFAULT '[]',
   updated_at TEXT NOT NULL
 );
 """
@@ -149,6 +150,14 @@ class PrivacyStore:
                 " VALUES (1, 0, 1, 86400, ?)",
                 (_now(),),
             )
+            columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(privacy_settings)")
+            }
+            if "never_mask" not in columns:
+                connection.execute(
+                    "ALTER TABLE privacy_settings ADD COLUMN never_mask TEXT NOT NULL DEFAULT '[]'"
+                )
 
     def list_rules(self) -> list[PrivacyRule]:
         with self._connect() as connection:
@@ -342,6 +351,11 @@ class PrivacyStore:
         value = dict(row)
         value["enabled"] = bool(value["enabled"])
         value["fail_closed"] = bool(value["fail_closed"])
+        try:
+            parsed = json.loads(value.get("never_mask") or "[]")
+        except json.JSONDecodeError:
+            parsed = []
+        value["never_mask"] = [str(item) for item in parsed] if isinstance(parsed, list) else []
         return value
 
     def update_settings(
@@ -350,6 +364,7 @@ class PrivacyStore:
         enabled: bool | None = None,
         fail_closed: bool | None = None,
         placeholder_ttl_seconds: int | None = None,
+        never_mask: list[str] | None = None,
     ) -> dict[str, Any]:
         current = self.get_settings()
         ttl = (
@@ -359,14 +374,30 @@ class PrivacyStore:
         )
         if ttl < 1:
             raise ValueError("placeholder TTL must be positive")
+        if never_mask is not None:
+            cleaned = []
+            for item in never_mask:
+                text = str(item).strip()
+                if not text:
+                    continue
+                if len(text) > 200:
+                    raise ValueError("never-mask values must be at most 200 characters")
+                if text not in cleaned:
+                    cleaned.append(text)
+            if len(cleaned) > 100:
+                raise ValueError("at most 100 never-mask values are allowed")
+            stored_never = cleaned
+        else:
+            stored_never = current.get("never_mask", [])
         with self._connect() as connection:
             connection.execute(
                 "UPDATE privacy_settings SET enabled = ?, fail_closed = ?,"
-                " placeholder_ttl_seconds = ?, updated_at = ? WHERE id = 1",
+                " placeholder_ttl_seconds = ?, never_mask = ?, updated_at = ? WHERE id = 1",
                 (
                     int(current["enabled"] if enabled is None else enabled),
                     int(current["fail_closed"] if fail_closed is None else fail_closed),
                     ttl,
+                    json.dumps(stored_never, ensure_ascii=False),
                     _now(),
                 ),
             )

@@ -26,6 +26,7 @@ class PrivacySettingsBody(BaseModel):
     enabled: bool | None = None
     fail_closed: bool | None = None
     placeholder_ttl_seconds: int | None = Field(default=None, ge=1)
+    never_mask: list[str] | None = Field(default=None, max_length=100)
 
 
 class PrivacyRuleBody(BaseModel):

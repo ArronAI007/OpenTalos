@@ -122,6 +122,20 @@ async def check_usage_alerts(
             )
             if alert:
                 created.append(alert)
+            limit = float(quota.get("limit_value") or 0)
+            remaining = float(quota.get("remaining") or 0)
+            if limit > 0 and remaining / limit >= 0.7:
+                reset_day = str(reset_at)[:10]
+                alert = control.create_usage_alert(
+                    dedupe_key=f"unused:{quota['id']}:{reset_day}",
+                    severity="warning",
+                    message=(
+                        f"{quota['account_id']} 的 {quota['window_name']} 将在 "
+                        f"{lead_hours} 小时内重置，仍有 {remaining / limit * 100:.0f}% 未使用"
+                    ),
+                )
+                if alert:
+                    created.append(alert)
 
     if settings.get("task_done_reminder"):
         delay = int(settings.get("task_done_delay_minutes") or 0)

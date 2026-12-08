@@ -1263,6 +1263,11 @@ const EN: Record<string, string> = {
   "页": "page",
   "次": " times",
   "个": "",
+  "安装命令已复制": "Install command copied",
+  "永不脱敏的值": "Never mask",
+  "每行一个；匹配到时保持原样": "One per line; matching values stay unchanged",
+  "例如：example.com 的测试邮箱、公开文档里的示例 Key": "e.g. test emails at example.com, sample keys in public docs",
+  "复制安装命令": "Copy install command",
   "· 无技能限定": "· No skill restrictions",
 
   "没有匹配的 Agent，试试清除搜索。": "No matching Agents; clear the search.",
