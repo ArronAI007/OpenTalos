@@ -1263,6 +1263,8 @@ const EN: Record<string, string> = {
   "页": "page",
   "次": " times",
   "个": "",
+  "跳至": "Go to",
+  "跳转": "Go",
   "页 · 共": " · ",
   "分钟": "min",
   "当日请求数": "Requests",

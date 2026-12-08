@@ -75,6 +75,7 @@ export default function UsagePage() {
   const [customEnd, setCustomEnd] = useState("");
   const [requestOffset, setRequestOffset] = useState(0);
   const REQUEST_PAGE_SIZE = 5;
+  const [requestJump, setRequestJump] = useState("");
   const [requestTick, setRequestTick] = useState(0);
   const [usageTab, setUsageTab] = useState<"overview" | "requests" | "sessions" | "context">("overview");
   const [refreshSeconds, setRefreshSeconds] = useState(5);
@@ -328,6 +329,21 @@ export default function UsagePage() {
   }, [requestPeriod, customStart, customEnd, dayStart, requestStatus, requestAgent, requestModel, requestOffset, requestTick, refreshTick, usageTab]);
 
   const requestRows = requestPage?.requests ?? [];
+  const requestTotal = requestPage?.total ?? 0;
+  const requestPageCount = Math.max(1, Math.ceil(requestTotal / REQUEST_PAGE_SIZE));
+  const requestCurrentPage = Math.floor(requestOffset / REQUEST_PAGE_SIZE) + 1;
+  const requestPageNumbers = (() => {
+    const pages = new Set<number>([1, requestPageCount]);
+    for (let page = requestCurrentPage - 1; page <= requestCurrentPage + 1; page += 1) {
+      if (page >= 1 && page <= requestPageCount) pages.add(page);
+    }
+    return [...pages].sort((a, b) => a - b);
+  })();
+  const goToRequestPage = (page: number) => {
+    const target = Math.min(Math.max(1, page), requestPageCount);
+    setRequestOffset((target - 1) * REQUEST_PAGE_SIZE);
+    setRequestJump("");
+  };
   const requestSummary = report?.summary ?? requestPage?.summary;
   const seriesRows = report?.hourly_series ?? [];
   const seriesGroup = (row: (typeof seriesRows)[number]) =>
@@ -944,9 +960,40 @@ export default function UsagePage() {
             </p>
           )}
           <div className="flex items-center justify-between border-t border-border px-4 py-2 text-xs text-text-secondary">
-            <button type="button" onClick={() => setRequestOffset(Math.max(0, requestOffset - REQUEST_PAGE_SIZE))} disabled={requestOffset === 0} className="rounded border border-border px-2 py-1 disabled:opacity-40">较新</button>
-            <span>第 {requestOffset + 1}-{Math.min(requestOffset + REQUEST_PAGE_SIZE, requestPage?.total ?? 0)} 条，共 {requestPage?.total ?? 0} 条</span>
-            <button type="button" onClick={() => setRequestOffset(requestOffset + REQUEST_PAGE_SIZE)} disabled={(requestPage?.total ?? 0) <= requestOffset + REQUEST_PAGE_SIZE} className="rounded border border-border px-2 py-1 disabled:opacity-40">较早</button>
+            <button type="button" onClick={() => goToRequestPage(requestCurrentPage - 1)} disabled={requestCurrentPage === 1} className="rounded border border-border px-2 py-1 disabled:opacity-40">上一页</button>
+            {requestPageNumbers.map((page, index) => {
+              const previous = requestPageNumbers[index - 1];
+              return (
+                <span key={page} className="flex items-center gap-1">
+                  {previous !== undefined && page - previous > 1 && <span className="text-text-secondary">…</span>}
+                  <button
+                    type="button"
+                    onClick={() => goToRequestPage(page)}
+                    className={`min-w-7 rounded border px-2 py-1 ${page === requestCurrentPage ? "border-accent text-accent" : "border-border hover:bg-sidebar"}`}
+                  >
+                    {page}
+                  </button>
+                </span>
+              );
+            })}
+            <button type="button" onClick={() => goToRequestPage(requestCurrentPage + 1)} disabled={requestCurrentPage >= requestPageCount} className="rounded border border-border px-2 py-1 disabled:opacity-40">下一页</button>
+            <span className="text-text-secondary">第 {requestOffset + 1}-{Math.min(requestOffset + REQUEST_PAGE_SIZE, requestTotal)} 条，共 {requestTotal} 条</span>
+            <label className="flex items-center gap-1">
+              跳至
+              <input
+                type="number"
+                min={1}
+                max={requestPageCount}
+                value={requestJump}
+                onChange={(event) => setRequestJump(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") goToRequestPage(Number(requestJump) || 1);
+                }}
+                className="h-7 w-12 rounded border border-border bg-surface px-1 text-center"
+              />
+              页
+              <button type="button" onClick={() => goToRequestPage(Number(requestJump) || 1)} className="rounded border border-border px-2 py-1 hover:bg-sidebar">跳转</button>
+            </label>
           </div>
         </div>
       </div>
