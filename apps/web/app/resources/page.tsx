@@ -127,6 +127,10 @@ export default function ResourcesPage() {
   const [backupsOpen, setBackupsOpen] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
+  const [syncResult, setSyncResult] = useState<{
+    synced: number;
+    errors: Array<{ item_id: string; agent_id: string; error: string }>;
+  } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -220,19 +224,20 @@ export default function ResourcesPage() {
   ]);
 
   const syncAllLibrary = async () => {
+    const confirmed = window.confirm(
+      "同步会把资源库中的绑定写入各 Agent 配置，可能覆盖已托管的配置段。继续？"
+    );
+    if (!confirmed) return;
     setSyncBusy(true);
     setNotice(null);
+    setSyncResult(null);
     try {
       const result = await syncAgentLibrary();
       const refreshed = await listAgentLibrary();
       setLibrary(refreshed);
-      const message = `已同步 ${result.synced} 个资源绑定`;
-      if (result.errors.length > 0) {
-        setError(
-          `${message}，${result.errors.length} 个失败：${result.errors[0].error}`
-        );
-      } else {
-        setNotice(message);
+      setSyncResult(result);
+      if (result.errors.length === 0) {
+        setNotice(`已同步 ${result.synced} 个资源绑定`);
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "同步资源失败");
@@ -424,6 +429,26 @@ export default function ResourcesPage() {
       />
 
       {notice && <p className="mb-3 text-sm text-emerald-600">{notice}</p>}
+      {syncResult && syncResult.errors.length > 0 && (
+        <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+          <p className="font-medium">已同步 {syncResult.synced} 个绑定，{syncResult.errors.length} 个失败</p>
+          <ul className="mt-1 space-y-0.5">
+            {syncResult.errors.slice(0, 5).map((item) => (
+              <li key={`${item.agent_id}:${item.item_id}`}>
+                {item.agent_id} · {item.error}
+              </li>
+            ))}
+            {syncResult.errors.length > 5 && <li>…还有 {syncResult.errors.length - 5} 个</li>}
+          </ul>
+          <button
+            type="button"
+            onClick={() => void syncAllLibrary()}
+            className="mt-2 rounded border border-amber-400 bg-white px-2 py-0.5 hover:bg-amber-100"
+          >
+            重试
+          </button>
+        </div>
+      )}
 
       {backupsOpen && (
         <BackupsPanel
@@ -443,6 +468,7 @@ export default function ResourcesPage() {
               <button
                 type="button"
                 onClick={() => setShowEmptySections((open) => !open)}
+                aria-expanded={showEmptySections}
                 className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] text-text-secondary hover:bg-surface"
               >
                 <span>未发现资源</span>
@@ -805,7 +831,8 @@ function NavGroup({
             key={item.id}
             type="button"
             onClick={() => onSelect(item.id)}
-            className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm ${
+            aria-current={active === item.id ? "page" : undefined}
+            className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent/50 ${
               active === item.id
                 ? "bg-surface font-medium text-text shadow-sm"
                 : "text-text-secondary hover:bg-surface hover:text-text"
@@ -834,6 +861,11 @@ function AgentsPanel({
   localResources: AgentLocalResource[];
   query: string;
 }) {
+  const [typeFilter, setTypeFilter] = useState<"all" | "external" | "custom">("all");
+  const [configFilter, setConfigFilter] = useState<"all" | "configured" | "unconfigured">("all");
+  const [sortBy, setSortBy] = useState<"name" | "version" | "resources">("name");
+  const [view, setView] = useState<"cards" | "list">("cards");
+
   const items = [
     ...agents.map((agent) => ({
       id: agent.id,
@@ -841,12 +873,11 @@ function AgentsPanel({
       version: agent.version,
       description: agent.compatibility_path,
       capabilities: agent.capabilities,
-      resourceCount: localResources.filter(
-        (item) => item.agent_id === agent.id
-      ).length,
+      resourceCount: localResources.filter((item) => item.agent_id === agent.id).length,
       external: true,
       configured: agent.configuration_ready && Boolean(agent.binding),
       canConfigure: agent.supports_configuration,
+      path: agent.config_path ?? agent.install_path ?? "",
     })),
     ...customAgents.map((agent) => ({
       id: agent.id,
@@ -858,88 +889,182 @@ function AgentsPanel({
       external: false,
       configured: false,
       canConfigure: false,
+      path: "",
     })),
-  ].filter(
-    (agent) =>
-      !query ||
-      `${agent.name} ${agent.description} ${agent.capabilities.join(" ")}`
+  ]
+    .filter((agent) => {
+      if (!query) return true;
+      return `${agent.name} ${agent.description} ${agent.capabilities.join(" ")} ${agent.path}`
         .toLowerCase()
-        .includes(query)
-  );
+        .includes(query);
+    })
+    .filter((agent) => typeFilter === "all" || (typeFilter === "external" ? agent.external : !agent.external))
+    .filter((agent) => {
+      if (configFilter === "all") return true;
+      return configFilter === "configured" ? agent.configured : !agent.configured;
+    })
+    .sort((left, right) => {
+      if (sortBy === "resources") return right.resourceCount - left.resourceCount;
+      if (sortBy === "version") return (right.version ?? "").localeCompare(left.version ?? "");
+      return left.name.localeCompare(right.name);
+    });
 
   if (items.length === 0) {
-    return <EmptyState title="没有匹配的 Agent" />;
+    return (
+      <EmptyState
+        title={query ? "没有匹配的 Agent" : "还没有可管理的 Agent"}
+        description={query ? "试试清除搜索或放宽筛选条件。" : "先到 Agent 页面发现本机安装的 Agent。"}
+        action={
+          query ? undefined : (
+            <Link href="/agents" className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar">
+              去发现 Agent
+            </Link>
+          )
+        }
+      />
+    );
+  }
+
+  const toolbar = (
+    <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+      <select
+        value={typeFilter}
+        onChange={(event) => setTypeFilter(event.target.value as typeof typeFilter)}
+        className="rounded-lg border border-border bg-surface px-2 py-1 text-xs"
+        aria-label="Agent 类型"
+      >
+        <option value="all">全部类型</option>
+        <option value="external">本机 Agent</option>
+        <option value="custom">OpenTalos 自建</option>
+      </select>
+      <select
+        value={configFilter}
+        onChange={(event) => setConfigFilter(event.target.value as typeof configFilter)}
+        className="rounded-lg border border-border bg-surface px-2 py-1 text-xs"
+        aria-label="配置状态"
+      >
+        <option value="all">全部状态</option>
+        <option value="configured">已配置</option>
+        <option value="unconfigured">未配置</option>
+      </select>
+      <select
+        value={sortBy}
+        onChange={(event) => setSortBy(event.target.value as typeof sortBy)}
+        className="rounded-lg border border-border bg-surface px-2 py-1 text-xs"
+        aria-label="排序"
+      >
+        <option value="name">按名称</option>
+        <option value="version">按版本</option>
+        <option value="resources">按资源数</option>
+      </select>
+      <span className="flex-1" />
+      <div className="flex rounded-lg border border-border p-0.5">
+        {(["cards", "list"] as const).map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            onClick={() => setView(mode)}
+            aria-pressed={view === mode}
+            className={`rounded px-2 py-0.5 text-xs ${view === mode ? "bg-sidebar text-text" : "text-text-secondary hover:text-text"}`}
+          >
+            {mode === "cards" ? "卡片" : "列表"}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const actions = (agent: (typeof items)[number]) => (
+    <div className="flex shrink-0 gap-1">
+      {agent.external && agent.canConfigure && (
+        <Link
+          href={`/agents?focus=${encodeURIComponent(agent.id)}`}
+          className="rounded border border-border px-2 py-0.5 text-[11px] hover:bg-sidebar"
+        >
+          配置
+        </Link>
+      )}
+      <Link href="/agents" className="rounded border border-border px-2 py-0.5 text-[11px] hover:bg-sidebar">
+        详情
+      </Link>
+    </div>
+  );
+
+  if (view === "list") {
+    return (
+      <div>
+        {toolbar}
+        <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
+          {items.map((agent) => (
+            <div key={`${agent.external ? "external" : "custom"}:${agent.id}`} className="flex items-center gap-3 px-4 py-2 text-sm">
+              <TerminalIcon width={15} height={15} className="shrink-0 text-text-secondary" />
+              <span data-no-i18n className="min-w-0 flex-1 truncate font-medium">{agent.name}</span>
+              <span className="shrink-0 text-[11px] text-text-secondary">
+                {agent.version ? `v${agent.version}` : agent.external ? "本机" : "自建"}
+              </span>
+              <span className={`shrink-0 text-[11px] ${agent.external && agent.configured ? "text-emerald-600" : "text-amber-600"}`}>
+                {agent.external ? (agent.configured ? "已配置" : "未配置") : "自建"}
+              </span>
+              <span className="hidden w-24 shrink-0 text-right text-[11px] text-text-secondary md:inline">
+                {agent.resourceCount > 0 ? `${agent.resourceCount} 资源` : ""}
+              </span>
+              {actions(agent)}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
   }
 
   return (
-    <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-      {items.map((agent) => (
-        <div
-          key={`${agent.external ? "external" : "custom"}:${agent.id}`}
-          className="flex h-full flex-col rounded-lg border border-border bg-surface p-4 hover:border-text-secondary"
-        >
-          <div className="flex items-start gap-2">
-            <TerminalIcon width={16} height={16} className="mt-0.5 shrink-0 text-text-secondary" />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <Link
-                  href="/agents"
-                  data-no-i18n
-                  className="min-w-0 truncate text-sm font-medium hover:underline"
-                >
-                  {agent.name}
-                </Link>
-                {agent.version ? (
-                  <span className="shrink-0 text-[11px] text-text-secondary">v{agent.version}</span>
-                ) : (
-                  <span className="shrink-0 rounded-full bg-sidebar px-1.5 py-0.5 text-[10px] text-text-secondary">
-                    {agent.external ? "本机" : "自建"}
-                  </span>
-                )}
-              </div>
-              <div className="mt-1 flex items-center gap-2 text-[10px] text-text-secondary">
-                {agent.external ? (
-                  <span className={agent.configured ? "text-emerald-600" : "text-amber-600"}>
-                    {agent.configured ? "已配置" : "未配置"}
-                  </span>
-                ) : (
-                  <span>OpenTalos 自建</span>
-                )}
-                {agent.resourceCount > 0 && <span>{agent.resourceCount} 个本地资源</span>}
-              </div>
-            </div>
-          </div>
-          <p
-            data-no-i18n
-            title={agent.description}
-            className="mt-2 line-clamp-2 min-h-8 text-xs text-text-secondary"
+    <div>
+      {toolbar}
+      <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+        {items.map((agent) => (
+          <div
+            key={`${agent.external ? "external" : "custom"}:${agent.id}`}
+            className="flex h-full flex-col rounded-lg border border-border bg-surface p-4 hover:border-text-secondary"
           >
-            {agent.description}
-          </p>
-          <div className="mt-auto flex items-end justify-between gap-2 pt-2">
-            <p className="min-w-0 truncate text-[11px] text-text-secondary">
-              {agent.capabilities.slice(0, 3).join(" · ")}
-              {agent.capabilities.length > 3 ? ` +${agent.capabilities.length - 3}` : ""}
+            <div className="flex items-start gap-2">
+              <TerminalIcon width={16} height={16} className="mt-0.5 shrink-0 text-text-secondary" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <Link href="/agents" data-no-i18n className="min-w-0 truncate text-sm font-medium hover:underline">
+                    {agent.name}
+                  </Link>
+                  {agent.version ? (
+                    <span className="shrink-0 text-[11px] text-text-secondary">v{agent.version}</span>
+                  ) : (
+                    <span className="shrink-0 rounded-full bg-sidebar px-1.5 py-0.5 text-[10px] text-text-secondary">
+                      {agent.external ? "本机" : "自建"}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1 flex items-center gap-2 text-[10px] text-text-secondary">
+                  {agent.external ? (
+                    <span className={agent.configured ? "text-emerald-600" : "text-amber-600"}>
+                      {agent.configured ? "已配置" : "未配置"}
+                    </span>
+                  ) : (
+                    <span>OpenTalos 自建</span>
+                  )}
+                  {agent.resourceCount > 0 && <span>{agent.resourceCount} 个本地资源</span>}
+                </div>
+              </div>
+            </div>
+            <p data-no-i18n title={agent.description} className="mt-2 line-clamp-2 min-h-8 text-xs text-text-secondary">
+              {agent.description}
             </p>
-            <div className="flex shrink-0 gap-1">
-              {agent.external && agent.canConfigure && (
-                <Link
-                  href={`/agents?focus=${encodeURIComponent(agent.id)}`}
-                  className="rounded border border-border px-2 py-0.5 text-[11px] hover:bg-sidebar"
-                >
-                  配置
-                </Link>
-              )}
-              <Link
-                href="/agents"
-                className="rounded border border-border px-2 py-0.5 text-[11px] hover:bg-sidebar"
-              >
-                详情
-              </Link>
+            <div className="mt-auto flex items-end justify-between gap-2 pt-2">
+              <p className="min-w-0 truncate text-[11px] text-text-secondary">
+                {agent.capabilities.slice(0, 3).join(" · ")}
+                {agent.capabilities.length > 3 ? ` +${agent.capabilities.length - 3}` : ""}
+              </p>
+              {actions(agent)}
             </div>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }
