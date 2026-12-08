@@ -969,14 +969,12 @@ export default function UsagePage() {
           <p className="text-sm text-text-secondary">还没有配额快照。</p>
         ) : (
           <div className="overflow-x-auto rounded-lg border border-border bg-surface">
-            <table className="w-full min-w-[620px] text-sm">
+            <table className="w-full min-w-[420px] text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-xs text-text-secondary">
                   <th className="px-4 py-2 font-medium">账号</th>
                   <th className="px-3 py-2 font-medium">窗口</th>
-                  <th className="px-3 py-2 font-medium">额度</th>
-                  <th className="px-3 py-2 font-medium">重置时间</th>
-                  <th className="px-4 py-2 font-medium">读取时间</th>
+                  <th className="px-4 py-2 font-medium">额度</th>
                 </tr>
               </thead>
               <tbody>
@@ -986,14 +984,8 @@ export default function UsagePage() {
                       {accountNames.get(quota.account_id) ?? quota.account_id}
                     </td>
                     <td className="px-3 py-2 text-text-secondary">{quota.window_name}</td>
-                    <td className="px-3 py-2 tabular-nums" title={quotaDisplay(quota).detail}>
+                    <td className="px-4 py-2 tabular-nums" title={quotaDisplay(quota).detail}>
                       {quotaDisplay(quota).value}
-                    </td>
-                    <td className="px-3 py-2 font-mono text-xs text-text-secondary">
-                      {quota.reset_at ?? "—"}
-                    </td>
-                    <td className="px-4 py-2 font-mono text-xs text-text-secondary">
-                      {quota.read_at}
                     </td>
                   </tr>
                 ))}
