@@ -16,6 +16,7 @@ export interface AppearanceSettings {
   reduce_motion: boolean;
   contrast: "system" | "more" | "normal";
   colorblind_safe?: "none" | "deutan" | "protan" | "tritan";
+  lightweight_mode?: boolean;
 }
 
 export const APPEARANCE_CACHE_KEY = "opentalos.appearance.v1";
@@ -43,7 +44,8 @@ function isAppearance(value: unknown): value is AppearanceSettings {
     typeof item.reduce_motion === "boolean" &&
     CONTRASTS.includes(item.contrast as (typeof CONTRASTS)[number]) &&
     (item.colorblind_safe === undefined ||
-      COLORBLIND.includes(item.colorblind_safe as (typeof COLORBLIND)[number]))
+      COLORBLIND.includes(item.colorblind_safe as (typeof COLORBLIND)[number])) &&
+    (item.lightweight_mode === undefined || typeof item.lightweight_mode === "boolean")
   );
 }
 
@@ -70,7 +72,10 @@ export function applyAppearance(settings: AppearanceSettings): void {
     (settings.theme === "system" &&
       window.matchMedia("(prefers-color-scheme: dark)").matches);
   root.classList.toggle("dark", dark);
-  root.classList.toggle("reduce-motion", settings.reduce_motion);
+  root.classList.toggle(
+    "reduce-motion",
+    settings.reduce_motion || settings.lightweight_mode === true
+  );
   root.dataset.textSize = settings.text_size;
   root.lang = settings.language === "en" ? "en" : "zh-CN";
   root.classList.toggle("contrast-more", settings.contrast === "more");
@@ -160,5 +165,6 @@ export function toAppearance(settings: AppearanceSettings): AppearanceSettings {
     reduce_motion: settings.reduce_motion,
     contrast: settings.contrast,
     colorblind_safe: settings.colorblind_safe ?? "none",
+    lightweight_mode: settings.lightweight_mode === true,
   };
 }

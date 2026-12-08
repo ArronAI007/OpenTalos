@@ -97,10 +97,10 @@ export default function UsagePage() {
   const [quotaBusy, setQuotaBusy] = useState(false);
 
   useEffect(() => {
-    if (!refreshSeconds) return;
+    if (!refreshSeconds || settings?.lightweight_mode) return;
     const timer = window.setTimeout(() => setRefreshTick((value) => value + 1), refreshSeconds * 1000);
     return () => window.clearTimeout(timer);
-  }, [refreshSeconds, refreshTick]);
+  }, [refreshSeconds, refreshTick, settings?.lightweight_mode]);
 
   useEffect(() => {
     const element = tableWrapRef.current;

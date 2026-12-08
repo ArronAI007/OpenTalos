@@ -19,7 +19,7 @@ _CAPABILITIES: dict[str, str | None] = {
     "keep_awake": None,
     "session_terminal": None,
     "gpu_rendering": "仅 Linux (WebKitGTK) 支持运行时切换",
-    "wsl_agents": "仅 Windows 支持 WSL",
+    "wsl_agents": "WSL Agent 支持尚未实现",
     "quick_panel_shortcut": None,
 }
 
@@ -36,9 +36,6 @@ def capabilities(platform_name: str | None = None) -> dict[str, dict]:
             result[key] = {"available": True}
             continue
         if key == "gpu_rendering" and platform == "linux":
-            result[key] = {"available": True}
-            continue
-        if key == "wsl_agents" and platform == "win32":
             result[key] = {"available": True}
             continue
         if key in {"dock_visible", "gpu_rendering", "wsl_agents"}:
@@ -257,6 +254,13 @@ def terminal_command(
     return [command, "--working-directory", path]
 
 
+def web_environment(settings: dict, platform_name: str | None = None) -> dict[str, str]:
+    """Environment for the web service; only Linux can disable compositing."""
+    if _resolve_platform(platform_name) != "linux":
+        return {}
+    return gpu_environment(bool(settings.get("gpu_rendering", True)), "linux").get("env", {})
+
+
 def gpu_environment(enabled: bool, platform_name: str | None = None) -> dict:
     platform = _resolve_platform(platform_name)
     if platform != "linux":
@@ -300,7 +304,7 @@ def apply(key: str, value) -> dict:
     if key == "gpu_rendering":
         return gpu_environment(bool(value))
     if key == "wsl_agents":
-        return wsl_available() if value else {"ok": True}
+        return {"ok": False, "reason": "WSL Agent 支持尚未实现"}
     if key in {"session_terminal", "session_terminal_command"}:
         return {"ok": True}
     return {"ok": False, "reason": f"unknown desktop setting {key}"}

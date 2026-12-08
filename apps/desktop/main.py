@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import os
 import signal
 import sys
 import threading
@@ -86,6 +87,16 @@ def main(argv: list[str] | None = None) -> int:
     if not listener.start(activate):
         return 0
 
+    db_path = config.data_dir / "chat.db"
+    control_store = ControlPlaneStore(db_path)
+    settings_store = AppSettingsStore(control_store)
+    try:
+        startup_settings = settings_store.get()
+    except Exception:  # noqa: BLE001 - a broken settings row must not block startup
+        startup_settings = {}
+    # WebKitGTK only reads GPU flags before the web process starts.
+    os.environ.update(platform_actions.web_environment(startup_settings))
+
     supervisor = None if args.no_services else ServiceSupervisor(config)
     if supervisor is not None:
         try:
@@ -128,9 +139,6 @@ def main(argv: list[str] | None = None) -> int:
             confirm_close=False,
             background_color="#f4f4f6",
         )
-        db_path = config.data_dir / "chat.db"
-        control_store = ControlPlaneStore(db_path)
-        settings_store = AppSettingsStore(control_store)
         installations = AgentPlatformStore(db_path).list_installations(installed_only=True)
         agent_paths = {
             str(item["agent_id"]): Path(item["config_path"])
@@ -139,7 +147,8 @@ def main(argv: list[str] | None = None) -> int:
         }
         snapshot = AgentSnapshot(config.data_dir, agent_paths)
         current = settings_store.get()
-        if current.get("restore_agents_on_quit"):
+        if agent_paths:
+            # Always snapshot: the user may enable restore-on-quit later in this session.
             snapshot.capture()
         if current.get("keep_awake"):
             platform_actions.apply("keep_awake", True)

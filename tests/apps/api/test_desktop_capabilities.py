@@ -20,7 +20,8 @@ def test_capabilities_are_reported_per_platform() -> None:
     assert linux["dock_visible"]["available"] is False
     assert linux["gpu_rendering"]["available"] is True
     windows = capabilities(platform_name="win32")
-    assert windows["wsl_agents"]["available"] is True
+    # 007 still tracks WSL agents as a gap: no dead toggle until it is built.
+    assert windows["wsl_agents"]["available"] is False
     assert windows["open_at_login"]["available"] is True
     for value in mac.values():
         assert set(value) >= {"available"}

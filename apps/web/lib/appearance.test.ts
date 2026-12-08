@@ -39,7 +39,7 @@ describe("appearance cache", () => {
       disabled_models: "x", proxy: "http://p", day_start: 6,
     } as never);
     expect(Object.keys(trimmed).sort()).toEqual(
-      ["accent", "code_font", "colorblind_safe", "contrast", "language", "reduce_motion", "text_size", "theme", "ui_font", "wallpaper"]
+      ["accent", "code_font", "colorblind_safe", "contrast", "language", "lightweight_mode", "reduce_motion", "text_size", "theme", "ui_font", "wallpaper"]
     );
   });
 });
@@ -118,5 +118,24 @@ describe("rememberSidebarPrefs", () => {
     rememberSidebarPrefs(false, true);
     expect(localStorage.getItem("opentalos.showProjects")).toBe("0");
     expect(localStorage.getItem("opentalos.showProviderSearch")).toBe("1");
+  });
+});
+
+describe("lightweight mode", () => {
+  test("implies reduced motion and is cached", async () => {
+    const { applyAppearance, toAppearance } = await import("@/lib/appearance");
+    applyAppearance(
+      toAppearance({
+        theme: "light", language: "zh", accent: "", text_size: "normal",
+        ui_font: "", code_font: "", wallpaper: "", reduce_motion: false,
+        contrast: "system", colorblind_safe: "none", lightweight_mode: true,
+      })
+    );
+    expect(document.documentElement.classList.contains("reduce-motion")).toBe(true);
+    expect(toAppearance({
+      theme: "light", language: "zh", accent: "", text_size: "normal",
+      ui_font: "", code_font: "", wallpaper: "", reduce_motion: false,
+      contrast: "system", lightweight_mode: true,
+    }).lightweight_mode).toBe(true);
   });
 });

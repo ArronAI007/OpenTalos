@@ -190,3 +190,11 @@ select option {
   --color-success: #009e73;
   --color-warning: #f0e442;
 }
+
+/* Colorblind fallbacks for Tailwind semantic utilities still used inline. */
+[data-colorblind] .text-red-500,
+[data-colorblind] .text-red-600 { color: var(--color-danger); }
+[data-colorblind] .text-emerald-600 { color: var(--color-success); }
+[data-colorblind] .text-amber-600 { color: var(--color-warning); }
+[data-colorblind] .bg-red-50 { background-color: color-mix(in srgb, var(--color-danger) 12%, transparent); }
+[data-colorblind] .bg-amber-50 { background-color: color-mix(in srgb, var(--color-warning) 12%, transparent); }

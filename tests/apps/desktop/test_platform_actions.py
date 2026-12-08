@@ -114,3 +114,15 @@ def test_frozen_autostart_uses_single_executable(monkeypatch, tmp_path: Path) ->
     plist = (home / "Library" / "LaunchAgents" / "ai.opentalos.desktop.plist").read_text()
     assert "-m" not in plist
     assert pa.default_app_command() == [__import__("sys").executable]
+
+
+def test_wsl_toggle_reports_unimplemented() -> None:
+    assert pa.apply("wsl_agents", True)["ok"] is False
+
+
+def test_web_environment_only_touches_linux_gpu_off() -> None:
+    assert pa.web_environment({"gpu_rendering": False}, "linux") == {
+        "WEBKIT_DISABLE_COMPOSITING_MODE": "1"
+    }
+    assert pa.web_environment({"gpu_rendering": True}, "linux") == {}
+    assert pa.web_environment({"gpu_rendering": False}, "darwin") == {}
