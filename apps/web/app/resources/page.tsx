@@ -866,14 +866,14 @@ function AgentsPanel({
         >
           <div className="flex items-center gap-2">
             <TerminalIcon width={16} height={16} className="text-text-secondary" />
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">
+            <span data-no-i18n className="min-w-0 flex-1 truncate text-sm font-medium">
               {agent.name}
             </span>
             <span className="text-[11px] text-text-secondary">
               {agent.version ?? (agent.external ? "本机 Agent" : "OpenTalos")}
             </span>
           </div>
-          <p className="mt-2 line-clamp-2 text-xs text-text-secondary">
+          <p data-no-i18n className="mt-2 line-clamp-2 text-xs text-text-secondary">
             {agent.description}
           </p>
           <p className="mt-2 truncate text-[11px] text-text-secondary">
@@ -1136,7 +1136,7 @@ function PluginsPanel({
   const filtered = plugins.filter(
     (plugin) =>
       !query ||
-      `${plugin.name} ${plugin.description} ${plugin.type} ${plugin.capabilities.join(" ")}`
+      `${plugin.name} $<span data-no-i18n>{plugin.description}</span> ${plugin.type} ${plugin.capabilities.join(" ")}`
         .toLowerCase()
         .includes(query)
   );

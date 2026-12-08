@@ -248,7 +248,7 @@ export default function UsagePage() {
   const quotaDisplay = (quota: QuotaSnapshot) =>
     allowanceValue(quota, settings?.allowance_display === "left" ? "left" : "used");
   const formatNumber = (value: number) =>
-    new Intl.NumberFormat(settings?.number_units === "chinese" ? "zh-CN" : "en-US", {
+    new Intl.NumberFormat(settings?.language === "zh" && settings?.number_units === "chinese" ? "zh-CN" : "en-US", {
       notation: "compact",
     }).format(value);
 

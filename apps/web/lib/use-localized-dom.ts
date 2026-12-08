@@ -1262,6 +1262,11 @@ const EN: Record<string, string> = {
   "页": "page",
   "次": " times",
   "个": "",
+  "询问助手会什么": "Ask what the assistant can do",
+  "问候寒暄": "Say hello",
+  "模型调用与费用请以": "use the",
+  "这里出现的 Token/成本是 trace 诊断值，不是 Provider 账单。": "Tokens/cost here are trace diagnostics, not Provider billing.",
+  "AgentRL 是独立的 uv 项目（含 torch 等重型依赖，不在根项目 uv sync 范围内）， 首次使用需先初始化：": "AgentRL is a separate uv project (with heavy deps such as torch, outside the root uv sync); initialize it before first use:",
   "选中": "selected",
   "过滤": "filtered",
   "近 7 天": "last 7 days",
@@ -1376,14 +1381,14 @@ export function translateSource(value: string): string | null {
 }
 
 export function useLocalizedDom(
-  rootRef: RefObject<HTMLElement | null>,
+  rootRef: RefObject<HTMLElement | null> | null,
   language: Language
 ) {
   const originalsRef = useRef(new WeakMap<Text, string>());
   const attrOriginalsRef = useRef(new WeakMap<Element, Map<string, string>>());
 
   useEffect(() => {
-    const root = rootRef.current;
+    const root = rootRef?.current ?? (typeof document === "undefined" ? null : document.body);
     if (!root) return;
     const originals = originalsRef.current;
     const attrOriginals = attrOriginalsRef.current;

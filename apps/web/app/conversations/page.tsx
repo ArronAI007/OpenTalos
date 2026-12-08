@@ -1,5 +1,6 @@
 "use client";
 
+import { compactNumber } from "@/lib/number-format";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -266,5 +267,5 @@ function formatCwd(cwd: string, home: string): string {
 }
 
 function formatNumber(value: number): string {
-  return new Intl.NumberFormat("zh-CN", { notation: "compact" }).format(value);
+  return compactNumber(value);
 }

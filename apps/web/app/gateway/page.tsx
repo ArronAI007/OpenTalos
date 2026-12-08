@@ -1,5 +1,6 @@
 "use client";
 
+import { compactNumber } from "@/lib/number-format";
 import { useEffect, useState } from "react";
 
 import { SecurityCenter } from "@/components/security/SecurityCenter";
@@ -154,7 +155,7 @@ export default function GatewayPage() {
 }
 
 function formatNumber(value: number): string {
-  return new Intl.NumberFormat("zh-CN", { notation: "compact" }).format(value);
+  return compactNumber(value);
 }
 
 function formatDate(value: string): string {
