@@ -1263,6 +1263,7 @@ const EN: Record<string, string> = {
   "页": "page",
   "次": " times",
   "个": "",
+  "；被拒绝的请求计入请求数，但不计费。": "; rejected requests count as requests but are not billed.",
   "本机 OpenTalos API 调用，计入 Gateway 账本": "Local OpenTalos API calls counted in the Gateway ledger",
   "Codex / Claude / Pi 的本地会话日志，未调用 Gateway": "Local Codex / Claude / Pi session logs that bypassed the Gateway",
   "缓存占比（缓存 ÷ 输入 + 缓存）": "Cache share (cache ÷ input + cache)",
