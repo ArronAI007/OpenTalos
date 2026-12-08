@@ -113,3 +113,25 @@ async def test_generation_failure_is_502(tmp_path, scripted_client) -> None:
     resp = await http.post("/api/agents/generate", json={"prompt": "x"})
     assert resp.status_code == 502
     assert (await http.get("/api/agents")).json()["agents"] == []
+
+
+async def test_preview_does_not_save_and_create_updates(api) -> None:
+    http, _ = api
+    preview = await http.post("/api/agents/preview", json={"prompt": "帮我写周报"})
+    assert preview.status_code == 200
+    draft = preview.json()
+    assert draft["name"] == "周报助手"
+    assert (await http.get("/api/agents")).json()["agents"] == []
+
+    created = await http.post("/api/agents", json={**draft, "name": "我的周报"})
+    assert created.status_code == 201
+    agent = created.json()
+    assert agent["name"] == "我的周报"
+
+    updated = await http.patch(
+        f"/api/agents/{agent['id']}",
+        json={**draft, "name": "改名后", "skills": []},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "改名后"
+    assert (await http.patch("/api/agents/missing", json=draft)).status_code == 404

@@ -462,6 +462,25 @@ class ChatStore:
             rows = conn.execute("SELECT * FROM agents ORDER BY created_at DESC, rowid DESC").fetchall()
         return [self._agent_row_to_dict(row) for row in rows]
 
+    def update_agent(
+        self,
+        agent_id: str,
+        *,
+        name: str,
+        description: str,
+        system_prompt: str,
+        skills: list[str],
+    ) -> dict | None:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE agents SET name = ?, description = ?, system_prompt = ?, skills = ?"
+                " WHERE id = ?",
+                (name, description, system_prompt, json.dumps(skills, ensure_ascii=False), agent_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+        return self.get_agent(agent_id)
+
     def delete_agent(self, agent_id: str) -> bool:
         with self._connect() as conn:
             cursor = conn.execute("DELETE FROM agents WHERE id = ?", (agent_id,))

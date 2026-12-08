@@ -21,6 +21,14 @@ export function AgentQuickStart({
   const [providerCount, setProviderCount] = useState(0);
   const [groups, setGroups] = useState(0);
   const [agents, setAgents] = useState<AgentPlatformAgent[]>([]);
+  const [collapsed, setCollapsed] = useState(false);
+  const [skippedOptional, setSkippedOptional] = useState(false);
+
+  useEffect(() => {
+    const saved = localStorage.getItem("opentalos.quickstart.skipOptional") === "1";
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (saved) setSkippedOptional(true);
+  }, []);
 
   useEffect(() => {
     Promise.allSettled([
@@ -40,15 +48,49 @@ export function AgentQuickStart({
     });
   }, []);
 
-  const completed = Number(providerCount > 0) + Number(agents.length > 0) + Number(groups > 0);
+  const completed =
+    Number(providerCount > 0) +
+    Number(agents.length > 0) +
+    Number(groups > 0 || skippedOptional);
   const visibleAgents = agents.slice(0, 6);
+  const done = completed >= 2;
+
+  useEffect(() => {
+    if (done && !localStorage.getItem("opentalos.quickstart.touched")) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setCollapsed(true);
+    }
+  }, [done]);
+
+  const toggleCollapsed = () => {
+    localStorage.setItem("opentalos.quickstart.touched", "1");
+    setCollapsed((value) => !value);
+  };
+
+  const skipOptional = () => {
+    localStorage.setItem("opentalos.quickstart.skipOptional", "1");
+    setSkippedOptional(true);
+  };
 
   return (
     <div className="mb-6 rounded-lg border border-border bg-surface px-5 py-4">
       <div className="flex items-center gap-2">
         <h2 className="text-sm font-medium">快速上手</h2>
         <span className="text-xs text-text-secondary">已完成 {completed}/3</span>
+        <button
+          type="button"
+          onClick={toggleCollapsed}
+          aria-expanded={!collapsed}
+          className="ml-auto rounded border border-border px-2 py-0.5 text-[11px] text-text-secondary hover:bg-sidebar"
+        >
+          {collapsed ? "展开" : "收起"}
+        </button>
       </div>
+      {collapsed ? (
+        <p className="mt-2 text-xs text-text-secondary">
+          {completed >= 3 ? "全部完成" : "继续完成剩余步骤"}
+        </p>
+      ) : (
       <div className="mt-3 divide-y divide-border">
         <QuickStartStep
           number={1}
@@ -75,16 +117,22 @@ export function AgentQuickStart({
           complete={agents.length > 0}
           action={
             <div className="flex flex-wrap gap-1.5">
-              {visibleAgents.map((agent) => (
-                <button
-                  key={agent.id}
-                  type="button"
-                  onClick={() => onSelectAgent?.(agent.id)}
-                  className="rounded-full border border-border px-2.5 py-1 text-xs text-text-secondary hover:bg-sidebar"
-                >
-                  {agent.name}
-                </button>
-              ))}
+              {visibleAgents.map((agent) => {
+                const configured = agent.configuration_ready && Boolean(agent.binding);
+                return (
+                  <button
+                    key={agent.id}
+                    type="button"
+                    onClick={() => onSelectAgent?.(agent.id)}
+                    aria-label={`${agent.name}：${configured ? "已配置" : "未配置"}`}
+                    title={configured ? "已配置" : "未配置"}
+                    className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-xs text-text-secondary hover:bg-sidebar"
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${configured ? "bg-emerald-500" : "bg-amber-500"}`} />
+                    {agent.name}
+                  </button>
+                );
+              })}
               {agents.length > visibleAgents.length && (
                 <a
                   href="#external-agents"
@@ -102,18 +150,31 @@ export function AgentQuickStart({
         <QuickStartStep
           number={3}
           title="设置路由（可选）"
-          description="把请求分发给合适的模型，并在失败时自动切换。"
-          complete={groups > 0}
+          description={skippedOptional ? "已跳过；可随时补配。" : "把请求分发给合适的模型，并在失败时自动切换。"}
+          complete={groups > 0 || skippedOptional}
+          optional
           action={
-            <Link
-              href="/routing-groups"
-              className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar"
-            >
-              {groups > 0 ? `管理 ${groups} 个路由组` : "创建路由组"}
-            </Link>
+            <div className="flex gap-1.5">
+              {!groups && !skippedOptional && (
+                <button
+                  type="button"
+                  onClick={skipOptional}
+                  className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-secondary hover:bg-sidebar"
+                >
+                  跳过
+                </button>
+              )}
+              <Link
+                href="/routing-groups"
+                className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar"
+              >
+                {groups > 0 ? `管理 ${groups} 个路由组` : "创建路由组"}
+              </Link>
+            </div>
           }
         />
       </div>
+      )}
     </div>
   );
 }
@@ -123,12 +184,14 @@ function QuickStartStep({
   title,
   description,
   complete,
+  optional,
   action,
 }: {
   number: number;
   title: string;
   description: string;
   complete: boolean;
+  optional?: boolean;
   action: ReactNode;
 }) {
   return (
@@ -143,7 +206,10 @@ function QuickStartStep({
         {complete ? "✓" : number}
       </span>
       <div>
-        <p className="text-sm font-medium">{title}</p>
+        <p className="text-sm font-medium">
+          {title}
+          {optional && <span className="ml-1 rounded bg-sidebar px-1 py-0.5 text-[10px] font-normal text-text-secondary">可跳过</span>}
+        </p>
         <p className="mt-0.5 text-xs text-text-secondary">{description}</p>
       </div>
       {action}

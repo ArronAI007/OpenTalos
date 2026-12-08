@@ -70,6 +70,38 @@ export async function listCustomAgents(): Promise<CustomAgent[]> {
   return fetchJson<{ agents: CustomAgent[] }>(`${API_URL}/api/agents`, { cache: "no-store" }).then((d) => d.agents);
 }
 // 生成失败时后端返回 502 + detail（模型报错/输出无法解析），原样抛给调用方展示。
+export interface AgentDraft {
+  name: string;
+  description: string;
+  system_prompt: string;
+  skills: string[];
+  source_prompt: string;
+}
+
+export async function previewAgent(prompt: string): Promise<AgentDraft> {
+  return fetchJson<AgentDraft>(`${API_URL}/api/agents/preview`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt }),
+  });
+}
+
+export async function createAgentDraft(draft: AgentDraft): Promise<CustomAgent> {
+  return fetchJson<CustomAgent>(`${API_URL}/api/agents`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(draft),
+  });
+}
+
+export async function updateCustomAgent(id: string, draft: AgentDraft): Promise<CustomAgent> {
+  return fetchJson<CustomAgent>(`${API_URL}/api/agents/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(draft),
+  });
+}
+
 export async function generateAgent(prompt: string): Promise<CustomAgent> {
   const res = await fetch(`${API_URL}/api/agents/generate`, {
     method: "POST", headers: { "Content-Type": "application/json" },

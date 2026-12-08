@@ -33,6 +33,7 @@ test("quick start links to providers and exposes installed agent selection", asy
   ] as never);
   vi.mocked(listRoutingGroups).mockResolvedValue([]);
   const onSelectAgent = vi.fn();
+  localStorage.setItem("opentalos.quickstart.touched", "1");
 
   render(<AgentQuickStart onSelectAgent={onSelectAgent} />);
 
@@ -47,6 +48,6 @@ test("quick start links to providers and exposes installed agent selection", asy
     "/routing-groups"
   );
 
-  await userEvent.click(screen.getByRole("button", { name: "Codex" }));
+  await userEvent.click(screen.getByRole("button", { name: /Codex/ }));
   expect(onSelectAgent).toHaveBeenCalledWith("codex");
 });

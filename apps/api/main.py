@@ -14,7 +14,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from apps.runtime_paths import resource_root, user_data_dir
 
 _RESOURCE_ROOT = resource_root()
@@ -114,6 +114,14 @@ class CreateTaskRequest(BaseModel):
 
 class GenerateAgentRequest(BaseModel):
     prompt: str
+
+
+class AgentDraft(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field(default="", max_length=500)
+    system_prompt: str = Field(min_length=1, max_length=8000)
+    skills: list[str] = Field(default_factory=list)
+    source_prompt: str = Field(default="", max_length=500)
 
 
 class PostMessageRequest(BaseModel):
@@ -635,18 +643,58 @@ def create_app(
     async def list_agents() -> dict:
         return {"agents": store.list_agents()}
 
+    async def _generate_spec(prompt: str):
+        skills = discover_skills(_SKILLS_ROOT)
+        added = load_my_skills(_MY_SKILLS_PATH, [s.name for s in skills])
+        available = [(s.name, s.description) for s in skills if s.name in added]
+        try:
+            return await generate_agent_spec(runtime.model_client, prompt, available)
+        except AgentGenerationError as exc:
+            raise HTTPException(502, str(exc)) from exc
+
+    @app.post("/api/agents/preview")
+    async def preview_agent(request: GenerateAgentRequest) -> dict:
+        prompt = request.prompt.strip()
+        if not prompt:
+            raise HTTPException(422, "prompt must not be empty")
+        spec = await _generate_spec(prompt)
+        return {
+            "name": spec.name,
+            "description": spec.description,
+            "system_prompt": spec.system_prompt,
+            "skills": spec.skills,
+            "source_prompt": prompt,
+        }
+
+    @app.post("/api/agents", status_code=201)
+    async def create_agent_route(request: AgentDraft) -> dict:
+        return store.create_agent(
+            name=request.name.strip(),
+            description=request.description.strip(),
+            system_prompt=request.system_prompt.strip(),
+            skills=request.skills,
+            source_prompt=request.source_prompt.strip(),
+        )
+
+    @app.patch("/api/agents/{agent_id}")
+    async def update_agent_route(agent_id: str, request: AgentDraft) -> dict:
+        updated = store.update_agent(
+            agent_id,
+            name=request.name.strip(),
+            description=request.description.strip(),
+            system_prompt=request.system_prompt.strip(),
+            skills=request.skills,
+        )
+        if updated is None:
+            raise HTTPException(404, "agent not found")
+        return updated
+
     @app.post("/api/agents/generate", status_code=201)
     async def generate_agent(request: GenerateAgentRequest) -> dict:
         prompt = request.prompt.strip()
         if not prompt:
             raise HTTPException(422, "prompt must not be empty")
-        skills = discover_skills(_SKILLS_ROOT)
-        added = load_my_skills(_MY_SKILLS_PATH, [s.name for s in skills])
-        available = [(s.name, s.description) for s in skills if s.name in added]
-        try:
-            spec = await generate_agent_spec(runtime.model_client, prompt, available)
-        except AgentGenerationError as exc:
-            raise HTTPException(502, str(exc)) from exc
+        spec = await _generate_spec(prompt)
         return store.create_agent(
             name=spec.name, description=spec.description, system_prompt=spec.system_prompt,
             skills=spec.skills, source_prompt=prompt,
