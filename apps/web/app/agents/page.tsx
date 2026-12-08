@@ -26,6 +26,12 @@ export default function AgentsPage() {
   const [focusAgentId, setFocusAgentId] = useState<string | null>(null);
 
   useEffect(() => {
+    const focus = new URLSearchParams(window.location.search).get("focus");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (focus) setFocusAgentId(focus);
+  }, []);
+
+  useEffect(() => {
     listCustomAgents()
       .then(setAgents)
       .catch(() => {

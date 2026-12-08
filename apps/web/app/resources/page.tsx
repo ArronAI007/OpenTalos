@@ -845,6 +845,8 @@ function AgentsPanel({
         (item) => item.agent_id === agent.id
       ).length,
       external: true,
+      configured: agent.configuration_ready && Boolean(agent.binding),
+      canConfigure: agent.supports_configuration,
     })),
     ...customAgents.map((agent) => ({
       id: agent.id,
@@ -854,6 +856,8 @@ function AgentsPanel({
       capabilities: agent.skills,
       resourceCount: 0,
       external: false,
+      configured: false,
+      canConfigure: false,
     })),
   ].filter(
     (agent) =>
@@ -870,28 +874,71 @@ function AgentsPanel({
   return (
     <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
       {items.map((agent) => (
-        <Link
+        <div
           key={`${agent.external ? "external" : "custom"}:${agent.id}`}
-          href="/agents"
-          className="rounded-lg border border-border bg-surface p-4 hover:border-text-secondary"
+          className="flex h-full flex-col rounded-lg border border-border bg-surface p-4 hover:border-text-secondary"
         >
-          <div className="flex items-center gap-2">
-            <TerminalIcon width={16} height={16} className="text-text-secondary" />
-            <span data-no-i18n className="min-w-0 flex-1 truncate text-sm font-medium">
-              {agent.name}
-            </span>
-            <span className="text-[11px] text-text-secondary">
-              {agent.version ?? (agent.external ? "本机 Agent" : "OpenTalos")}
-            </span>
+          <div className="flex items-start gap-2">
+            <TerminalIcon width={16} height={16} className="mt-0.5 shrink-0 text-text-secondary" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <Link
+                  href="/agents"
+                  data-no-i18n
+                  className="min-w-0 truncate text-sm font-medium hover:underline"
+                >
+                  {agent.name}
+                </Link>
+                {agent.version ? (
+                  <span className="shrink-0 text-[11px] text-text-secondary">v{agent.version}</span>
+                ) : (
+                  <span className="shrink-0 rounded-full bg-sidebar px-1.5 py-0.5 text-[10px] text-text-secondary">
+                    {agent.external ? "本机" : "自建"}
+                  </span>
+                )}
+              </div>
+              <div className="mt-1 flex items-center gap-2 text-[10px] text-text-secondary">
+                {agent.external ? (
+                  <span className={agent.configured ? "text-emerald-600" : "text-amber-600"}>
+                    {agent.configured ? "已配置" : "未配置"}
+                  </span>
+                ) : (
+                  <span>OpenTalos 自建</span>
+                )}
+                {agent.resourceCount > 0 && <span>{agent.resourceCount} 个本地资源</span>}
+              </div>
+            </div>
           </div>
-          <p data-no-i18n className="mt-2 line-clamp-2 text-xs text-text-secondary">
+          <p
+            data-no-i18n
+            title={agent.description}
+            className="mt-2 line-clamp-2 min-h-8 text-xs text-text-secondary"
+          >
             {agent.description}
           </p>
-          <p className="mt-2 truncate text-[11px] text-text-secondary">
-            {agent.external ? `${agent.resourceCount} 个本地资源` : "OpenTalos 自建 Agent"}
-            {agent.capabilities.length > 0 ? ` · ${agent.capabilities.join(" · ")}` : ""}
-          </p>
-        </Link>
+          <div className="mt-auto flex items-end justify-between gap-2 pt-2">
+            <p className="min-w-0 truncate text-[11px] text-text-secondary">
+              {agent.capabilities.slice(0, 3).join(" · ")}
+              {agent.capabilities.length > 3 ? ` +${agent.capabilities.length - 3}` : ""}
+            </p>
+            <div className="flex shrink-0 gap-1">
+              {agent.external && agent.canConfigure && (
+                <Link
+                  href={`/agents?focus=${encodeURIComponent(agent.id)}`}
+                  className="rounded border border-border px-2 py-0.5 text-[11px] hover:bg-sidebar"
+                >
+                  配置
+                </Link>
+              )}
+              <Link
+                href="/agents"
+                className="rounded border border-border px-2 py-0.5 text-[11px] hover:bg-sidebar"
+              >
+                详情
+              </Link>
+            </div>
+          </div>
+        </div>
       ))}
     </div>
   );
