@@ -352,6 +352,9 @@ async def _sync_loop(service: SyncService) -> None:
     """Run auto-backup uploads on the configured interval (015 T059)."""
     while True:
         try:
+            if service.provider() == "none":
+                await asyncio.sleep(1800)
+                continue
             settings = service.settings.get()
             state = service.runs.get_state(service.provider()) or {}
             if sync_due(settings, state.get("last_sync_at"), datetime.datetime.now(datetime.UTC)):

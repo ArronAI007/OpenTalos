@@ -74,6 +74,15 @@ def _autostart_plist(label: str, command: list[str]) -> str:
     ).format(label=label, arguments=arguments)
 
 
+def default_app_command() -> list[str]:
+    """Launch command for login items; frozen builds are already the app."""
+    import os
+
+    if getattr(sys, "frozen", False) or os.environ.get("OPENTALOS_FROZEN") == "1":
+        return [sys.executable]
+    return [sys.executable, "-m", "apps.desktop"]
+
+
 def set_autostart(
     enabled: bool,
     *,
@@ -86,7 +95,7 @@ def set_autostart(
     """Add or remove the login item; idempotent on every platform."""
     platform = _resolve_platform(platform_name)
     home = Path(home) if home is not None else Path.home()
-    command = app_command or [sys.executable, "-m", "apps.desktop"]
+    command = app_command or default_app_command()
     runner = run or (lambda args: None)
     if platform == "darwin":
         plist = home / "Library" / "LaunchAgents" / "ai.opentalos.desktop.plist"

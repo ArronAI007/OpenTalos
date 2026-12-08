@@ -105,3 +105,12 @@ def test_gpu_and_wsl_are_platform_gated() -> None:
     assert pa.gpu_environment(True, "darwin")["ok"] is False
     assert pa.wsl_available("win32", detector=lambda: True)["available"] is True
     assert pa.wsl_available("darwin")["available"] is False
+
+
+def test_frozen_autostart_uses_single_executable(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("OPENTALOS_FROZEN", "1")
+    home = tmp_path / "home"
+    pa.set_autostart(True, platform_name="darwin", home=home)
+    plist = (home / "Library" / "LaunchAgents" / "ai.opentalos.desktop.plist").read_text()
+    assert "-m" not in plist
+    assert pa.default_app_command() == [__import__("sys").executable]
