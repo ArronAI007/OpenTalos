@@ -328,6 +328,42 @@ class PrivacyStore:
                 [(scope, token) for token in tokens],
             )
 
+    def masking_requests(self, limit: int = 50) -> list[dict[str, Any]]:
+        """Recent requests with the value each placeholder replaced."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT a.request_id, a.scope, a.rule_id, a.action, a.placeholder,"
+                " a.created_at, p.secret_value"
+                " FROM privacy_audit a"
+                " LEFT JOIN privacy_placeholders p ON p.token = a.placeholder"
+                " WHERE a.request_id IS NOT NULL"
+                " ORDER BY a.created_at DESC LIMIT ?",
+                (max(1, limit) * 10,),
+            ).fetchall()
+        grouped: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            request_id = str(row["request_id"])
+            bucket = grouped.setdefault(
+                request_id,
+                {
+                    "request_id": request_id,
+                    "scope": row["scope"],
+                    "created_at": row["created_at"],
+                    "events": [],
+                },
+            )
+            bucket["events"].append(
+                {
+                    "rule_id": row["rule_id"],
+                    "action": row["action"],
+                    "placeholder": row["placeholder"],
+                    "value": row["secret_value"],
+                }
+            )
+            if len(grouped) >= max(1, limit):
+                break
+        return list(grouped.values())
+
     def list_audit(self, limit: int = 100) -> list[dict[str, Any]]:
         with self._connect() as connection:
             rows = connection.execute(

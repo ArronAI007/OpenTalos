@@ -214,6 +214,10 @@ def create_m7_router(
             "warnings": result.warnings,
         }
 
+    @router.get("/privacy/requests")
+    async def privacy_requests(limit: int = Query(50, ge=1, le=200)) -> dict:
+        return {"requests": privacy_store.masking_requests(limit)}
+
     @router.get("/privacy/audit")
     async def privacy_audit(limit: int = Query(100, ge=1, le=500)) -> dict:
         return {"audit": privacy_store.list_audit(limit)}

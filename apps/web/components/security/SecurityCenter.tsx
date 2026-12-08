@@ -17,6 +17,7 @@ import {
   listMediaJobs,
   listPlugins,
   listPrivacyAudit,
+  listPrivacyRequests,
   listPrivacyRules,
   listSearchKeys,
   listSubscriptions,
@@ -38,6 +39,7 @@ import {
   type MediaJob,
   type PluginRecord,
   type PrivacyAuditEntry,
+  type PrivacyMaskingRequest,
   type PrivacyRule,
   type PrivacySettings,
   type SearchKey,
@@ -81,6 +83,7 @@ export function SecurityCenter({
   const [privacy, setPrivacy] = useState<PrivacySettings | null>(null);
   const [rules, setRules] = useState<PrivacyRule[]>([]);
   const [audit, setAudit] = useState<PrivacyAuditEntry[]>([]);
+  const [maskingRequests, setMaskingRequests] = useState<PrivacyMaskingRequest[]>([]);
   const [sharing, setSharing] = useState<SharingConfig | null>(null);
   const [gatewayKeys, setGatewayKeys] = useState<GatewayKey[]>([]);
   const [subscriptions, setSubscriptions] = useState<SubscriptionAccount[]>([]);
@@ -117,6 +120,7 @@ export function SecurityCenter({
       getPrivacySettings(),
       listPrivacyRules(),
       listPrivacyAudit(),
+      listPrivacyRequests(),
       getSharingConfig(),
       listGatewayKeys(),
       listSubscriptions(),
@@ -129,6 +133,7 @@ export function SecurityCenter({
           nextPrivacy,
           nextRules,
           nextAudit,
+          nextMaskingRequests,
           nextSharing,
           nextKeys,
           nextSubscriptions,
@@ -139,6 +144,7 @@ export function SecurityCenter({
           setPrivacy(nextPrivacy);
           setRules(nextRules);
           setAudit(nextAudit);
+          setMaskingRequests(nextMaskingRequests);
           setSharing(nextSharing);
           setGatewayKeys(nextKeys);
           setSubscriptions(nextSubscriptions);
@@ -395,6 +401,39 @@ export function SecurityCenter({
                   </div>
                 ))}
               </div>
+            </div>
+          </div>
+
+          <div>
+            <h2 className="mb-2 text-sm font-medium">逐请求脱敏对照</h2>
+            <p className="mb-2 text-xs text-text-secondary">本地原值与发送给厂商的占位符对照，只保留最近 30 个请求。</p>
+            <div className="max-h-80 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+              {maskingRequests.length === 0 && (
+                <p className="px-3 py-6 text-sm text-text-secondary">还没有脱敏记录。</p>
+              )}
+              {maskingRequests.map((request) => (
+                <div key={request.request_id} className="px-3 py-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 text-text-secondary">
+                    <span className="font-mono">{request.request_id}</span>
+                    <span>{request.scope}</span>
+                    <span>{request.created_at}</span>
+                  </div>
+                  <div className="mt-1 space-y-1">
+                    {request.events
+                      .filter((event) => event.placeholder && event.value)
+                      .map((event, index) => (
+                        <div key={`${event.rule_id}:${index}`} className="flex flex-wrap items-center gap-2">
+                          <span className="text-text-secondary">{event.action}</span>
+                          <code className="max-w-64 truncate" title={event.value ?? ""}>
+                            {event.value}
+                          </code>
+                          <span className="text-text-secondary">→</span>
+                          <code className="truncate text-text-secondary">{event.placeholder}</code>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>

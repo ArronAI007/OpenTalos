@@ -213,6 +213,25 @@ export async function testPrivacy(
   });
 }
 
+export interface PrivacyMaskingRequest {
+  request_id: string;
+  scope: string;
+  created_at: string;
+  events: Array<{
+    rule_id: string;
+    action: string;
+    placeholder: string | null;
+    value: string | null;
+  }>;
+}
+
+export async function listPrivacyRequests(): Promise<PrivacyMaskingRequest[]> {
+  return fetchJson<{ requests: PrivacyMaskingRequest[] }>(
+    `${M7_API_URL}/api/m7/privacy/requests?limit=30`,
+    { cache: "no-store" }
+  ).then((data) => data.requests);
+}
+
 export async function listPrivacyAudit(): Promise<PrivacyAuditEntry[]> {
   return fetchJson<{ audit: PrivacyAuditEntry[] }>(
     `${M7_API_URL}/api/m7/privacy/audit`,

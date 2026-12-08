@@ -167,3 +167,19 @@ def test_fail_closed_blocks_when_rule_evaluation_fails(tmp_path: Path) -> None:
 
     with pytest.raises(PrivacyUnavailableError, match="rule store unavailable"):
         engine.mask_text("hello", scope="thread")
+
+
+def test_masking_request_summary_links_values(tmp_path) -> None:
+    from privacy.engine import PrivacyEngine
+    from privacy.store import PrivacyStore
+
+    store = PrivacyStore(tmp_path / "chat.db")
+    store.update_settings(enabled=True)
+    engine = PrivacyEngine(store, rule_loader=store.list_rules, settings_loader=store.get_settings)
+    engine.mask_text("alice@example.com", scope="test", request_id="req-1")
+    requests = store.masking_requests(5)
+    assert requests[0]["request_id"] == "req-1"
+    assert any(
+        event["value"] == "alice@example.com" and event["placeholder"]
+        for event in requests[0]["events"]
+    )
