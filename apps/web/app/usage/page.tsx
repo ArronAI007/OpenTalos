@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 
 import {
   fetchUsageSummary,
@@ -75,7 +75,9 @@ export default function UsagePage() {
   const [requestPeriod, setRequestPeriod] = useState<"today" | "24h" | "7d" | "30d" | "all" | "custom">("today");
   const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(new Set());
   const [columnsTouched, setColumnsTouched] = useState(false);
+  const columnsTouchedRef = useRef(false);
   const [columnMenuOpen, setColumnMenuOpen] = useState(false);
+  const columnMenuRef = useRef<HTMLDivElement | null>(null);
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [requestOffset, setRequestOffset] = useState(0);
@@ -465,6 +467,22 @@ export default function UsagePage() {
     ? usage?.providers.find((item) => item.provider === providerFilter)
     : undefined;
   const chartColors = chartPalette(settings?.colorblind_safe);
+  useEffect(() => {
+    if (!columnMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!columnMenuRef.current?.contains(event.target as Node)) setColumnMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setColumnMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [columnMenuOpen]);
+
   const renderRequestCell = (request: (typeof requestRows)[number], key: string) => {
     const hit =
       request.cached_tokens && request.input_tokens + request.cached_tokens > 0
@@ -476,9 +494,9 @@ export default function UsagePage() {
         : 0;
     switch (key) {
       case "created_at":
-        return <td className="px-3 py-2 font-mono text-[10px] text-text-secondary">{request.created_at.slice(11, 19)}</td>;
+        return <td className="whitespace-nowrap px-3 py-2 font-mono text-[10px] text-text-secondary">{request.created_at.slice(11, 19)}</td>;
       case "client_name":
-        return <td className="px-3 py-2">{request.client_name ?? request.client ?? "—"}</td>;
+        return <td className="whitespace-nowrap px-3 py-2">{request.client_name ?? request.client ?? "—"}</td>;
       case "model":
         return (
           <td className="px-3 py-2 font-mono">
@@ -490,9 +508,9 @@ export default function UsagePage() {
           </td>
         );
       case "provider":
-        return <td className="px-3 py-2">{request.provider ?? "—"}</td>;
+        return <td className="whitespace-nowrap px-3 py-2">{request.provider ?? "—"}</td>;
       case "account_name":
-        return <td className="px-3 py-2">{request.account_name ?? "—"}</td>;
+        return <td className="whitespace-nowrap px-3 py-2">{request.account_name ?? "—"}</td>;
       case "reasoning_effort":
         return (
           <td
@@ -1044,7 +1062,7 @@ export default function UsagePage() {
         </div>
         <div className={usageTab === "requests" ? "" : "hidden"}>
         <div className="mb-2 flex items-center justify-end">
-          <div className="relative">
+          <div className="relative" ref={columnMenuRef}>
             <button
               type="button"
               onClick={() => setColumnMenuOpen((open) => !open)}
@@ -1062,7 +1080,10 @@ export default function UsagePage() {
                       onChange={(event) => {
                         setColumnsTouched(true);
                         setHiddenColumns((current) => {
-                          const next = new Set(columnsTouched ? current : autoHiddenColumns);
+                          const next = new Set(
+                            columnsTouchedRef.current ? current : autoHiddenColumns
+                          );
+                          columnsTouchedRef.current = true;
                           if (event.target.checked) next.delete(column.key);
                           else next.add(column.key);
                           return next;
@@ -1077,7 +1098,7 @@ export default function UsagePage() {
           </div>
         </div>
         <div className="max-h-[60vh] overflow-auto rounded-lg border border-border bg-surface">
-          <table className="w-full min-w-[1680px] text-xs">
+          <table className="w-max min-w-full table-auto text-xs [&_td]:whitespace-nowrap">
             <thead>
               <tr className="sticky top-0 z-10 border-b border-border bg-surface text-left text-[13px] text-text-secondary">
                 {visibleColumns.map((column) => (
