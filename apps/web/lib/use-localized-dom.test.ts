@@ -22,3 +22,21 @@ describe("translateSource", () => {
     expect(translateSource("")).toBeNull();
   });
 });
+
+describe("dynamic templates", () => {
+  test("common composed sentences", () => {
+    expect(translateSource("已使用 3 次")).toBe("Used 3 times");
+    expect(translateSource("还有 4 个")).toBe("4 more");
+    expect(translateSource("5 次尝试")).toBe("5 attempts");
+    expect(translateSource("12 个请求")).toBe("12 requests");
+    expect(translateSource("第 2 / 3 页")).toBe("Page 2 / 3");
+    expect(translateSource("（2 失败）")).toBe("(2 failed)");
+    expect(translateSource("已导入：a、b")).toBe("Imported: a、b");
+  });
+
+  test("fragments split by React expressions", () => {
+    expect(translateSource("已上传")).toBe("Uploaded");
+    expect(translateSource("（")).toBe("(");
+    expect(translateSource("字节）")).toBe(" bytes)");
+  });
+});
