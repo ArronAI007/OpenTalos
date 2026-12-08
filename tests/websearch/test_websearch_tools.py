@@ -162,3 +162,20 @@ def test_web_extractor_schema_types_urls_as_a_required_string_array():
 def test_web_tools_mark_their_output_untrusted():
     assert WebSearchTool(_build_client(_search_handler)).untrusted_output is True
     assert WebExtractorTool(_build_client(_extract_handler)).untrusted_output is True
+
+
+async def test_web_extractor_falls_back_to_page_fetch():
+    from websearch.client import WebSearchServiceError
+
+    class Broken:
+        async def extract(self, urls):
+            raise WebSearchServiceError("no tavily key")
+
+    class Fallback:
+        async def fetch(self, url, *, scope):
+            return {"text": f"body of {url}"}
+
+    tool = WebExtractorTool(Broken(), fallback=Fallback())
+    outcome = await tool.acall({"urls": ["https://example.com"]})
+    assert outcome.status is OutcomeStatus.OK
+    assert "body of https://example.com" in outcome.output

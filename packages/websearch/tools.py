@@ -4,7 +4,7 @@ from tool.outcome import ToolOutcome
 from tool.tool import Tool, ToolParameter
 
 from .client import TavilyClient, WebSearchServiceError
-from .models import ExtractResponse, ExtractedPage, SearchResponse
+from .models import ExtractResponse, ExtractedPage, FailedExtraction, SearchResponse
 
 DEFAULT_MAX_RESULTS = 5
 MAX_EXTRACT_CHARS = 8000
@@ -59,7 +59,7 @@ def _render_search(response: SearchResponse) -> str:
 class WebExtractorTool(Tool):
     """抓取指定网页的正文，配合 web_search 定位到具体链接后使用。"""
 
-    def __init__(self, client: TavilyClient) -> None:
+    def __init__(self, client: TavilyClient, *, fallback: Any | None = None) -> None:
         super().__init__(
             name="web_extractor",
             description=(
@@ -69,6 +69,7 @@ class WebExtractorTool(Tool):
             untrusted_output=True,
         )
         self._client = client
+        self._fallback = fallback
 
     def parameters(self) -> list[ToolParameter]:
         return [
@@ -81,8 +82,23 @@ class WebExtractorTool(Tool):
         try:
             response = await self._client.extract(arguments["urls"])
         except WebSearchServiceError as error:
-            return ToolOutcome.error(str(error))
+            if self._fallback is None:
+                return ToolOutcome.error(str(error))
+            return await self._extract_with_fallback(arguments["urls"])
         return ToolOutcome.ok(_render_extract(response))
+
+    async def _extract_with_fallback(self, urls: list[str]) -> ToolOutcome:
+        pages = []
+        failed = []
+        for url in urls:
+            try:
+                page = await self._fallback.fetch(url, scope="web_extract")
+                pages.append(
+                    ExtractedPage(url=url, raw_content=page.get("content") or page.get("text") or "")
+                )
+            except Exception as error:  # noqa: BLE001 - report per URL
+                failed.append(FailedExtraction(url=url, error=str(error)))
+        return ToolOutcome.ok(_render_extract(ExtractResponse(results=pages, failed_results=failed)))
 
 
 def _render_extract(response: ExtractResponse) -> str:

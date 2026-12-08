@@ -1263,6 +1263,7 @@ const EN: Record<string, string> = {
   "页": "page",
   "次": " times",
   "个": "",
+  "冷却至": "Cooldown until",
   "搜索 Provider": "Search provider",
   "逐请求脱敏对照": "Per-request masking view",
   "本地原值与发送给厂商的占位符对照，只保留最近 30 个请求。": "Local values vs what the vendor received (last 30 requests).",

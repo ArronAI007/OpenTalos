@@ -726,10 +726,23 @@ export function SecurityCenter({
                 className="flex flex-wrap items-center gap-2 border-b border-border py-2 text-sm"
               >
                 <span className="font-medium">{key.name}</span>
+                <span className="rounded-full bg-sidebar px-1.5 py-0.5 text-[10px] uppercase text-text-secondary">
+                  {key.provider}
+                </span>
                 <code className="text-xs text-text-secondary">{key.api_key_masked}</code>
                 <span className="text-xs text-text-secondary">
-                  {key.successes} 成功 · {key.refusals} 拒绝
+                  {key.successes} 成功 · {key.failures} 失败 · {key.refusals} 拒绝
                 </span>
+                {key.cooldown_until && (
+                  <span className="text-[10px] text-amber-600" title={key.last_error ?? ""}>
+                    冷却至 {key.cooldown_until.slice(11, 16)}
+                  </span>
+                )}
+                {!key.cooldown_until && key.last_error && (
+                  <span className="max-w-48 truncate text-[10px] text-red-500" title={key.last_error}>
+                    {key.last_error}
+                  </span>
+                )}
                 <span className="flex-1" />
                 <button
                   type="button"

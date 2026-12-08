@@ -551,7 +551,10 @@ def create_app(
     if search_key_store.list_keys():
         rotating_search = RotatingTavilyClient(search_key_store)
         runtime.add_extra_tools(
-            [WebSearchTool(rotating_search), WebExtractorTool(rotating_search)]
+            [
+                WebSearchTool(rotating_search),
+                WebExtractorTool(rotating_search, fallback=web_fetch),
+            ]
         )
     if media_service.image_backend is not None:
         runtime.add_extra_tools([ImageGenerationTool(media_service)])
