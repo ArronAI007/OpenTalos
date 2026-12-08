@@ -115,6 +115,19 @@ export default function AgentsPage() {
     }
   };
 
+  const handleRegenerate = async (agent: CustomAgent) => {
+    if (!agent.source_prompt) return;
+    setGenerating(true);
+    setError(null);
+    try {
+      openDraft(await previewAgent(agent.source_prompt), null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "生成失败");
+    } finally {
+      setGenerating(false);
+    }
+  };
+
   const handleUse = async (id: string) => {
     setBusyId(id);
     setError(null);
@@ -268,7 +281,8 @@ export default function AgentsPage() {
                     <div className="min-w-0">
                       <p data-no-i18n className="truncate text-sm font-medium">{agent.name}</p>
                       <p className="mt-0.5 text-[11px] text-text-secondary">
-                        {agent.skills.length > 0 ? `${agent.skills.length} 个技能` : "无技能限定"}
+                        默认模型
+                        {agent.skills.length > 0 ? ` · ${agent.skills.length} 个技能` : " · 无技能限定"}
                         {agent.created_at ? ` · ${agent.created_at.slice(0, 10)}` : ""}
                       </p>
                     </div>
@@ -286,6 +300,29 @@ export default function AgentsPage() {
                       >
                         编辑
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => openDraft({
+                          name: `${agent.name} 副本`,
+                          description: agent.description,
+                          system_prompt: agent.system_prompt,
+                          skills: agent.skills,
+                          source_prompt: agent.source_prompt,
+                        }, null)}
+                        className="rounded border border-border px-2 py-0.5 text-[11px] hover:bg-sidebar"
+                      >
+                        复制
+                      </button>
+                      {agent.source_prompt && (
+                        <button
+                          type="button"
+                          disabled={generating}
+                          onClick={() => void handleRegenerate(agent)}
+                          className="rounded border border-border px-2 py-0.5 text-[11px] hover:bg-sidebar disabled:opacity-40"
+                        >
+                          重新生成
+                        </button>
+                      )}
                       <button
                         type="button"
                         aria-label={`删除 ${agent.name}`}

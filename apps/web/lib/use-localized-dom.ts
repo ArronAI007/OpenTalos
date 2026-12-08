@@ -1263,6 +1263,8 @@ const EN: Record<string, string> = {
   "页": "page",
   "次": " times",
   "个": "",
+  "· 无技能限定": "· No skill restrictions",
+
   "没有匹配的 Agent，试试清除搜索。": "No matching Agents; clear the search.",
   "示例：": "Examples:",
   "翻译润色": "Translation polish",
