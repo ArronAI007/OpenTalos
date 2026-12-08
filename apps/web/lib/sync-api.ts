@@ -23,17 +23,48 @@ export interface SyncRun {
   finished_at: string | null;
 }
 
+export interface SyncVersionInfo {
+  version: string | null;
+  sha256?: string | null;
+  created_at?: string | null;
+}
+
+/** 409 from upload/download: the user must choose which side wins. */
+export class SyncConflictError extends Error {
+  constructor(
+    message: string,
+    readonly local: SyncVersionInfo | null,
+    readonly remote: SyncVersionInfo | null
+  ) {
+    super(message);
+    this.name = "SyncConflictError";
+  }
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, init);
   if (!response.ok) {
-    let detail = `请求失败（${response.status}）`;
+    let detail: unknown = `请求失败（${response.status}）`;
     try {
       const payload = (await response.json()) as { detail?: unknown };
-      detail = typeof payload.detail === "string" ? payload.detail : JSON.stringify(payload.detail);
+      detail = payload.detail ?? detail;
     } catch {
       // keep the status message
     }
-    throw new Error(detail);
+    if (
+      response.status === 409 &&
+      detail &&
+      typeof detail === "object" &&
+      ("local" in detail || "remote" in detail)
+    ) {
+      const conflict = detail as { message?: string; local?: SyncVersionInfo; remote?: SyncVersionInfo };
+      throw new SyncConflictError(
+        conflict.message ?? "远端备份与本地不同",
+        conflict.local ?? null,
+        conflict.remote ?? null
+      );
+    }
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
   }
   return (await response.json()) as T;
 }

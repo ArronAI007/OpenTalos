@@ -38,3 +38,33 @@ def test_library_scope_rejects_traversal(tmp_path: Path) -> None:
         assert "unsafe" in str(error)
     else:  # pragma: no cover
         raise AssertionError("expected ValueError")
+
+
+def test_agents_and_library_scopes(tmp_path: Path) -> None:
+    from agent_platform.store import AgentPlatformStore
+
+    control = ControlPlaneStore(tmp_path / "chat.db")
+    AppSettingsStore(control).update({"backup_scopes": "agents,library"})
+    config = tmp_path / "agent.json"
+    config.write_text('{"mcp":1}')
+    store = AgentPlatformStore(control.path)
+    store.save_installations([{
+        "agent_id": "demo", "name": "Demo", "installed": True, "version": "1",
+        "install_path": str(tmp_path / "demo"), "install_source": "test",
+        "config_path": str(config), "platform": "darwin", "compatibility": "compatible",
+        "compatibility_path": None, "install_hint": None,
+    }])
+    plugins = tmp_path / "data" / "plugins" / "demo"
+    plugins.mkdir(parents=True)
+    (plugins / "index.js").write_text("console.log(1)")
+
+    files = collect_backup(control, tmp_path / "data")
+    assert files["agents/demo.json"] == b'{"mcp":1}'
+    assert files["library/demo/index.js"] == b"console.log(1)"
+
+    config.write_text("{}")
+    (plugins / "index.js").unlink()
+    applied = apply_backup(control, tmp_path / "data", files)
+    assert applied == ["agents", "library"]
+    assert config.read_text() == '{"mcp":1}'
+    assert (plugins / "index.js").read_text() == "console.log(1)"

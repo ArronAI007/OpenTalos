@@ -30,6 +30,7 @@ desktop = ["pynput>=1.7"]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
+    "pytest-cov>=6",
     "pyinstaller>=6.11",
     # 官方 mcp PyPI 包：packages/mcp 自己的生产代码不再依赖它（SC-001）；demo_server.py 是
     # 测试夹具，扮演被连接的 MCP *server* 角色，继续用官方 SDK 实现，所以这里保留为测试依赖。

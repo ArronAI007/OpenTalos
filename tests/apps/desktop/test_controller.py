@@ -102,3 +102,18 @@ def test_controller_quits_window_tray_and_services(tmp_path: Path) -> None:
     assert window.destroyed == 1
     assert tray.stopped
     assert supervisor.stop_calls == 1
+
+
+def test_controller_show_quick_restart_and_shutdown(tmp_path: Path) -> None:
+    supervisor = FakeSupervisor()
+    tray = FakeTray()
+    controller = DesktopController(_config(tmp_path), supervisor=supervisor, tray=tray)
+    window = FakeWindow()
+    controller.attach_window(window)
+    controller.show_main()
+    controller.show_quick()
+    controller.refresh_status()
+    controller.restart_services()
+    assert supervisor.start_calls >= 1
+    controller.shutdown()
+    assert tray.stopped

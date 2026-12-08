@@ -29,6 +29,7 @@ import {
   getSyncStatus,
   listSyncRuns,
   saveSecret,
+  SyncConflictError,
   testSyncProvider,
   uploadBackup,
   type SyncRun,
@@ -105,6 +106,7 @@ export default function SettingsPage() {
   const [sync, setSync] = useState<SyncStatus | null>(null);
   const [syncRuns, setSyncRuns] = useState<SyncRun[]>([]);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [syncConflict, setSyncConflict] = useState<SyncConflictError | null>(null);
   const [secrets, setSecrets] = useState({ sync_webdav_password: "", sync_s3_access_key: "", sync_s3_secret_key: "", sync_github_token: "", sync_passphrase: "" });
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -222,13 +224,18 @@ export default function SettingsPage() {
     }
   }
 
-  async function handleSyncUpload() {
+  async function handleSyncUpload(force?: "local") {
     setSyncMessage(null);
+    setSyncConflict(null);
     try {
-      const result = await uploadBackup();
+      const result = await uploadBackup(force);
       setSyncMessage(`已上传 ${result.version}（${result.bytes} 字节）`);
       await refreshSync();
     } catch (err) {
+      if (err instanceof SyncConflictError) {
+        setSyncConflict(err);
+        return;
+      }
       setError(err instanceof Error ? err.message : "上传失败");
     }
   }
@@ -905,6 +912,37 @@ export default function SettingsPage() {
               <button type="button" onClick={() => void handleSyncDownload()} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">下载并恢复</button>
               {syncMessage && <span className="text-xs text-emerald-600">{syncMessage}</span>}
             </div>
+            {syncConflict && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                <p className="font-medium">远端备份与本地不同，请选择保留哪一方：</p>
+                <p className="mt-1">
+                  本地：{syncConflict.local?.version ?? "无记录"} · 远端：{syncConflict.remote?.version ?? "未知"}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleSyncUpload("local")}
+                    className="rounded border border-amber-400 bg-white px-2 py-1 hover:bg-amber-100"
+                  >
+                    保留本地并覆盖远端
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSyncDownload()}
+                    className="rounded border border-amber-400 bg-white px-2 py-1 hover:bg-amber-100"
+                  >
+                    保留远端并恢复本地
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSyncConflict(null)}
+                    className="rounded border border-border px-2 py-1 hover:bg-sidebar"
+                  >
+                    取消
+                  </button>
+                </div>
+              </div>
+            )}
             <p className="text-xs text-text-secondary">
               上次同步：{sync?.last_sync_at ?? "无"} · 版本 {sync?.last_version ?? "—"} · 方向 {sync?.last_direction ?? "—"}
             </p>
