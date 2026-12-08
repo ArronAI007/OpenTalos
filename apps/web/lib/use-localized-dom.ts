@@ -1253,6 +1253,7 @@ const EN: Record<string, string> = {
   "扫描本机账号": "Scan local accounts",
   "＋ 新建任务": "+ New task",
   "已归档": "Archived",
+  "运行记录展示 OpenTalos Agent 的执行 trace，用于排查步骤、工具调用和耗时； 这里出现的 Token/成本是 trace 诊断值，不是 Provider 账单。模型调用与费用请以 Gateway 账本为准。": "Run records show OpenTalos Agent traces for steps, tool calls, and duration; tokens/cost here are trace diagnostics, not Provider billing. Model calls and costs come from the Gateway ledger.",
   "个客户端": " clients",
   "个账号": " accounts",
   "个启用": " enabled",
@@ -1373,8 +1374,9 @@ const PATTERNS: Array<[RegExp, string]> = [
 /** Translate a single source string (exact match, then count/date patterns). */
 export function translateSource(value: string): string | null {
   const trimmed = value.trim();
-  const hit = EN[trimmed];
-  if (hit) return value.replace(trimmed, hit);
+  const collapsed = trimmed.replace(/\s+/g, " ");
+  const hit = EN[trimmed] ?? EN[collapsed];
+  if (hit !== undefined) return value.replace(trimmed, hit);
   const month = /^(\d{1,2})月$/.exec(trimmed);
   if (month) {
     const index = Number(month[1]) - 1;
