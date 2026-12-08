@@ -407,7 +407,6 @@ export default function ResourcesPage() {
   return (
     <section className="p-6">
       <ManagementPageHeader
-        title="资源库"
         description="统一管理 Agent、指令、记忆、MCP、技能、插件和专属资源。"
         actions={
           <>

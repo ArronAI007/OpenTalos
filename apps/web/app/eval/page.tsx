@@ -280,7 +280,6 @@ export default function EvalPage() {
 
   return (
     <section className="p-6">
-      <h1 className="mb-4 text-xl font-semibold">Agent 评估</h1>
 
       <div className="mb-6 rounded-xl border border-border bg-surface p-4">
         <h2 className="mb-3 text-sm font-medium">测试用例</h2>

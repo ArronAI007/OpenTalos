@@ -65,7 +65,6 @@ export default function SkillsPage() {
   return (
     <section className="p-6">
       <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-xl font-semibold">技能</h1>
         <div className="flex items-center gap-2">
           <button
             type="button"

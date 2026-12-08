@@ -48,7 +48,7 @@ export default function ProviderImportPage() {
 
   return (
     <section className="p-6">
-      <ManagementPageHeader title="Provider 导入" description="从 CC Switch、Claude Code、Codex 或 Alma 配置中导入 Provider。" />
+      <ManagementPageHeader description="从 CC Switch、Claude Code、Codex 或 Alma 配置中导入 Provider。" />
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-lg border border-border bg-surface p-4">
           <label className="text-sm">来源

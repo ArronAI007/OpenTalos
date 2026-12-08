@@ -45,7 +45,6 @@ export default function RunsPage() {
   if (error) {
     return (
       <section className="p-6">
-        <h1 className="mb-4 text-xl font-semibold">运行记录</h1>
         <p className="text-sm text-red-500">{error}</p>
       </section>
     );
@@ -55,7 +54,6 @@ export default function RunsPage() {
 
   return (
     <section className="p-6">
-      <h1 className="mb-4 text-xl font-semibold">运行记录</h1>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-3xl text-sm text-text-secondary">
           运行记录展示 OpenTalos Agent 的执行 trace，用于排查步骤、工具调用和耗时；

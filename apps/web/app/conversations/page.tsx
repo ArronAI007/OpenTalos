@@ -102,7 +102,6 @@ export default function ConversationsPage() {
   return (
     <section className="p-6">
       <ManagementPageHeader
-        title="会话"
         description="浏览并从本机 Agent 的历史会话继续工作。"
       />
 

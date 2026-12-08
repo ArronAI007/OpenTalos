@@ -140,7 +140,6 @@ export default function RoutingGroupsPage() {
   return (
     <section className="p-6">
       <ManagementPageHeader
-        title="路由组"
         description="把多个模型和嵌套路由组合成一个稳定模型 ID。"
       />
 

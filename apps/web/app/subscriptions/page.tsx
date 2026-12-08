@@ -110,7 +110,6 @@ export default function SubscriptionsPage() {
   return (
     <section className="p-6">
       <ManagementPageHeader
-        title="订阅账号池"
         description="把本机 Claude、ChatGPT、Copilot、Gemini、Grok 等登录账号汇成一个可复用池。"
         actions={
           <button type="button" onClick={() => void run(discoverSubscriptions, "账号扫描完成")} disabled={busy} className="rounded-lg bg-accent px-3 py-1.5 text-sm text-white disabled:opacity-50">

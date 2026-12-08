@@ -107,7 +107,6 @@ export default function RoutingPage() {
   return (
     <section className="p-6">
       <ManagementPageHeader
-        title="路由"
         description="查看 Gateway 当前可路由的 Provider、账号和模型。"
         actions={
           <>

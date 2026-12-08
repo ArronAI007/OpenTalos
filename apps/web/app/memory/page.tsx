@@ -113,7 +113,6 @@ export default function MemoryPage() {
 
   return (
     <section className="p-6">
-      <h1 className="mb-4 text-xl font-semibold">记忆</h1>
       <p className="mb-4 text-sm text-text-secondary">
         查看和管理跨会话记住的用户信息：手动删除单条记忆，或者按策略批量遗忘/整合。
       </p>

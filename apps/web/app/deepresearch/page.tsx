@@ -178,7 +178,6 @@ export default function DeepResearchPage() {
 
   return (
     <section className="p-6">
-      <h1 className="mb-4 text-xl font-semibold">DeepResearch</h1>
       <p className="mb-4 text-sm text-text-secondary">
         输入一个研究主题，自动拆解成若干子任务并行搜索、总结，最后合成一份带来源引用的报告。
       </p>

@@ -14,7 +14,9 @@ export function RouteBreadcrumb() {
   return (
     <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-6">
       <div className="flex min-w-0 items-center gap-2 text-sm">
-        <span className="truncate text-text-secondary">{current.section}</span>
+        <span className="text-text-secondary">{current.section}</span>
+        <span className="text-text-secondary">/</span>
+        <span className="truncate font-medium">{current.label}</span>
       </div>
       <div className="flex items-center gap-1">
         <Link

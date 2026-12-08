@@ -419,7 +419,7 @@ export default function UsagePage() {
 
   return (
     <section className="p-6">
-      <ManagementPageHeader title="用量" />
+      <ManagementPageHeader />
 
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface p-1">
         <div className="flex flex-wrap gap-1">

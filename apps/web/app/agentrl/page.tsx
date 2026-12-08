@@ -161,7 +161,6 @@ export default function AgentRLPage() {
 
   return (
     <section className="p-6">
-      <h1 className="mb-4 text-xl font-semibold">AgentRL</h1>
 
       {loadError && (
         <div className="mb-6 rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm">

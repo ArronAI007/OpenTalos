@@ -43,7 +43,6 @@ export default function GatewayPage() {
   return (
     <section className="p-6">
       <ManagementPageHeader
-        title="网关"
         description="本机 OpenAI-compatible Gateway、客户端密钥和最近请求。"
         actions={
           <a
