@@ -117,7 +117,7 @@ export default function UsagePage() {
       fetchUsageSummary(),
       fetchGatewayUsage(),
       listProviderAccounts(),
-      listQuotaHistory({ limit: 50 }),
+      listQuotaHistory({ limit: 500 }),
     ]).then(
       ([
         control,
@@ -148,7 +148,7 @@ export default function UsagePage() {
     setQuotaBusy(true);
     try {
       await refreshProviderQuotas();
-      const nextHistory = await listQuotaHistory({ limit: 50 });
+      const nextHistory = await listQuotaHistory({ limit: 500 });
       setQuotaHistory(nextHistory);
       setError(null);
     } catch (err) {
