@@ -80,7 +80,19 @@ function shapeRows(data: UsageSessionsResponse, metric: string) {
   }));
 }
 
-export function SessionsPanel({ refreshTick, active, dayStart = 0 }: { refreshTick: number; active: boolean; dayStart?: number }) {
+export function SessionsPanel({
+  refreshTick,
+  active,
+  dayStart = 0,
+  range,
+  provider,
+}: {
+  refreshTick: number;
+  active: boolean;
+  dayStart?: number;
+  range?: { start?: string; end?: string };
+  provider?: string;
+}) {
   const [period, setPeriod] = useState<(typeof PERIODS)[number][0]>("30d");
   const [agent, setAgent] = useState("");
   const [model, setModel] = useState("");
@@ -99,16 +111,17 @@ export function SessionsPanel({ refreshTick, active, dayStart = 0 }: { refreshTi
   useEffect(() => {
     if (!active) return;
     fetchUsageSessions({
-      ...localStamp(period, dayStart),
+      ...(range ? { start: range.start, end: range.end } : localStamp(period, dayStart)),
       agent: agent || undefined,
       model: model || undefined,
+      provider: provider || undefined,
       project: project || undefined,
       limit: 100,
       offset: 0,
     })
       .then((value) => { setData(value); setError(null); setLastUpdated(new Date()); })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "加载会话失败"));
-  }, [period, agent, model, project, refreshTick, active, dayStart]);
+  }, [period, agent, model, project, refreshTick, active, dayStart, range, provider]);
 
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
@@ -175,7 +188,7 @@ export function SessionsPanel({ refreshTick, active, dayStart = 0 }: { refreshTi
   return (
     <div className="mt-6 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        {PERIODS.map(([id, label]) => <button key={id} type="button" onClick={() => setPeriod(id)} className={`rounded-lg border px-3 py-1.5 text-xs ${period === id ? "border-accent text-accent" : "border-border text-text-secondary"}`}>{label}</button>)}
+        {!range && PERIODS.map(([id, label]) => <button key={id} type="button" onClick={() => setPeriod(id)} className={`rounded-lg border px-3 py-1.5 text-xs ${period === id ? "border-accent text-accent" : "border-border text-text-secondary"}`}>{label}</button>)}
         <span className="mx-2 h-4 w-px bg-border" />
         <select value={agent} onChange={(event) => setAgent(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"><option value="">全部 Agent</option>{[...new Set(data.sessions.map((item) => item.agent))].map((item) => <option key={item}>{item}</option>)}</select>
         <select value={model} onChange={(event) => setModel(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"><option value="">全部模型</option>{data.models.map((item) => <option key={item.model}>{item.model}</option>)}</select>

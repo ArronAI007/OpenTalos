@@ -799,6 +799,7 @@ export async function fetchUsageReport(options?: {
   search?: string;
   agent?: string;
   model?: string;
+  provider?: string;
 }): Promise<UsageReport> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(options ?? {})) {
@@ -873,6 +874,7 @@ export async function fetchUsageSessions(options?: {
   end?: string;
   agent?: string;
   model?: string;
+  provider?: string;
   project?: string;
   search?: string;
   limit?: number;
@@ -914,7 +916,11 @@ export interface UsageContextResponse {
   prompts_available: boolean;
 }
 
-export async function fetchUsageContext(options?: { start?: string; end?: string }): Promise<UsageContextResponse> {
+export async function fetchUsageContext(options?: {
+  start?: string;
+  end?: string;
+  provider?: string;
+}): Promise<UsageContextResponse> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(options ?? {})) {
     if (value !== undefined && value !== "") params.set(key, String(value));

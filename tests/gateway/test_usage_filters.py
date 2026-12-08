@@ -139,3 +139,26 @@ def test_csv_matches_the_csv_module_for_awkward_values(tmp_path: Path) -> None:
     )
 
     assert text == reference.getvalue()
+
+
+def test_provider_filter_applies_to_report_sessions_and_context(tmp_path: Path) -> None:
+    from ledger_factory import record_fixed
+
+    log = GatewayRequestLog(tmp_path / "gateway.db")
+    for index, provider in enumerate(("openai", "anthropic")):
+        record_fixed(
+            log,
+            created_at=datetime(2026, 12, 7, 9 + index, 0, 0),
+            provider=provider,
+            model="m",
+            client_name="Pi",
+            session_id=f"s{index}",
+        )
+    with log._connect() as connection:
+        connection.execute("UPDATE gateway_requests SET source = 'session'")
+    report = log.usage_report(provider="openai")
+    assert report["summary"]["requests"] == 1
+    sessions = log.session_usage_report(provider="openai")
+    assert len(sessions["session_rows"]) == 1
+    context = log.context_usage(provider="anthropic")
+    assert len(context) == 1

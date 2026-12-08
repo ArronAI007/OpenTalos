@@ -489,8 +489,9 @@ def create_model_control_router(
     async def usage_context(
         start: str | None = None,
         end: str | None = None,
+        provider: str | None = None,
     ) -> dict:
-        rows = usage_log.context_usage(start=start, end=end)
+        rows = usage_log.context_usage(start=start, end=end, provider=provider)
         metadata = cached_session_metadata() or []
         agents: list[dict] = []
         for row in rows:
@@ -540,11 +541,12 @@ def create_model_control_router(
         agent: str | None = None,
         model: str | None = None,
         project: str | None = None,
+        provider: str | None = None,
         search: str | None = None,
         limit: int = Query(50, ge=1, le=500),
         offset: int = Query(0, ge=0),
     ) -> dict:
-        raw = usage_log.session_usage_report(start=start, end=end, model=model)
+        raw = usage_log.session_usage_report(start=start, end=end, model=model, provider=provider)
         # Never scan inline: a cold metadata cache must not block the tab.
         # The background warmup/loop fills it; until then report metadata_ready=false.
         metadata = cached_session_metadata() or []
@@ -788,6 +790,7 @@ def create_model_control_router(
         search: str | None = None,
         agent: str | None = None,
         model: str | None = None,
+        provider: str | None = None,
         timezone: str | None = None,
     ) -> dict:
         selected = timezone
@@ -802,7 +805,7 @@ def create_model_control_router(
                 raise HTTPException(400, "timezone must be an IANA zone") from error
         return usage_log.usage_report(
             start=start, end=end, status=status, search=search, agent=agent,
-            model=model, timezone=selected,
+            model=model, provider=provider, timezone=selected,
         )
 
     @router.get("/usage/requests")

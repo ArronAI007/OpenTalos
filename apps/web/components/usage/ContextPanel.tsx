@@ -49,7 +49,19 @@ function AgentCard({ agent }: { agent: UsageContextResponse["agents"][number] })
   );
 }
 
-export function ContextPanel({ refreshTick, active, dayStart = 0 }: { refreshTick: number; active: boolean; dayStart?: number }) {
+export function ContextPanel({
+  refreshTick,
+  active,
+  dayStart = 0,
+  range,
+  provider,
+}: {
+  refreshTick: number;
+  active: boolean;
+  dayStart?: number;
+  range?: { start?: string; end?: string };
+  provider?: string;
+}) {
   const [period, setPeriod] = useState<(typeof PERIODS)[number][0]>("7d");
   const [data, setData] = useState<UsageContextResponse | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -57,15 +69,19 @@ export function ContextPanel({ refreshTick, active, dayStart = 0 }: { refreshTic
 
   useEffect(() => {
     if (!active) return;
-    fetchUsageContext({ start: localStart(period, dayStart) })
+    fetchUsageContext({
+      start: range?.start ?? localStart(period, dayStart),
+      end: range?.end,
+      provider: provider || undefined,
+    })
       .then((value) => { setData(value); setLastUpdated(new Date()); setError(null); })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "加载上下文失败"));
-  }, [period, refreshTick, active, dayStart]);
+  }, [period, refreshTick, active, dayStart, range, provider]);
 
   return (
     <div className="mt-6 space-y-6">
       <div className="flex flex-wrap items-center gap-2">
-        {PERIODS.map(([id, label]) => <button key={id} type="button" onClick={() => setPeriod(id)} className={`rounded-lg border px-3 py-1.5 text-xs ${period === id ? "border-accent text-accent" : "border-border text-text-secondary"}`}>{label}</button>)}
+        {!range && PERIODS.map(([id, label]) => <button key={id} type="button" onClick={() => setPeriod(id)} className={`rounded-lg border px-3 py-1.5 text-xs ${period === id ? "border-accent text-accent" : "border-border text-text-secondary"}`}>{label}</button>)}
         <span className="flex-1" />
         <span className="text-[10px] text-text-secondary">{lastUpdated ? `更新于 ${lastUpdated.toLocaleTimeString("zh-CN", { hour12: false })}` : ""}</span>
       </div>

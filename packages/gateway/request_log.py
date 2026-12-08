@@ -629,6 +629,7 @@ class GatewayRequestLog:
         search: str | None = None,
         agent: str | None = None,
         model: str | None = None,
+        provider: str | None = None,
         timezone: str | None = None,
     ) -> dict[str, Any]:
         """Rollup-backed usage report; falls back for search/special statuses."""
@@ -640,7 +641,8 @@ class GatewayRequestLog:
             return _shifted(
                 _quantize_costs(
                     self._usage_report_raw(
-                        start=start, end=end, status=status, search=search, agent=agent, model=model
+                        start=start, end=end, status=status, search=search, agent=agent,
+                        model=model, provider=provider,
                     )
                 ),
                 timezone,
@@ -649,7 +651,8 @@ class GatewayRequestLog:
         return _shifted(
             _quantize_costs(
                 self._usage_report_rollup(
-                    start=start, end=end, status=status, agent=agent, model=model
+                    start=start, end=end, status=status, agent=agent, model=model,
+                    provider=provider,
                 )
             ),
             timezone,
@@ -663,6 +666,7 @@ class GatewayRequestLog:
         status: str | None,
         agent: str | None,
         model: str | None,
+        provider: str | None = None,
     ) -> dict[str, Any]:
         def clauses(*, with_agent_model: bool, with_range: bool = True) -> tuple[list[str], list[Any]]:
             result: list[str] = []
@@ -681,6 +685,9 @@ class GatewayRequestLog:
             if with_agent_model and model:
                 result.append("model_resolved = ?")
                 values.append(model)
+            if with_agent_model and provider:
+                result.append("provider = ?")
+                values.append(provider)
             return result, values
 
         where, values = clauses(with_agent_model=True)
@@ -879,6 +886,7 @@ class GatewayRequestLog:
         search: str | None = None,
         agent: str | None = None,
         model: str | None = None,
+        provider: str | None = None,
     ) -> dict[str, Any]:
         spec = FilterSpec(
             start=start,
@@ -887,6 +895,7 @@ class GatewayRequestLog:
             search=search,
             agent=agent,
             model=model,
+            provider=provider,
         )
         where, values = spec.build()
         filter_where, base_values = spec.without_agent_model().build()
@@ -1126,7 +1135,9 @@ class GatewayRequestLog:
                 _bump_revision(connection, "cost_revision")
             return len(updates)
 
-    def context_usage(self, *, start: str | None = None, end: str | None = None) -> list[dict[str, Any]]:
+    def context_usage(
+        self, *, start: str | None = None, end: str | None = None, provider: str | None = None
+    ) -> list[dict[str, Any]]:
         clauses = ["parent_request_id IS NULL", "source = 'session'"]
         values: list[Any] = []
         if start:
@@ -1135,6 +1146,9 @@ class GatewayRequestLog:
         if end:
             clauses.append("created_at <= ?")
             values.append(end)
+        if provider:
+            clauses.append("provider = ?")
+            values.append(provider)
         where = " WHERE " + " AND ".join(clauses)
         with self._connect() as connection:
             rows = connection.execute(
@@ -1157,15 +1171,16 @@ class GatewayRequestLog:
         start: str | None = None,
         end: str | None = None,
         model: str | None = None,
+        provider: str | None = None,
     ) -> dict[str, Any]:
         """Rollup-backed per-session report (014)."""
         if not _range_aligned(start, end, unit="day"):
             return _quantize_costs(
-                self._session_usage_report_raw(start=start, end=end, model=model)
+                self._session_usage_report_raw(start=start, end=end, model=model, provider=provider)
             )
         self.ensure_rollups()
         return _quantize_costs(
-            self._session_usage_report_rollup(start=start, end=end, model=model)
+            self._session_usage_report_rollup(start=start, end=end, model=model, provider=provider)
         )
 
     def _session_usage_report_rollup(
@@ -1174,6 +1189,7 @@ class GatewayRequestLog:
         start: str | None,
         end: str | None,
         model: str | None,
+        provider: str | None = None,
     ) -> dict[str, Any]:
         hour_clauses: list[str] = []
         hour_values: list[Any] = []
@@ -1203,6 +1219,17 @@ class GatewayRequestLog:
             day_clauses.append("model_resolved = ?")
             day_values.append(model)
 
+        if provider:
+            provider_filter = (
+                "session_id IN (SELECT session_id FROM usage_session_model_daily"
+                + (" WHERE " + " AND ".join(day_clauses) if day_clauses else " WHERE 1=1")
+                + " AND provider = ?)"
+            )
+            hour_clauses.append(provider_filter)
+            hour_values.extend(day_values)
+            hour_values.append(provider)
+            day_clauses.append("provider = ?")
+            day_values.append(provider)
         hour_where = (" WHERE " + " AND ".join(hour_clauses)) if hour_clauses else ""
         day_where = (" WHERE " + " AND ".join(day_clauses)) if day_clauses else ""
 
@@ -1275,6 +1302,7 @@ class GatewayRequestLog:
         start: str | None = None,
         end: str | None = None,
         model: str | None = None,
+        provider: str | None = None,
     ) -> dict[str, Any]:
         clauses = ["parent_request_id IS NULL", "source = 'session'", "session_id IS NOT NULL"]
         values: list[Any] = []
@@ -1288,6 +1316,9 @@ class GatewayRequestLog:
             # Drill-down by model must narrow every aggregate, not just the row list.
             clauses.append("model_resolved = ?")
             values.append(model)
+        if provider:
+            clauses.append("provider = ?")
+            values.append(provider)
         where = " WHERE " + " AND ".join(clauses)
         with self._connect() as connection:
             rows = connection.execute(

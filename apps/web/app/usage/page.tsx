@@ -319,7 +319,7 @@ export default function UsagePage() {
     listUsageRequests({ ...options, limit: requestPageSize, offset: requestOffset })
       .then(setRequestPage)
       .catch(retry);
-    fetchUsageReport(options)
+    fetchUsageReport({ ...options, provider: providerFilter || undefined })
       .then((nextReport) => {
         setReport(nextReport);
         const byDay = new Map((nextReport.heatmap ?? nextReport.daily).map((item) => [item.bucket, item]));
@@ -1204,11 +1204,23 @@ export default function UsagePage() {
 
         </div>
       <div className={usageTab === "context" ? "" : "hidden"}>
-        <ContextPanel refreshTick={refreshTick} active={usageTab === "context"} dayStart={dayStart} />
+        <ContextPanel
+          refreshTick={refreshTick}
+          active={usageTab === "context"}
+          dayStart={dayStart}
+          range={periodRange(requestPeriod, customStart, customEnd, dayStart)}
+          provider={providerFilter}
+        />
       </div>
 
       <div className={usageTab === "sessions" ? "" : "hidden"}>
-        <SessionsPanel refreshTick={refreshTick} active={usageTab === "sessions"} dayStart={dayStart} />
+        <SessionsPanel
+          refreshTick={refreshTick}
+          active={usageTab === "sessions"}
+          dayStart={dayStart}
+          range={periodRange(requestPeriod, customStart, customEnd, dayStart)}
+          provider={providerFilter}
+        />
       </div>
 
       <div className={usageTab === "overview" ? "mt-6" : "hidden"}>
