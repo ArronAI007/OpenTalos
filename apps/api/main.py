@@ -54,6 +54,7 @@ from evaluation import (  # noqa: E402
 )
 from runtime import ChatRuntime  # noqa: E402
 from model_control import create_model_control_router  # noqa: E402
+from desktop_routes import create_desktop_router
 from settings_routes import create_settings_router  # noqa: E402
 from model_platform.control_plane import ControlPlaneStore  # noqa: E402
 from model_platform.app_settings import AppSettingsStore  # noqa: E402
@@ -444,6 +445,7 @@ def create_app(
     runtime.store.bind_model_control_store(control_store)
     app.include_router(create_model_control_router(control_store, model_discovery))
     app.include_router(create_settings_router(control_store))
+    app.include_router(create_desktop_router(control_store))
     session_store = SessionStore(runtime.store.path)
     session_store.recover_stale()
     runtime.bind_session_store(session_store)

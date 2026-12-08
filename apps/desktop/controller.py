@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import threading
-from typing import Protocol
+from collections.abc import Callable
+from typing import Any, Protocol
 
 from apps.desktop.config import DesktopConfig
 from release_platform.installer import install_request_path
@@ -40,10 +41,16 @@ class DesktopController:
         *,
         supervisor: SupervisorLike | None,
         tray: TrayLike | None,
+        settings: Any | None = None,
+        confirm_quit: Callable[[], bool] | None = None,
+        snapshot: Any | None = None,
     ) -> None:
         self.config = config
         self.supervisor = supervisor
         self.tray = tray
+        self.settings = settings
+        self.confirm_quit = confirm_quit
+        self.snapshot = snapshot
         self.window: WindowLike | None = None
         self._quitting = False
         self._update_watcher_stop = threading.Event()
@@ -83,9 +90,25 @@ class DesktopController:
         if callable(load_url):
             load_url(f"{self.config.web_url}/quick")
 
+    def _setting(self, key: str, default: Any) -> Any:
+        if self.settings is None:
+            return default
+        try:
+            return self.settings.get().get(key, default)
+        except Exception:  # noqa: BLE001 - settings must never block quitting
+            return default
+
     def on_closing(self) -> bool:
         if self._quitting or self.tray is None:
             return True
+        if (
+            self.settings is not None
+            and self.confirm_quit is not None
+            and self._setting("quit_ask", True)
+        ):
+            if self.confirm_quit():
+                self.request_quit()
+                return True
         self.window.hide()
         return False
 
@@ -111,6 +134,11 @@ class DesktopController:
             return
         self._quitting = True
         self._update_watcher_stop.set()
+        if self.snapshot is not None and self._setting("restore_agents_on_quit", False):
+            try:
+                self.snapshot.restore()
+            except Exception:  # noqa: BLE001 - a failed restore must not block quit
+                pass
         if self.tray is not None:
             self.tray.stop()
         if self.window is not None:

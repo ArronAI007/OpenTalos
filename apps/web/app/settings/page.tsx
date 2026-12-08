@@ -20,7 +20,7 @@ import {
   ShieldIcon,
   SparklesIcon,
 } from "@/components/ui/icons";
-import { applyShortcut, desktopBridge } from "@/lib/desktop-api";
+import { applyDesktopSetting, applyShortcut, desktopBridge, getDesktopCapabilities } from "@/lib/desktop-api";
 import { parseTrayWindows, toggleTrayWindow } from "@/lib/desktop-preferences";
 import { GATEWAY_URL } from "@/lib/gateway-api";
 import { SecurityCenter } from "@/components/security/SecurityCenter";
@@ -91,6 +91,7 @@ export default function SettingsPage() {
   const [proxyResult, setProxyResult] = useState<ProxyTestResult | null>(null);
   const [shortcutSaved, setShortcutSaved] = useState("");
   const [shortcutStatus, setShortcutStatus] = useState<string | null>(null);
+  const [desktopCaps, setDesktopCaps] = useState<Record<string, { available: boolean; reason?: string }>>({});
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const settingsInitialized = useRef(false);
@@ -127,6 +128,7 @@ export default function SettingsPage() {
       if (otlpResult.status === "fulfilled") setOtlp(otlpResult.value);
       setLoaded(true);
     });
+    void getDesktopCapabilities().then(setDesktopCaps);
   }, []);
 
   useEffect(() => {
@@ -184,6 +186,12 @@ export default function SettingsPage() {
   const patch = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
   };
+
+  async function applyDesktop(key: keyof AppSettings, value: AppSettings[keyof AppSettings]) {
+    patch(key, value as never);
+    const result = await applyDesktopSetting(String(key), value);
+    if (!result.ok) setError(result.error ?? "应用桌面设置失败");
+  }
 
   async function handleApplyShortcut() {
     setError(null);
@@ -507,6 +515,43 @@ export default function SettingsPage() {
                 {shortcutStatus && <span className="text-xs text-text-secondary">{shortcutStatus}</span>}
               </div>
             </SettingRow>
+          </SettingsCard>
+          <SettingsCard title="启动与生命周期" description="开机启动、退出行为和系统集成；不可用项会说明原因。">
+            <ToggleRow label="开机启动" description="登录系统后自动启动 OpenTalos。" checked={draft.open_at_login} onChange={(value) => void applyDesktop("open_at_login", value)} />
+            <ToggleRow label="关闭主窗口时询问" description="关闭窗口时先确认是否退出。" checked={draft.quit_ask} onChange={(value) => patch("quit_ask", value)} />
+            <ToggleRow label="退出时还原 Agent 配置" description="正常退出时把托管的 Agent 配置恢复到启动前。" checked={draft.restore_agents_on_quit} onChange={(value) => patch("restore_agents_on_quit", value)} />
+            {desktopCaps.dock_visible?.available === false ? (
+              <p className="text-xs text-text-secondary">常驻 Dock：不可用（{desktopCaps.dock_visible.reason}）</p>
+            ) : (
+              <ToggleRow label="常驻 Dock" description="关闭后只保留菜单栏图标。" checked={draft.dock_visible} onChange={(value) => void applyDesktop("dock_visible", value)} />
+            )}
+            <ToggleRow label="保持唤醒" description="应用运行期间阻止系统休眠。" checked={draft.keep_awake} onChange={(value) => void applyDesktop("keep_awake", value)} />
+            <ToggleRow label="轻量模式" description="降低托盘轮询与动画开销。" checked={draft.lightweight_mode} onChange={(value) => patch("lightweight_mode", value)} />
+            {desktopCaps.wsl_agents?.available === false ? (
+              <p className="text-xs text-text-secondary">WSL Agent：不可用（{desktopCaps.wsl_agents.reason}）</p>
+            ) : (
+              <ToggleRow label="启用 WSL Agent" description="在 Windows 下通过 WSL 运行受管 Agent。" checked={draft.wsl_agents} onChange={(value) => void applyDesktop("wsl_agents", value)} />
+            )}
+            {desktopCaps.gpu_rendering?.available === false ? (
+              <p className="text-xs text-text-secondary">GPU 渲染：不可用（{desktopCaps.gpu_rendering.reason}）</p>
+            ) : (
+              <ToggleRow label="GPU 渲染" description="关闭后需要重启应用，切换为软件渲染。" checked={draft.gpu_rendering} onChange={(value) => void applyDesktop("gpu_rendering", value)} />
+            )}
+            <SettingRow label="默认终端" description="从会话打开终端时使用。">
+              <select value={draft.session_terminal} onChange={(event) => patch("session_terminal", event.target.value as AppSettings["session_terminal"])} className={inputCls}>
+                <option value="system">系统默认</option>
+                <option value="terminal">Terminal</option>
+                <option value="iterm">iTerm</option>
+                <option value="wt">Windows Terminal</option>
+                <option value="gnome">GNOME Terminal</option>
+                <option value="custom">自定义命令</option>
+              </select>
+            </SettingRow>
+            {draft.session_terminal === "custom" && (
+              <SettingRow label="终端命令" description="例如 kitty --single-instance；会话目录会作为最后一个参数。">
+                <input value={draft.session_terminal_command} onChange={(event) => patch("session_terminal_command", event.target.value)} className={inputCls} />
+              </SettingRow>
+            )}
           </SettingsCard>
           <SettingsCard title="快速面板与启动" description="面板附加信息和启动动画。">
             <ToggleRow label="面板附加信息" description="在快速面板显示今日请求和最近 Session。" checked={draft.panel_extra} onChange={(value) => patch("panel_extra", value)} />

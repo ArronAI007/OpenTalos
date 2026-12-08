@@ -40,6 +40,8 @@ def refresh_seconds(settings: dict[str, Any]) -> int:
         minutes = int(settings.get("tray_refresh_minutes", 30))
     except (TypeError, ValueError):
         minutes = 30
+    if settings.get("lightweight_mode"):
+        minutes = max(minutes, 60)
     return max(60, min(minutes, 1440) * 60)
 
 

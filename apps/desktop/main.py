@@ -14,8 +14,10 @@ from apps.desktop.config import DesktopConfig, DesktopConfigError
 from apps.desktop.controller import DesktopController
 from apps.desktop.single_instance import ActivationListener, send_activation
 from apps.desktop.supervisor import ServiceSupervisor
-from apps.desktop import shortcuts
+from apps.desktop import platform_actions, shortcuts
+from apps.desktop.snapshot import AgentSnapshot
 from apps.desktop.tray import DesktopTray
+from agent_platform.store import AgentPlatformStore
 from model_platform.app_settings import AppSettingsStore
 from model_platform.control_plane import ControlPlaneStore
 from apps.runtime_paths import resource_root
@@ -126,13 +128,39 @@ def main(argv: list[str] | None = None) -> int:
             confirm_close=False,
             background_color="#f4f4f6",
         )
-        controller = DesktopController(config, supervisor=supervisor, tray=None)
+        db_path = config.data_dir / "chat.db"
+        control_store = ControlPlaneStore(db_path)
+        settings_store = AppSettingsStore(control_store)
+        installations = AgentPlatformStore(db_path).list_installations(installed_only=True)
+        agent_paths = {
+            str(item["agent_id"]): Path(item["config_path"])
+            for item in installations
+            if item.get("config_path")
+        }
+        snapshot = AgentSnapshot(config.data_dir, agent_paths)
+        current = settings_store.get()
+        if current.get("restore_agents_on_quit"):
+            snapshot.capture()
+        if current.get("keep_awake"):
+            platform_actions.apply("keep_awake", True)
+        if not current.get("dock_visible", True):
+            platform_actions.apply("dock_visible", False)
+
+        controller = DesktopController(
+            config,
+            supervisor=supervisor,
+            tray=None,
+            settings=settings_store,
+            confirm_quit=lambda: bool(
+                window.create_confirmation_dialog("Quit OpenTalos?", "退出后本地服务也会停止。")
+            ),
+            snapshot=snapshot,
+        )
         controller_ref.append(controller)
         controller.attach_window(window)
         controller.start_update_watcher()
         window.events.closing += controller.on_closing
 
-        settings_store = AppSettingsStore(ControlPlaneStore(config.data_dir / "chat.db"))
         shortcuts.configure(
             controller.show_quick,
             status_sink=settings_store.set_shortcut_status,
@@ -140,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         shortcuts.apply_shortcut(str(settings_store.get().get("quick_panel_shortcut") or ""))
 
         if not args.no_tray:
-            tray = DesktopTray(config, controller, settings=settings_store.get())
+            tray = DesktopTray(config, controller, settings=current)
             try:
                 tray.start()
             except Exception as error:
@@ -166,6 +194,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         listener.stop()
         shortcuts.stop_shortcuts()
+        platform_actions.stop_runtime()
         if controller is not None:
             controller.shutdown()
         elif supervisor is not None:

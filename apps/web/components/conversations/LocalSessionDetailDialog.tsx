@@ -9,6 +9,7 @@ import {
 } from "@/lib/local-sessions-api";
 import { resumeFor } from "@/lib/session-resume";
 import { copyText } from "@/lib/clipboard";
+import { openTerminal } from "@/lib/desktop-api";
 import {
   CopyIcon,
   FolderIcon,
@@ -26,6 +27,7 @@ export function LocalSessionDetailDialog({
   const [detail, setDetail] = useState<LocalAgentSessionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [terminalError, setTerminalError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -104,8 +106,21 @@ export function LocalSessionDetailDialog({
               >
                 <FolderIcon width={13} height={13} className="shrink-0" />
                 <span className="truncate">{current.cwd}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTerminalError(null);
+                    void openTerminal(current.cwd as string).then((result) => {
+                      if (!result.ok) setTerminalError(result.error ?? "打开终端失败");
+                    });
+                  }}
+                  className="ml-auto shrink-0 rounded border border-border px-1.5 py-0.5 text-[11px] hover:bg-sidebar"
+                >
+                  在终端打开
+                </button>
               </p>
             )}
+            {terminalError && <p className="mt-1 text-xs text-red-500">{terminalError}</p>}
           </div>
           {command ? (
             <button

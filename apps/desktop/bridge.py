@@ -6,12 +6,19 @@ import urllib.request
 from pathlib import Path
 
 from apps.desktop import shortcuts
+from apps.desktop.platform_actions import apply as apply_desktop_setting
 from apps.desktop.platform_actions import capabilities
 
 class DesktopBridge:
     def capabilities(self) -> dict:
         """Which desktop-bound settings this machine can apply (015 T012)."""
         return capabilities()
+
+    def apply_desktop_setting(self, key: str, value) -> dict:
+        """Apply a lifecycle/dock/sleep setting in the desktop process (T030)."""
+        if not isinstance(key, str):
+            return {"ok": False, "reason": "key must be a string"}
+        return apply_desktop_setting(key, value)
 
     def set_shortcut(self, value: str) -> dict:
         """Register (or clear) the quick-panel shortcut (015 T023/T026)."""
