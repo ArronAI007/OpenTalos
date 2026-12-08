@@ -4,22 +4,15 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import {
-  acknowledgeUsageAlert,
-  checkUsageAlerts,
   fetchUsageSummary,
-  getAlertSettings,
-  listUsageAlerts,
-  updateAlertSettings,
   listProviderAccounts,
   listQuotaHistory,
   listUsageRequests,
   fetchUsageReport,
   refreshProviderQuotas,
   downloadUsageCsv,
-  type AlertSettings,
   type ProviderAccount,
   type QuotaSnapshot,
-  type UsageAlert,
   type UsageReport,
   type UsageRequestPage,
   type UsageSummary,
@@ -63,10 +56,9 @@ export default function UsagePage() {
   const [gatewayUsage, setGatewayUsage] = useState<GatewayUsageSummary | null>(null);
   const [quotaHistory, setQuotaHistory] = useState<QuotaSnapshot[]>([]);
   const [quotaHistoryPage, setQuotaHistoryPage] = useState(0);
+  const [quotaProvider, setQuotaProvider] = useState("");
+  const [overviewProvider, setOverviewProvider] = useState("");
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
-  const [alertSettings, setAlertSettings] = useState<AlertSettings | null>(null);
-  const [alerts, setAlerts] = useState<UsageAlert[]>([]);
-  const [alertBusy, setAlertBusy] = useState(false);
   const [requestPage, setRequestPage] = useState<UsageRequestPage | null>(null);
   const [report, setReport] = useState<UsageReport | null>(null);
   const [chartMetric, setChartMetric] = useState<"tokens" | "cost" | "requests" | "speed" | "traffic">("tokens");
@@ -126,25 +118,17 @@ export default function UsagePage() {
       fetchGatewayUsage(),
       listProviderAccounts(),
       listQuotaHistory({ limit: 50 }),
-      getAlertSettings(),
-      listUsageAlerts(50),
     ]).then(
       ([
         control,
         gateway,
         nextAccounts,
         nextHistory,
-        nextAlertSettings,
-        nextAlerts,
       ]) => {
       if (control.status === "fulfilled") setControlUsage(control.value);
       if (gateway.status === "fulfilled") setGatewayUsage(gateway.value);
       if (nextAccounts.status === "fulfilled") setAccounts(nextAccounts.value);
       if (nextHistory.status === "fulfilled") setQuotaHistory(nextHistory.value);
-      if (nextAlertSettings.status === "fulfilled") {
-        setAlertSettings(nextAlertSettings.value);
-      }
-      if (nextAlerts.status === "fulfilled") setAlerts(nextAlerts.value);
       if (control.status === "rejected" && gateway.status === "rejected") {
         setError("无法加载用量数据");
         window.setTimeout(() => setUsageTick((value) => value + 1), 3000);
@@ -174,54 +158,6 @@ export default function UsagePage() {
     }
   };
 
-  const handleCheckAlerts = async () => {
-    setAlertBusy(true);
-    setError(null);
-    try {
-      const result = await checkUsageAlerts();
-      setAlerts(result.alerts);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "检查告警失败");
-    } finally {
-      setAlertBusy(false);
-    }
-  };
-
-  const handleAckAlert = async (alertId: string) => {
-    await acknowledgeUsageAlert(alertId);
-    setAlerts((current) =>
-      current.map((item) =>
-        item.id === alertId
-          ? { ...item, acknowledged_at: new Date().toISOString() }
-          : item
-      )
-    );
-  };
-
-  const handleSaveAlert = async () => {
-    if (!alertSettings) return;
-    setAlertBusy(true);
-    setError(null);
-    try {
-      setAlertSettings(
-        await updateAlertSettings({
-          enabled: alertSettings.enabled,
-          daily_cost: alertSettings.daily_cost ?? undefined,
-          daily_tokens: alertSettings.daily_tokens ?? undefined,
-          quota_percent: alertSettings.quota_percent ?? undefined,
-          webhook_url: alertSettings.webhook_url ?? undefined,
-          channels_json: alertSettings.channels_json || "{}",
-          reset_reminder: Boolean(alertSettings.reset_reminder),
-          task_done_reminder: Boolean(alertSettings.task_done_reminder),
-        })
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "保存告警设置失败");
-    } finally {
-      setAlertBusy(false);
-    }
-  };
-
   const usage = gatewayUsage ?? controlUsage;
   const dayStart = settings?.day_start ?? 0;
   const uncachedOnly = settings?.in_uncached === true;
@@ -234,6 +170,24 @@ export default function UsagePage() {
     model: requestModel || undefined,
   };
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
+  const accountProviders = new Map(accounts.map((account) => [account.id, account.provider]));
+  const providers = [...new Set(accounts.map((account) => account.provider))].sort();
+  const filteredQuotaHistory = quotaProvider
+    ? quotaHistory.filter((quota) => accountProviders.get(quota.account_id) === quotaProvider)
+    : quotaHistory;
+  const formatQuotaWindow = (name: string) =>
+    name.startsWith("balance:")
+      ? `余额（${name.split(":")[1] ?? ""}）`
+      : name;
+  const formatReadAt = (value: string) => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+    const pad = (part: number) => String(part).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  };
+  const overviewBucket = overviewProvider
+    ? usage?.providers.find((item) => item.provider === overviewProvider)
+    : undefined;
   const formatMoney = (value: number) =>
     `${usage?.currency ?? "USD"} ${value.toFixed(4)}`;
   const quotaDisplay = (quota: QuotaSnapshot) =>
@@ -465,64 +419,71 @@ export default function UsagePage() {
 
   return (
     <section className="p-6">
-      <ManagementPageHeader
-        title="用量"
-        description="统计 Gateway 调用与 Codex / Claude / Pi 会话日志；运行 trace 只用于执行诊断，不作为账单。"
-        actions={
-          <>
-            <button type="button" onClick={() => setRefreshTick((value) => value + 1)} className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar">刷新</button>
-            <select value={refreshSeconds} onChange={(event) => setRefreshSeconds(Number(event.target.value))} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm" title="刷新周期">
-              <option value={5}>5 秒</option><option value={10}>10 秒</option><option value={30}>30 秒</option><option value={60}>1 分钟</option><option value={300}>5 分钟</option><option value={900}>15 分钟</option><option value={1800}>30 分钟</option><option value={0}>关闭</option>
-            </select>
-            <Link
-              href="/runs"
-              className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar"
-            >
-              全部运行记录
-            </Link>
-          </>
-        }
-      />
+      <ManagementPageHeader title="用量" />
 
-      <div className="mb-5 flex flex-wrap gap-1 rounded-lg border border-border bg-surface p-1">
-        {([
-          ["overview", "概览"],
-          ["requests", "请求"],
-          ["sessions", "会话"],
-          ["context", "上下文"],
-        ] as const).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setUsageTab(id)}
-            className={`rounded-md px-3 py-1.5 text-sm ${
-              usageTab === id ? "bg-accent font-medium text-white" : "text-text-secondary hover:bg-sidebar hover:text-text"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface p-1">
+        <div className="flex flex-wrap gap-1">
+          {([
+            ["overview", "概览"],
+            ["requests", "请求"],
+            ["sessions", "会话"],
+            ["context", "上下文"],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setUsageTab(id)}
+              className={`rounded-md px-3 py-1.5 text-sm ${
+                usageTab === id ? "bg-accent font-medium text-white" : "text-text-secondary hover:bg-sidebar hover:text-text"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => setRefreshTick((value) => value + 1)} className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar">刷新</button>
+          <select value={refreshSeconds} onChange={(event) => setRefreshSeconds(Number(event.target.value))} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm" title="刷新周期">
+            <option value={5}>5 秒</option><option value={10}>10 秒</option><option value={30}>30 秒</option><option value={60}>1 分钟</option><option value={300}>5 分钟</option><option value={900}>15 分钟</option><option value={1800}>30 分钟</option><option value={0}>关闭</option>
+          </select>
+          <Link href="/runs" className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar">全部运行记录</Link>
+        </div>
       </div>
 
+      <div className={usageTab === "overview" ? "mb-2 flex justify-end" : "hidden"}>
+        <label className="flex items-center gap-2 text-xs text-text-secondary">
+          Provider 过滤
+          <select
+            value={overviewProvider}
+            onChange={(event) => setOverviewProvider(event.target.value)}
+            className="rounded-lg border border-border bg-surface px-2 py-1 text-xs"
+          >
+            <option value="">全部 Provider</option>
+            {(usage?.providers ?? []).map((item) => (
+              <option key={item.provider} value={item.provider}>{item.provider}</option>
+            ))}
+          </select>
+        </label>
+      </div>
       <div className={`mb-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-4 ${usageTab === "overview" ? "" : "hidden"}`}>
         <MetricCard
           label="总请求"
-          value={usage?.requests ?? 0}
+          value={overviewBucket?.requests ?? usage?.requests ?? 0}
           detail={`${usage?.clients.length ?? 0} 个客户端`}
         />
         <MetricCard
           label="Gateway Token"
-          value={formatNumber(usage?.total_tokens ?? 0)}
-          detail={`${formatNumber(usage?.input_tokens ?? 0)} 输入 / ${formatNumber(usage?.output_tokens ?? 0)} 输出 · 缓存 ${formatNumber(usage?.cached_tokens ?? 0)} · 推理 ${formatNumber(usage?.reasoning_tokens ?? 0)}`}
+          value={formatNumber(overviewBucket?.total_tokens ?? usage?.total_tokens ?? 0)}
+          detail={`${formatNumber(overviewBucket?.input_tokens ?? usage?.input_tokens ?? 0)} 输入 / ${formatNumber(overviewBucket?.output_tokens ?? usage?.output_tokens ?? 0)} 输出 · 缓存 ${formatNumber(overviewBucket?.cached_tokens ?? usage?.cached_tokens ?? 0)} · 推理 ${formatNumber(overviewBucket?.reasoning_tokens ?? usage?.reasoning_tokens ?? 0)}`}
         />
         <MetricCard
           label="Provider 数量"
-          value={usage?.providers.length ?? 0}
-          detail={usage?.providers.map((item) => item.provider).join(" · ") || "还没有 Provider 调用"}
+          value={overviewProvider ? 1 : usage?.providers.length ?? 0}
+          detail={overviewProvider ?? (usage?.providers.map((item) => item.provider).join(" · ") || "还没有 Provider 调用")}
         />
         <MetricCard
           label="估算成本"
-          value={formatMoney(usage?.cost_usd ?? 0)}
+          value={formatMoney(overviewBucket?.cost_usd ?? usage?.cost_usd ?? 0)}
           detail="按 Gateway 账本统计"
         />
       </div>
@@ -920,8 +881,24 @@ export default function UsagePage() {
 
       <div className={usageTab === "overview" ? "mt-6" : "hidden"}>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-medium">配额历史</h2>
+          <h2 className="text-sm font-medium">额度消耗记录</h2>
           <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+            <label className="flex items-center gap-1">
+              Provider
+              <select
+                value={quotaProvider}
+                onChange={(event) => {
+                  setQuotaProvider(event.target.value);
+                  setQuotaHistoryPage(0);
+                }}
+                className="rounded-md border border-border bg-surface px-1.5 py-0.5"
+              >
+                <option value="">全部 Provider</option>
+                {providers.map((provider) => (
+                  <option key={provider} value={provider}>{provider}</option>
+                ))}
+              </select>
+            </label>
             <label className="flex items-center gap-1">
               自动刷新
               <select
@@ -964,31 +941,31 @@ export default function UsagePage() {
             </button>
           </div>
         </div>
-        {quotaHistory.length === 0 ? (
+        {filteredQuotaHistory.length === 0 ? (
           <p className="text-sm text-text-secondary">还没有历史快照。</p>
         ) : (
           <div className="overflow-x-auto rounded-lg border border-border bg-surface">
             <table className="w-full min-w-[620px] text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-xs text-text-secondary">
-                  <th className="px-4 py-2 font-medium">账号</th>
+                  <th className="px-4 py-2 font-medium">Provider</th>
                   <th className="px-3 py-2 font-medium">窗口</th>
                   <th className="px-3 py-2 font-medium">额度</th>
                   <th className="px-4 py-2 font-medium">读取时间</th>
                 </tr>
               </thead>
               <tbody>
-                {quotaHistory.slice(quotaHistoryPage * 5, quotaHistoryPage * 5 + 5).map((quota) => (
+                {filteredQuotaHistory.slice(quotaHistoryPage * 5, quotaHistoryPage * 5 + 5).map((quota) => (
                   <tr key={quota.id} className="border-b border-border last:border-0">
                     <td className="px-4 py-2">
-                      {accountNames.get(quota.account_id) ?? quota.account_id}
+                      {accountProviders.get(quota.account_id) ?? accountNames.get(quota.account_id) ?? quota.account_id}
                     </td>
-                    <td className="px-3 py-2 text-text-secondary">{quota.window_name}</td>
+                    <td className="px-3 py-2 text-text-secondary">{formatQuotaWindow(quota.window_name)}</td>
                     <td className="px-3 py-2 tabular-nums" title={quotaDisplay(quota).detail}>
                       {quotaDisplay(quota).value}
                     </td>
-                    <td className="px-4 py-2 font-mono text-xs text-text-secondary">
-                      {quota.read_at}
+                    <td className="px-4 py-2 text-xs text-text-secondary">
+                      {formatReadAt(quota.read_at)}
                     </td>
                   </tr>
                 ))}
@@ -996,163 +973,13 @@ export default function UsagePage() {
             </table>
             <div className="flex items-center justify-between border-t border-border px-4 py-2 text-xs text-text-secondary">
               <button type="button" onClick={() => setQuotaHistoryPage((page) => Math.max(0, page - 1))} disabled={quotaHistoryPage === 0} className="rounded border border-border px-2 py-1 disabled:opacity-40">上一页</button>
-              <span>第 {quotaHistoryPage + 1} / {Math.max(1, Math.ceil(quotaHistory.length / 5))} 页</span>
-              <button type="button" onClick={() => setQuotaHistoryPage((page) => Math.min(Math.max(0, Math.ceil(quotaHistory.length / 5) - 1), page + 1))} disabled={quotaHistoryPage + 1 >= Math.ceil(quotaHistory.length / 5)} className="rounded border border-border px-2 py-1 disabled:opacity-40">下一页</button>
+              <span>第 {quotaHistoryPage + 1} / {Math.max(1, Math.ceil(filteredQuotaHistory.length / 5))} 页</span>
+              <button type="button" onClick={() => setQuotaHistoryPage((page) => Math.min(Math.max(0, Math.ceil(filteredQuotaHistory.length / 5) - 1), page + 1))} disabled={quotaHistoryPage + 1 >= Math.ceil(filteredQuotaHistory.length / 5)} className="rounded border border-border px-2 py-1 disabled:opacity-40">下一页</button>
             </div>
           </div>
         )}
       </div>
 
-      <div className={usageTab === "overview" ? "mt-6 border-t border-border pt-5" : "hidden"}>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-medium">用量告警</h2>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => void handleSaveAlert()}
-              disabled={alertBusy || !alertSettings}
-              className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-50"
-            >
-              保存设置
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleCheckAlerts()}
-              disabled={alertBusy}
-              className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-50"
-            >
-              立即检查
-            </button>
-          </div>
-        </div>
-        {alertSettings && (
-          <div className="grid gap-2 text-sm md:grid-cols-5">
-            <label className="flex items-center gap-2 rounded-lg border border-border px-3 py-1.5">
-              <input
-                type="checkbox"
-                checked={alertSettings.enabled}
-                onChange={(event) =>
-                  setAlertSettings({ ...alertSettings, enabled: event.target.checked })
-                }
-              />
-              启用
-            </label>
-            <input
-              value={alertSettings.daily_cost ?? ""}
-              onChange={(event) =>
-                setAlertSettings({
-                  ...alertSettings,
-                  daily_cost: event.target.value ? Number(event.target.value) : null,
-                })
-              }
-              type="number"
-              min="0"
-              step="0.01"
-              placeholder="每日成本阈值"
-              className="rounded-lg border border-border px-3 py-1.5"
-            />
-            <input
-              value={alertSettings.daily_tokens ?? ""}
-              onChange={(event) =>
-                setAlertSettings({
-                  ...alertSettings,
-                  daily_tokens: event.target.value ? Number(event.target.value) : null,
-                })
-              }
-              type="number"
-              min="0"
-              placeholder="每日 token 阈值"
-              className="rounded-lg border border-border px-3 py-1.5"
-            />
-            <input
-              value={alertSettings.quota_percent ?? ""}
-              onChange={(event) =>
-                setAlertSettings({
-                  ...alertSettings,
-                  quota_percent: event.target.value ? Number(event.target.value) : null,
-                })
-              }
-              type="number"
-              min="0"
-              max="100"
-              placeholder="剩余配额 % 阈值"
-              className="rounded-lg border border-border px-3 py-1.5"
-            />
-            <input
-              value={alertSettings.webhook_url ?? ""}
-              onChange={(event) =>
-                setAlertSettings({ ...alertSettings, webhook_url: event.target.value })
-              }
-              placeholder="Webhook URL（可选）"
-              className="rounded-lg border border-border px-3 py-1.5"
-            />
-            <textarea
-              value={alertSettings.channels_json || "{}"}
-              onChange={(event) =>
-                setAlertSettings({ ...alertSettings, channels_json: event.target.value })
-              }
-              placeholder='通知通道 JSON：bark_url、telegram_bot_token、discord_webhook、pushover_token、dingtalk_webhook、serverchan_key'
-              rows={2}
-              className="rounded-lg border border-border px-3 py-1.5 font-mono text-xs md:col-span-5"
-            />
-            <label className="flex items-center gap-2 text-xs text-text-secondary">
-              <input
-                type="checkbox"
-                checked={Boolean(alertSettings.reset_reminder)}
-                onChange={(event) =>
-                  setAlertSettings({ ...alertSettings, reset_reminder: event.target.checked })
-                }
-              />
-              配额重置提醒
-            </label>
-            <label className="flex items-center gap-2 text-xs text-text-secondary">
-              <input
-                type="checkbox"
-                checked={Boolean(alertSettings.task_done_reminder)}
-                onChange={(event) =>
-                  setAlertSettings({ ...alertSettings, task_done_reminder: event.target.checked })
-                }
-              />
-              任务完成提醒
-            </label>
-          </div>
-        )}
-        <div className="mt-3 divide-y divide-border rounded-lg border border-border bg-surface">
-          {alerts.length === 0 ? (
-            <p className="px-4 py-6 text-sm text-text-secondary">还没有告警。</p>
-          ) : (
-            alerts.map((alert) => (
-              <div
-                key={alert.id}
-                className="flex flex-wrap items-center gap-2 px-4 py-2 text-sm"
-              >
-                <span
-                  className={
-                    alert.severity === "critical" ? "text-red-500" : "text-amber-500"
-                  }
-                >
-                  {alert.severity === "critical" ? "严重" : "警告"}
-                </span>
-                <span className="min-w-0 flex-1">{alert.message}</span>
-                <span className="font-mono text-xs text-text-secondary">
-                  {alert.created_at}
-                </span>
-                {alert.acknowledged_at ? (
-                  <span className="text-xs text-text-secondary">已确认</span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void handleAckAlert(alert.id)}
-                    className="rounded border border-border px-2 py-1 text-xs hover:bg-sidebar"
-                  >
-                    确认
-                  </button>
-                )}
-              </div>
-            ))
-          )}
-        </div>
-      </div>
     </section>
   );
 }
