@@ -529,7 +529,7 @@ export default function SettingsPage() {
                   <option value="Songti SC, serif">宋体 Songti SC</option>
                   <option value="Kaiti SC, serif">楷体 Kaiti SC</option>
                 </select>
-                <p className="truncate text-xs text-text-secondary" style={{ fontFamily: draft.ui_font || undefined }}>
+                <p data-no-i18n className="truncate text-xs text-text-secondary" style={{ fontFamily: draft.ui_font || undefined }}>
                   Aa 中文 0123 · Interface preview
                 </p>
               </div>

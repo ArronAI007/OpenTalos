@@ -1,5 +1,6 @@
 "use client";
 
+import { compactNumber } from "@/lib/number-format";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
@@ -301,5 +302,5 @@ export default function RoutingPage() {
 }
 
 function formatNumber(value: number): string {
-  return new Intl.NumberFormat("zh-CN", { notation: "compact" }).format(value);
+  return compactNumber(value);
 }

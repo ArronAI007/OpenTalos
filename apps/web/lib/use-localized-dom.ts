@@ -1285,6 +1285,11 @@ const EN: Record<string, string> = {
   "无法连接 AgentRL 服务（": "Cannot reach the AgentRL service (",
   "个本地 Agent。": " local agents.",
   "第": "",
+  "个账号 ·": " accounts ·",
+  "· 输出": " · output",
+  "· 缓存": " · cache",
+  "个请求 ·": " requests ·",
+  "· 命中率": " · hit rate",
   "已上传": "Uploaded",
   "已恢复": "Restored",
   "已删除": "Deleted",
@@ -1360,6 +1365,9 @@ const PATTERNS: Array<[RegExp, string]> = [
   [/^(\d+)\s*个$/, "$1"],
   [/^最近使用 (.*)$/, "Last used $1"],
   [/^自动选择（当前 (.*)）$/, "Auto (current $1)"],
+  [/^(.+) 输入$/, "$1 input"],
+  [/^([\d.,]+[KMB]?) 输入 \/ ([\d.,]+[KMB]?) 输出 · 缓存 ([\d.,]+[KMB]?) · 推理 ([\d.,]+[KMB]?)$/,
+   "$1 input / $2 output · cache $3 · reasoning $4"],
 ];
 
 /** Translate a single source string (exact match, then count/date patterns). */
@@ -1442,10 +1450,21 @@ export function useLocalizedDom(
     if (language !== "en") return;
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
+        if (mutation.type === "characterData") {
+          const node = mutation.target as Text;
+          // React updates text in place; treat the new value as the source.
+          if (/[\u4e00-\u9fff]/.test(node.data)) originals.set(node, node.data);
+          translateText(node);
+          continue;
+        }
         mutation.addedNodes.forEach(walk);
       }
     });
-    observer.observe(root, { childList: true, subtree: true });
+    observer.observe(root, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
     return () => observer.disconnect();
   }, [rootRef, language]);
 }
