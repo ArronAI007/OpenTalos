@@ -57,7 +57,7 @@ export default function UsagePage() {
   const [quotaHistory, setQuotaHistory] = useState<QuotaSnapshot[]>([]);
   const [quotaHistoryPage, setQuotaHistoryPage] = useState(0);
   const [overviewProvider, setOverviewProvider] = useState("");
-  const [changesOnly, setChangesOnly] = useState(true);
+  const [quotaMode, setQuotaMode] = useState<"daily" | "changes" | "all">("daily");
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [requestPage, setRequestPage] = useState<UsageRequestPage | null>(null);
   const [report, setReport] = useState<UsageReport | null>(null);
@@ -180,26 +180,52 @@ export default function UsagePage() {
   const quotaHistoryAscending = [...quotaHistory].sort((a, b) =>
     a.read_at.localeCompare(b.read_at)
   );
-  const quotaDelta = new Map<string, number | null>();
-  const quotaLatest = new Set<string>();
-  const quotaPrevious = new Map<string, QuotaSnapshot>();
-  for (const quota of quotaHistoryAscending) {
-    const key = `${quota.account_id}:${quota.window_name}`;
-    const previous = quotaPrevious.get(key);
-    quotaDelta.set(quota.id, previous ? quota.remaining - previous.remaining : null);
-    quotaPrevious.set(key, quota);
-    quotaLatest.add(quota.id);
+  type QuotaRow = QuotaSnapshot & { delta: number | null };
+  const quotaRows: QuotaRow[] = [];
+  if (quotaMode === "daily") {
+    const groups = new Map<string, QuotaSnapshot[]>();
+    for (const quota of quotaHistoryAscending) {
+      const day = new Date(quota.read_at);
+      const dayKey = Number.isNaN(day.getTime())
+        ? quota.read_at.slice(0, 10)
+        : `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+      const key = `${quota.account_id}:${quota.window_name}:${dayKey}`;
+      const bucket = groups.get(key) ?? [];
+      bucket.push(quota);
+      groups.set(key, bucket);
+    }
+    for (const bucket of groups.values()) {
+      const first = bucket[0];
+      const latest = bucket[bucket.length - 1];
+      quotaRows.push({ ...latest, delta: latest.remaining - first.remaining });
+    }
+    quotaRows.sort((a, b) => b.read_at.localeCompare(a.read_at));
+  } else {
+    const previous = new Map<string, QuotaSnapshot>();
+    const deltas = new Map<string, number | null>();
+    const latestIds = new Set<string>();
+    for (const quota of quotaHistoryAscending) {
+      const key = `${quota.account_id}:${quota.window_name}`;
+      const before = previous.get(key);
+      deltas.set(quota.id, before ? quota.remaining - before.remaining : null);
+      previous.set(key, quota);
+      latestIds.add(quota.id);
+    }
+    const rows =
+      quotaMode === "changes"
+        ? quotaHistory.filter(
+            (quota) => deltas.get(quota.id) !== 0 || latestIds.has(quota.id)
+          )
+        : quotaHistory;
+    for (const quota of rows) {
+      quotaRows.push({ ...quota, delta: deltas.get(quota.id) ?? null });
+    }
   }
-  const baseQuotaHistory = changesOnly
-    ? quotaHistory.filter(
-        (quota) => quotaDelta.get(quota.id) !== 0 || quotaLatest.has(quota.id)
-      )
-    : quotaHistory;
   const filteredQuotaHistory = overviewProvider
-    ? baseQuotaHistory.filter(
+    ? quotaRows.filter(
         (quota) => accountProviders.get(quota.account_id) === overviewProvider
       )
-    : baseQuotaHistory;
+    : quotaRows;
   const QUOTA_PAGE_SIZE = 10;
   const formatQuotaWindow = (name: string) =>
     name.startsWith("balance:")
@@ -909,15 +935,19 @@ export default function UsagePage() {
           <h2 className="text-sm font-medium">额度消耗记录</h2>
           <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
             <label className="flex items-center gap-1">
-              <input
-                type="checkbox"
-                checked={changesOnly}
+              显示
+              <select
+                value={quotaMode}
                 onChange={(event) => {
-                  setChangesOnly(event.target.checked);
+                  setQuotaMode(event.target.value as "daily" | "changes" | "all");
                   setQuotaHistoryPage(0);
                 }}
-              />
-              仅显示余额变化
+                className="rounded-md border border-border bg-surface px-1.5 py-0.5"
+              >
+                <option value="daily">按天聚合</option>
+                <option value="changes">仅变化</option>
+                <option value="all">全部快照</option>
+              </select>
             </label>
             <label className="flex items-center gap-1">
               自动刷新
@@ -988,9 +1018,9 @@ export default function UsagePage() {
                         : quotaDisplay(quota).value}
                     </td>
                     <td className="px-3 py-2 tabular-nums text-xs text-text-secondary">
-                      {quotaDelta.get(quota.id) == null
+                      {quota.delta == null
                         ? "—"
-                        : `${quotaDelta.get(quota.id)! > 0 ? "+" : ""}${quotaDelta.get(quota.id)!.toFixed(2)} ${quota.unit}`}
+                        : `${quota.delta > 0 ? "+" : ""}${quota.delta.toFixed(2)} ${quota.unit}`}
                     </td>
                     <td className="px-4 py-2 text-xs text-text-secondary">
                       {formatReadAt(quota.read_at)}
