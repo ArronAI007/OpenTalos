@@ -48,6 +48,9 @@ def extract(path: Path) -> set[str]:
         stripped = line.strip()
         if stripped.startswith("//") or stripped.startswith("*"):
             continue
+        # Chinese after a trailing `//` is a code comment, not UI text.
+        if "//" in line and re.search(r"//.*[\u4e00-\u9fff]", line):
+            continue
         for match in LITERAL.finditer(line):
             value = match.group(1).strip()
             if ZH.search(value) and "${" not in value and len(value) < 240:
@@ -56,6 +59,14 @@ def extract(path: Path) -> set[str]:
             value = match.group(1).strip()
             if ZH.search(value) and len(value) < 240:
                 found.add(value)
+        # Bare JSX text on its own line (no tags, braces, quotes, or code).
+        if (
+            ZH.search(stripped)
+            and len(stripped) < 240
+            and not any(char in stripped for char in '{}<>"\'`=;()[]')
+            and not stripped.startswith(("//", "*", "import", "export"))
+        ):
+            found.add(stripped)
     return found
 
 

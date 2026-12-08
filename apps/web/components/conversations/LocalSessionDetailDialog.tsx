@@ -96,7 +96,7 @@ export function LocalSessionDetailDialog({
                 <span>${current.cost_usd.toFixed(4)}</span>
               )}
             </div>
-            <h2 id="local-session-title" className="truncate text-base font-semibold">
+            <h2 id="local-session-title" data-no-i18n className="truncate text-base font-semibold">
               {current.title}
             </h2>
             {current.cwd && (
@@ -180,7 +180,7 @@ export function LocalSessionDetailDialog({
                       </p>
                     )}
                   </div>
-                  <p className="min-w-0 whitespace-pre-wrap break-words text-sm leading-6">
+                  <p data-no-i18n className="min-w-0 whitespace-pre-wrap break-words text-sm leading-6">
                     {message.content}
                   </p>
                 </article>

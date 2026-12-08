@@ -204,8 +204,8 @@ function LocalConversationRow({
       }`}
     >
       <div className="min-w-0">
-        <p className="truncate text-sm font-medium">{session.title}</p>
-        <p className="mt-0.5 truncate text-xs text-text-secondary">
+        <p data-no-i18n className="truncate text-sm font-medium">{session.title}</p>
+        <p data-no-i18n className="mt-0.5 truncate text-xs text-text-secondary">
           {session.preview !== session.title
             ? session.preview
             : session.source_name}
@@ -215,7 +215,7 @@ function LocalConversationRow({
           title={session.cwd ?? undefined}
         >
           <FolderIcon width={12} height={12} className="shrink-0" />
-          <span className="truncate">
+          <span data-no-i18n className="truncate">
             {session.cwd ? formatCwd(session.cwd, home) : "无项目目录"}
           </span>
         </p>

@@ -987,7 +987,7 @@ function MemoryPanel({
           {filtered.map((memory) => (
             <div key={memory.id} className="flex items-center gap-3 py-3">
               <div className="min-w-0 flex-1">
-                <p className="text-sm">{memory.content}</p>
+                <p data-no-i18n className="text-sm">{memory.content}</p>
                 <p className="mt-1 text-[11px] text-text-secondary">
                   重要性 {Math.round(memory.importance * 100)}%
                 </p>
@@ -1096,7 +1096,7 @@ function SkillsPanel({
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{skill.name}</p>
               <p className="mt-1 line-clamp-2 text-xs text-text-secondary">
-                {skill.description}
+                <span data-no-i18n>{skill.description}</span>
               </p>
             </div>
           </div>
@@ -1380,7 +1380,7 @@ function LibraryResourcePanel({
                   <details key={item.id} className="py-3">
                     <summary className="cursor-pointer list-none">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium">{item.name}</span>
+                        <span data-no-i18n className="text-sm font-medium">{item.name}</span>
                         <span className="rounded-full bg-sidebar px-2 py-0.5 text-[11px] text-text-secondary">
                           {item.agent_name}
                         </span>
@@ -1402,11 +1402,11 @@ function LibraryResourcePanel({
                         )}
                       </div>
                       <p className="mt-1 truncate text-xs text-text-secondary">
-                        {item.description}
+                        <span data-no-i18n>{item.description}</span>
                       </p>
                     </summary>
                     <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg bg-sidebar p-3 text-xs">
-                      {item.content}
+                      <span data-no-i18n>{item.content}</span>
                     </pre>
                   </details>
                 ))}
@@ -1426,9 +1426,9 @@ function LibraryResourcePanel({
                     <div key={item.id} className="py-3">
                       <div className="flex flex-wrap items-center gap-2">
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium">{item.name}</p>
+                          <p data-no-i18n className="truncate text-sm font-medium">{item.name}</p>
                           <p className="mt-0.5 truncate text-xs text-text-secondary">
-                            {item.content}
+                            <span data-no-i18n>{item.content}</span>
                           </p>
                         </div>
                         <button

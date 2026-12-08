@@ -134,7 +134,7 @@ export default function AgentsPage() {
           {agents.map((a) => (
             <li key={a.id} className="flex flex-col rounded-lg border border-border bg-surface p-4">
               <div className="flex items-start justify-between gap-2">
-                <p className="text-sm font-medium">{a.name}</p>
+                <p data-no-i18n className="text-sm font-medium">{a.name}</p>
                 <button
                   type="button"
                   aria-label={`删除 ${a.name}`}
@@ -145,10 +145,10 @@ export default function AgentsPage() {
                   <TrashIcon />
                 </button>
               </div>
-              <p className="mt-1 text-sm text-text-secondary">{a.description}</p>
+              <p data-no-i18n className="mt-1 text-sm text-text-secondary">{a.description}</p>
               <details className="mt-2 text-xs text-text-secondary">
                 <summary className="cursor-pointer">角色设定</summary>
-                <p className="mt-1 whitespace-pre-wrap">{a.system_prompt}</p>
+                <p data-no-i18n className="mt-1 whitespace-pre-wrap">{a.system_prompt}</p>
               </details>
               {a.skills.length > 0 && (
                 <p className="mt-2 text-xs text-text-secondary">技能：{a.skills.join("、")}</p>
