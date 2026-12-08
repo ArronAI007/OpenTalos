@@ -83,7 +83,7 @@ export default function UsagePage() {
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [requestOffset, setRequestOffset] = useState(0);
-  const REQUEST_PAGE_SIZE = 5;
+  const [requestPageSize, setRequestPageSize] = useState(5);
   const [requestJump, setRequestJump] = useState("");
   const [requestProvider, setRequestProvider] = useState("");
   const [requestSort, setRequestSort] = useState<{ key: string; order: "asc" | "desc" }>({
@@ -321,7 +321,7 @@ export default function UsagePage() {
       retried = true;
       window.setTimeout(() => setRequestTick((value) => value + 1), 3000);
     };
-    listUsageRequests({ ...options, limit: REQUEST_PAGE_SIZE, offset: requestOffset })
+    listUsageRequests({ ...options, limit: requestPageSize, offset: requestOffset })
       .then(setRequestPage)
       .catch(retry);
     fetchUsageReport(options)
@@ -353,7 +353,7 @@ export default function UsagePage() {
         setHeatMonths(months);
       })
       .catch(retry);
-  }, [requestPeriod, customStart, customEnd, dayStart, requestStatus, requestAgent, requestModel, requestProvider, requestSort, requestOffset, requestTick, refreshTick, usageTab]);
+  }, [requestPeriod, customStart, customEnd, dayStart, requestStatus, requestAgent, requestModel, requestProvider, requestSort, requestOffset, requestTick, refreshTick, usageTab, requestPageSize]);
 
   const requestRows = requestPage?.requests ?? [];
   const autoHiddenColumns = (() => {
@@ -370,8 +370,8 @@ export default function UsagePage() {
     columnsTouched ? !hiddenColumns.has(column.key) : !autoHiddenColumns.has(column.key)
   );
   const requestTotal = requestPage?.total ?? 0;
-  const requestPageCount = Math.max(1, Math.ceil(requestTotal / REQUEST_PAGE_SIZE));
-  const requestCurrentPage = Math.floor(requestOffset / REQUEST_PAGE_SIZE) + 1;
+  const requestPageCount = Math.max(1, Math.ceil(requestTotal / requestPageSize));
+  const requestCurrentPage = Math.floor(requestOffset / requestPageSize) + 1;
   const requestPageNumbers = (() => {
     const pages = new Set<number>([1, requestPageCount]);
     for (let page = requestCurrentPage - 1; page <= requestCurrentPage + 1; page += 1) {
@@ -381,7 +381,7 @@ export default function UsagePage() {
   })();
   const goToRequestPage = (page: number) => {
     const target = Math.min(Math.max(1, page), requestPageCount);
-    setRequestOffset((target - 1) * REQUEST_PAGE_SIZE);
+    setRequestOffset((target - 1) * requestPageSize);
     setRequestJump("");
   };
   const requestSummary = report?.summary ?? requestPage?.summary;
@@ -744,7 +744,32 @@ export default function UsagePage() {
             {providers.map((provider) => <option key={provider} value={provider}>{provider}</option>)}
           </select>
           <span className="flex-1" />
-          <button type="button" onClick={() => void downloadUsageCsv(csvOptions).catch((reason) => setError(reason instanceof Error ? reason.message : "导出失败"))} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">导出 CSV</button>
+          <label className="flex items-center gap-1 text-text-secondary">
+            每页
+            <select
+              value={requestPageSize}
+              onChange={(event) => {
+                setRequestPageSize(Number(event.target.value));
+                setRequestOffset(0);
+              }}
+              className="rounded-lg border border-border bg-surface px-2 py-1 text-xs"
+            >
+              {[5, 10, 20].map((size) => <option key={size} value={size}>{size}</option>)}
+            </select>
+            条
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              const periodLabel = { today: "今天", "24h": "24 小时", "7d": "7 天", "30d": "30 天", all: "全部", custom: "自定义" }[requestPeriod];
+              const scope = `导出当前筛选：${periodLabel}${requestStatus ? ` · ${requestStatus}` : ""}${requestAgent ? ` · Agent ${requestAgent}` : ""}${requestModel ? ` · 模型 ${requestModel}` : ""}${requestProvider ? ` · Provider ${requestProvider}` : ""}，共 ${requestTotal} 条。继续？`;
+              if (!window.confirm(scope)) return;
+              void downloadUsageCsv(csvOptions).catch((reason) => setError(reason instanceof Error ? reason.message : "导出失败"));
+            }}
+            className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar"
+          >
+            导出 CSV
+          </button>
         </div>
 
         <p className="mb-2 text-xs text-text-secondary">
@@ -780,7 +805,14 @@ export default function UsagePage() {
           <div className="border-t border-border px-4 py-4 sm:border-l sm:border-t-0">
             <p className="text-xs text-text-secondary">输出速度</p>
             <p className="mt-1 text-3xl font-semibold tabular-nums">{requestSummary && requestSummary.duration_ms > 0 ? `${((requestSummary.timed_output_tokens ?? 0) / (requestSummary.duration_ms / 1000)).toFixed(1)}` : "—"}</p>
-            <p className="mt-1 text-xs text-text-secondary">{requestSummary && requestSummary.duration_ms > 0 ? "tok/s · 按账本耗时估算" : "没有可计时的流式回复"}</p>
+            <p
+              className="mt-1 text-xs text-text-secondary"
+              title="会话日志不记录流式耗时；只有经过 Gateway 的流式请求才能计算输出速度"
+            >
+              {requestSummary && requestSummary.duration_ms > 0
+                ? "tok/s · 按 Gateway 耗时估算"
+                : "会话日志无流式耗时；仅 Gateway 可计时"}
+            </p>
           </div>
         </div>
 
@@ -1133,9 +1165,23 @@ export default function UsagePage() {
             </tbody>
           </table>
           {requestRows.length === 0 && (
-            <p className="px-4 py-8 text-sm text-text-secondary">
-              当前筛选没有匹配的请求。可放宽时间范围，或清除状态 / Agent / 模型筛选。
-            </p>
+            error ? (
+              <div className="px-4 py-8 text-sm text-text-secondary">
+                <p className="font-medium text-red-500">无法加载请求数据：{error}</p>
+                <p className="mt-1">请确认 API / Gateway 服务已启动，或稍后重试。</p>
+                <button
+                  type="button"
+                  onClick={() => setRequestTick((value) => value + 1)}
+                  className="mt-3 rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar"
+                >
+                  重试
+                </button>
+              </div>
+            ) : (
+              <p className="px-4 py-8 text-sm text-text-secondary">
+                当前筛选没有匹配的请求。可放宽时间范围，或清除状态 / Agent / Provider / 模型筛选。
+              </p>
+            )
           )}
           <div className="flex items-center justify-between border-t border-border px-4 py-2 text-xs text-text-secondary">
             <button type="button" onClick={() => goToRequestPage(requestCurrentPage - 1)} disabled={requestCurrentPage === 1} className="rounded border border-border px-2 py-1 disabled:opacity-40">上一页</button>
@@ -1155,7 +1201,7 @@ export default function UsagePage() {
               );
             })}
             <button type="button" onClick={() => goToRequestPage(requestCurrentPage + 1)} disabled={requestCurrentPage >= requestPageCount} className="rounded border border-border px-2 py-1 disabled:opacity-40">下一页</button>
-            <span className="text-text-secondary">第 {requestOffset + 1}-{Math.min(requestOffset + REQUEST_PAGE_SIZE, requestTotal)} 条，共 {requestTotal} 条</span>
+            <span className="text-text-secondary">第 {requestOffset + 1}-{Math.min(requestOffset + requestPageSize, requestTotal)} 条，共 {requestTotal} 条</span>
             <label className="flex items-center gap-1">
               跳至
               <input
