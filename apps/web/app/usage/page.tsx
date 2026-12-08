@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 
 import {
   fetchUsageSummary,
@@ -26,6 +26,7 @@ import {
   type AppSettings,
 } from "@/lib/settings-api";
 import { localDateKey, usageRange, visibleInputTokens } from "@/lib/usage-range";
+import { chartPalette, statusLabel } from "@/lib/chart-colors";
 import { REQUEST_COLUMNS } from "@/lib/usage-columns";
 import { allowanceValue } from "@/lib/allowance";
 import { ContextPanel } from "@/components/usage/ContextPanel";
@@ -75,6 +76,9 @@ export default function UsagePage() {
   const [hoveredHeat, setHoveredHeat] = useState<{ day: string; tokens: number; requests: number; cost: number; x: number; y: number } | null>(null);
   const [requestPeriod, setRequestPeriod] = useState<"today" | "24h" | "7d" | "30d" | "all" | "custom">("today");
   const [tableScale, setTableScale] = useState(1);
+  const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(new Set());
+  const [columnsTouched, setColumnsTouched] = useState(false);
+  const [columnMenuOpen, setColumnMenuOpen] = useState(false);
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
@@ -352,6 +356,19 @@ export default function UsagePage() {
   }, [requestPeriod, customStart, customEnd, dayStart, requestStatus, requestAgent, requestModel, requestProvider, requestSort, requestOffset, requestTick, refreshTick, usageTab]);
 
   const requestRows = requestPage?.requests ?? [];
+  const autoHiddenColumns = (() => {
+    const hidden = new Set<string>();
+    const rows = requestPage?.requests ?? [];
+    if (rows.length === 0) return hidden;
+    if (rows.every((row) => !row.cache_write_tokens)) hidden.add("cache_write_tokens");
+    if (rows.every((row) => row.ttft_ms == null)) hidden.add("ttft_ms");
+    if (rows.every((row) => row.source !== "gateway" || !row.duration_ms)) hidden.add("speed");
+    if (rows.every((row) => !row.cached_tokens)) hidden.add("cached_tokens");
+    return hidden;
+  })();
+  const visibleColumns = REQUEST_COLUMNS.filter((column) =>
+    columnsTouched ? !hiddenColumns.has(column.key) : !autoHiddenColumns.has(column.key)
+  );
   const requestTotal = requestPage?.total ?? 0;
   const requestPageCount = Math.max(1, Math.ceil(requestTotal / REQUEST_PAGE_SIZE));
   const requestCurrentPage = Math.floor(requestOffset / REQUEST_PAGE_SIZE) + 1;
@@ -464,7 +481,89 @@ export default function UsagePage() {
     .map(([label, values]) => ({ label, values, value: metricValue(values) }))
     .sort((a, b) => b.value - a.value);
   const topGroupValue = Math.max(...chartGroups.map((group) => group.value), 1);
-  const chartColors = ["#5b5bd6", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#a855f7"];
+  const chartColors = chartPalette(settings?.colorblind_safe);
+  const renderRequestCell = (request: (typeof requestRows)[number], key: string) => {
+    const hit =
+      request.cached_tokens && request.input_tokens + request.cached_tokens > 0
+        ? (request.cached_tokens / (request.input_tokens + request.cached_tokens)) * 100
+        : 0;
+    const speed =
+      request.source === "gateway" && request.duration_ms
+        ? request.output_tokens / (request.duration_ms / 1000)
+        : 0;
+    switch (key) {
+      case "created_at":
+        return <td className="px-3 py-2 font-mono text-[10px] text-text-secondary">{request.created_at.slice(11, 19)}</td>;
+      case "client_name":
+        return <td className="px-3 py-2">{request.client_name ?? request.client ?? "—"}</td>;
+      case "model":
+        return (
+          <td className="px-3 py-2 font-mono">
+            {request.model_resolved && request.model_resolved !== request.model_requested ? (
+              <span title={`${request.model_requested} → ${request.model_resolved}`}>
+                {request.model_requested} → {request.model_resolved}
+              </span>
+            ) : request.model_requested}
+          </td>
+        );
+      case "provider":
+        return <td className="px-3 py-2">{request.provider ?? "—"}</td>;
+      case "account_name":
+        return <td className="px-3 py-2">{request.account_name ?? "—"}</td>;
+      case "reasoning_effort":
+        return (
+          <td
+            className="px-3 py-2"
+            title={request.reasoning_effort ? `请求指定：${request.reasoning_effort}` : request.source === "session" ? "会话日志没有记录推理强度；按模型默认值显示" : "请求没有设置推理强度；按模型默认值显示"}
+          >
+            {request.reasoning_effort ?? "默认"}
+          </td>
+        );
+      case "input_tokens":
+        return <td className="px-3 py-2 tabular-nums">{formatNumber(inputTokens(request.input_tokens, request.cached_tokens ?? 0))}</td>;
+      case "output_tokens":
+        return <td className="px-3 py-2 tabular-nums">{formatNumber(request.output_tokens)}</td>;
+      case "cache_write_tokens":
+        return <td className="px-3 py-2 tabular-nums" title="0 表示本次请求没有写入缓存">{formatNumber(request.cache_write_tokens ?? 0)}</td>;
+      case "cached_tokens":
+        return <td className="px-3 py-2 tabular-nums">{formatNumber(request.cached_tokens ?? 0)}</td>;
+      case "cache_hit_rate":
+        return <td className="px-3 py-2 tabular-nums">{hit.toFixed(2)}%</td>;
+      case "cost_usd":
+        return (
+          <td className="px-3 py-2 tabular-nums">
+            {request.unpriced || request.cost_usd === null ? (
+              <span className="text-amber-600">未计价</span>
+            ) : (
+              `${request.cost_currency ?? "USD"} ${request.cost_usd > 0 && request.cost_usd < 0.0001 ? request.cost_usd.toExponential(2) : request.cost_usd.toFixed(4)}`
+            )}
+          </td>
+        );
+      case "ttft_ms":
+        return (
+          <td
+            className="px-3 py-2 tabular-nums"
+            title={request.ttft_ms != null ? "从发起请求到收到第一个响应片段" : request.stream ? (request.source === "session" ? "会话日志不记录首字耗时" : "该请求没有记录首字耗时（旧账本或上游未提供）") : "非流式请求没有首字耗时"}
+          >
+            {request.ttft_ms != null ? `${request.ttft_ms} ms` : request.stream ? "未记录" : "非流式"}
+          </td>
+        );
+      case "duration_ms":
+        return <td className="px-3 py-2 tabular-nums">{request.duration_ms ? `${(request.duration_ms / 1000).toFixed(1)}s` : "—"}</td>;
+      case "speed":
+        return <td className="px-3 py-2 tabular-nums">{speed ? `${speed.toFixed(1)} tok/s` : "—"}</td>;
+      case "status":
+        return (
+          <td className="px-3 py-2">
+            <span className={request.status === "ok" ? "text-emerald-600" : "text-red-500"}>
+              {statusLabel(request.status)}
+            </span>
+          </td>
+        );
+      default:
+        return <td className="px-3 py-2">—</td>;
+    }
+  };
   const axisLabel = (value: number) => {
     if (value >= 1_000_000_000) {
       const scaled = value / 1_000_000_000;
@@ -946,13 +1045,48 @@ export default function UsagePage() {
 
 
 
+        <div className="mb-2 flex items-center justify-end">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setColumnMenuOpen((open) => !open)}
+              className="rounded-lg border border-border px-2.5 py-1 text-xs text-text-secondary hover:bg-sidebar"
+            >
+              显示列 {visibleColumns.length}/{REQUEST_COLUMNS.length}
+            </button>
+            {columnMenuOpen && (
+              <div className="absolute right-0 z-30 mt-1 max-h-72 w-48 overflow-y-auto rounded-lg border border-border bg-surface p-2 shadow-xl">
+                {REQUEST_COLUMNS.map((column) => (
+                  <label key={column.key} className="flex items-center gap-2 px-1 py-1 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={!hiddenColumns.has(column.key)}
+                      onChange={(event) => {
+                        setColumnsTouched(true);
+                        setHiddenColumns((current) => {
+                          const next = new Set(columnsTouched ? current : autoHiddenColumns);
+                          if (event.target.checked) next.delete(column.key);
+                          else next.add(column.key);
+                          return next;
+                        });
+                      }}
+                    />
+                    {column.label}
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
         <div ref={tableWrapRef} className="overflow-hidden rounded-lg border border-border bg-surface">
           <table className="w-full min-w-[1680px] text-xs" style={{ zoom: tableScale }}>
             <thead>
               <tr className="border-b border-border text-left text-text-secondary">
-                {REQUEST_COLUMNS.map((column) => (
+                {visibleColumns.map((column) => (
                   <th
                     key={column.key}
+                    scope="col"
+                    aria-sort={requestSort.key === column.key ? (requestSort.order === "asc" ? "ascending" : "descending") : undefined}
                     className="px-3 py-2 font-medium"
                     title={
                       column.key === "reasoning_effort"
@@ -988,50 +1122,11 @@ export default function UsagePage() {
             </thead>
             <tbody>
               {requestRows.map((request) => {
-                const hit = request.cached_tokens && request.input_tokens + request.cached_tokens > 0
-                  ? (request.cached_tokens / (request.input_tokens + request.cached_tokens)) * 100
-                  : 0;
-                // Output speed is only defined for gateway calls (log rows lack timing).
-                const speed =
-                  request.source === "gateway" && request.duration_ms
-                    ? request.output_tokens / (request.duration_ms / 1000)
-                    : 0;
                 return (
                   <tr key={request.id} className="border-b border-border last:border-0">
-                    <td className="px-3 py-2 font-mono text-[10px] text-text-secondary">{request.created_at.slice(11, 19)}</td>
-                    <td className="px-3 py-2">{request.client_name ?? request.client ?? "—"}</td>
-                    <td className="px-3 py-2 font-mono">
-                      {request.model_resolved && request.model_resolved !== request.model_requested ? (
-                        <span title={`${request.model_requested} → ${request.model_resolved}`}>
-                          {request.model_requested} → {request.model_resolved}
-                        </span>
-                      ) : (
-                        request.model_requested
-                      )}
-                    </td>
-                    <td className="px-3 py-2">{request.provider ?? "—"}</td>
-                    <td className="px-3 py-2">{request.account_name ?? "—"}</td>
-                    <td
-                      className="px-3 py-2"
-                      title={request.reasoning_effort ? `请求指定：${request.reasoning_effort}` : request.source === "session" ? "会话日志没有记录推理强度；按模型默认值显示" : "请求没有设置推理强度；按模型默认值显示"}
-                    >
-                      {request.reasoning_effort ?? "默认"}
-                    </td>
-                    <td className="px-3 py-2 tabular-nums">{formatNumber(inputTokens(request.input_tokens, request.cached_tokens ?? 0))}</td>
-                    <td className="px-3 py-2 tabular-nums">{formatNumber(request.output_tokens)}</td>
-                    <td className="px-3 py-2 tabular-nums" title="0 表示本次请求没有写入缓存">{formatNumber(request.cache_write_tokens ?? 0)}</td>
-                    <td className="px-3 py-2 tabular-nums">{formatNumber(request.cached_tokens ?? 0)}</td>
-                    <td className="px-3 py-2 tabular-nums">{hit.toFixed(2)}%</td>
-                    <td className="px-3 py-2 tabular-nums">{request.unpriced || request.cost_usd === null ? <span className="text-amber-600">未计价</span> : `${request.cost_currency ?? "USD"} ${request.cost_usd > 0 && request.cost_usd < 0.0001 ? request.cost_usd.toExponential(2) : request.cost_usd.toFixed(4)}`}</td>
-                    <td
-                      className="px-3 py-2 tabular-nums"
-                      title={request.ttft_ms != null ? "从发起请求到收到第一个响应片段" : request.stream ? (request.source === "session" ? "会话日志不记录首字耗时" : "该请求没有记录首字耗时（旧账本或上游未提供）") : "非流式请求没有首字耗时"}
-                    >
-                      {request.ttft_ms != null ? `${request.ttft_ms} ms` : request.stream ? "未记录" : "非流式"}
-                    </td>
-                    <td className="px-3 py-2 tabular-nums">{request.duration_ms ? `${(request.duration_ms / 1000).toFixed(1)}s` : "—"}</td>
-                    <td className="px-3 py-2 tabular-nums">{speed ? `${speed.toFixed(1)} tok/s` : "—"}</td>
-                    <td className="px-3 py-2"><span className={request.status === "ok" ? "text-emerald-600" : "text-red-500"}>{request.status === "ok" ? "成功" : request.status}</span></td>
+                    {visibleColumns.map((column) => (
+                      <Fragment key={column.key}>{renderRequestCell(request, column.key)}</Fragment>
+                    ))}
                   </tr>
                 );
               })}
