@@ -642,6 +642,7 @@ export default function UsagePage() {
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-border">
               <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, requestSummary?.cache_hit_rate ?? 0)}%` }} />
             </div>
+            <p className="mt-1 text-[11px] text-text-secondary">缓存占比（缓存 ÷ 输入 + 缓存）</p>
           </div>
           <div className="border-t border-border px-4 py-4 sm:border-l sm:border-t-0">
             <p className="text-xs text-text-secondary">输出速度</p>

@@ -1263,6 +1263,7 @@ const EN: Record<string, string> = {
   "页": "page",
   "次": " times",
   "个": "",
+  "缓存占比（缓存 ÷ 输入 + 缓存）": "Cache share (cache ÷ input + cache)",
   "Token（含缓存）": "Tokens (incl. cache)",
   "计费 token（不含缓存）": "billable tokens (excl. cache)",
   "缓存读取 /（输入 + 缓存读取）": "cache reads / (input + cache reads)",
