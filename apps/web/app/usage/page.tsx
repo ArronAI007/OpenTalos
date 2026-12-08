@@ -23,7 +23,6 @@ import {
 } from "@/lib/gateway-api";
 import {
   getAppSettings,
-  updateAppSettings,
   type AppSettings,
 } from "@/lib/settings-api";
 import { localDateKey, usageRange, visibleInputTokens } from "@/lib/usage-range";
@@ -140,9 +139,9 @@ export default function UsagePage() {
     );
   }, [usageTick, refreshTick, usageTab]);
 
-  const patchQuotaSettings = (patch: Partial<AppSettings>) => {
-    setSettings((current) => (current ? { ...current, ...patch } : current));
-    void updateAppSettings(patch).catch(() => undefined);
+  const handleRefreshAll = async () => {
+    setRefreshTick((value) => value + 1);
+    await handleQuotaRefresh();
   };
 
   const handleQuotaRefresh = async () => {
@@ -523,7 +522,7 @@ export default function UsagePage() {
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => setRefreshTick((value) => value + 1)} className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar">刷新</button>
+          <button type="button" onClick={() => void handleRefreshAll()} disabled={quotaBusy} className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-50">{quotaBusy ? "刷新中…" : "刷新"}</button>
           <select value={refreshSeconds} onChange={(event) => setRefreshSeconds(Number(event.target.value))} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm" title="刷新周期">
             <option value={5}>5 秒</option><option value={10}>10 秒</option><option value={30}>30 秒</option><option value={60}>1 分钟</option><option value={300}>5 分钟</option><option value={900}>15 分钟</option><option value={1800}>30 分钟</option><option value={0}>关闭</option>
           </select>
@@ -976,48 +975,6 @@ export default function UsagePage() {
               <option value="changes">仅变化</option>
               <option value="all">全部快照</option>
             </select>
-            <span className="h-4 w-px bg-border" />
-            <label className="flex items-center gap-1.5">
-              刷新
-              <select
-                value={settings?.quota_refresh_mode ?? "manual"}
-                onChange={(event) =>
-                  patchQuotaSettings({
-                    quota_refresh_mode: event.target.value as AppSettings["quota_refresh_mode"],
-                  })
-                }
-                className="h-8 rounded-lg border border-border bg-surface px-2 text-xs"
-              >
-                <option value="auto">自动</option>
-                <option value="manual">仅手动</option>
-              </select>
-            </label>
-            {settings?.quota_refresh_mode === "auto" && (
-              <label className="flex items-center gap-1.5">
-                间隔
-                <input
-                  type="number"
-                  min={1}
-                  max={1440}
-                  value={settings.quota_refresh_minutes}
-                  onChange={(event) =>
-                    patchQuotaSettings({
-                      quota_refresh_minutes: Number(event.target.value) || 30,
-                    })
-                  }
-                  className="h-8 w-14 rounded-lg border border-border bg-surface px-2 text-xs"
-                />
-                分钟
-              </label>
-            )}
-            <button
-              type="button"
-              onClick={() => void handleQuotaRefresh()}
-              disabled={quotaBusy}
-              className="h-8 rounded-lg border border-border px-2.5 hover:bg-sidebar disabled:opacity-50"
-            >
-              {quotaBusy ? "刷新中…" : "立即刷新"}
-            </button>
           </div>
         </div>
         {filteredQuotaHistory.length === 0 ? (
