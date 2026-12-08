@@ -54,17 +54,21 @@ await mkdir(OUT, { recursive: true });
 const previous = await settings();
 const report = [];
 let total = 0;
-const browser = await chromium.launch({ channel: "chrome", headless: true });
+const browser = await chromium.launch({
+  channel: "chrome",
+  headless: true,
+  args: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+});
 try {
   const context = await browser.newContext();
   await context.addInitScript(() => localStorage.setItem("opentalos.language", "en"));
   const page = await context.newPage();
   await settings({ language: "en" });
   for (const route of ROUTES) {
-    await page.goto(`${BASE}${route}`, { waitUntil: "networkidle", timeout: 45000 });
+    await page.goto(`${BASE}${route}`, { waitUntil: "domcontentloaded", timeout: 45000 });
     await page.evaluate(() => localStorage.setItem("opentalos.language", "en"));
-    await page.reload({ waitUntil: "networkidle", timeout: 45000 });
-    await page.waitForTimeout(1200);
+    await page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
+    await page.waitForTimeout(2500);
     const result = await page.evaluate(COUNT_SCRIPT);
     await page.screenshot({ path: `${OUT}${route.replaceAll("/", "_") || "home"}.png`, fullPage: true });
     total += result.total;

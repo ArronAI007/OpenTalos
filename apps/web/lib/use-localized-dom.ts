@@ -1406,8 +1406,8 @@ export function useLocalizedDom(
       const source = originals.get(node) ?? node.data;
       if (language === "en") {
         const hit = translateSource(source);
-        if (hit !== null) node.data = hit;
-      } else {
+        if (hit !== null && hit !== node.data) node.data = hit;
+      } else if (node.data !== source) {
         node.data = source;
       }
     };
@@ -1452,8 +1452,10 @@ export function useLocalizedDom(
       for (const mutation of mutations) {
         if (mutation.type === "characterData") {
           const node = mutation.target as Text;
-          // React updates text in place; treat the new value as the source.
-          if (/[\u4e00-\u9fff]/.test(node.data)) originals.set(node, node.data);
+          // React updates text in place; only re-source when new Chinese text
+          // arrived, otherwise our own writes would loop through the observer.
+          if (!/[\u4e00-\u9fff]/.test(node.data)) continue;
+          originals.set(node, node.data);
           translateText(node);
           continue;
         }
