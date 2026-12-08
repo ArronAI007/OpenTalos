@@ -39,7 +39,7 @@ describe("appearance cache", () => {
       disabled_models: "x", proxy: "http://p", day_start: 6,
     } as never);
     expect(Object.keys(trimmed).sort()).toEqual(
-      ["accent", "code_font", "contrast", "language", "reduce_motion", "text_size", "theme", "ui_font", "wallpaper"]
+      ["accent", "code_font", "colorblind_safe", "contrast", "language", "reduce_motion", "text_size", "theme", "ui_font", "wallpaper"]
     );
   });
 });

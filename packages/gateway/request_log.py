@@ -629,6 +629,7 @@ class GatewayRequestLog:
         search: str | None = None,
         agent: str | None = None,
         model: str | None = None,
+        timezone: str | None = None,
     ) -> dict[str, Any]:
         """Rollup-backed usage report; falls back for search/special statuses."""
         if (
@@ -636,16 +637,22 @@ class GatewayRequestLog:
             or status not in (None, "failed")
             or not _range_aligned(start, end, unit="hour")
         ):
-            return _quantize_costs(
-                self._usage_report_raw(
-                    start=start, end=end, status=status, search=search, agent=agent, model=model
-                )
+            return _shifted(
+                _quantize_costs(
+                    self._usage_report_raw(
+                        start=start, end=end, status=status, search=search, agent=agent, model=model
+                    )
+                ),
+                timezone,
             )
         self.ensure_rollups()
-        return _quantize_costs(
-            self._usage_report_rollup(
-                start=start, end=end, status=status, agent=agent, model=model
-            )
+        return _shifted(
+            _quantize_costs(
+                self._usage_report_rollup(
+                    start=start, end=end, status=status, agent=agent, model=model
+                )
+            ),
+            timezone,
         )
 
     def _usage_report_rollup(
@@ -1954,6 +1961,14 @@ def _csv_field_sql(name: str, kind: str) -> str:
         f" OR instr({value}, char(10)) > 0 OR instr({value}, char(13)) > 0"
         f" THEN '\"' || replace({value}, '\"', '\"\"') || '\"' ELSE {value} END"
     )
+
+
+def _shifted(report: dict[str, Any], timezone: str | None) -> dict[str, Any]:
+    if not timezone:
+        return report
+    from model_platform.timezone_buckets import shift_report
+
+    return shift_report(report, timezone)
 
 
 def _quantize_costs(report: dict[str, Any]) -> dict[str, Any]:

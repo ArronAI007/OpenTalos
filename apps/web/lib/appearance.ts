@@ -15,6 +15,7 @@ export interface AppearanceSettings {
   wallpaper: string;
   reduce_motion: boolean;
   contrast: "system" | "more" | "normal";
+  colorblind_safe?: "none" | "deutan" | "protan" | "tritan";
 }
 
 export const APPEARANCE_CACHE_KEY = "opentalos.appearance.v1";
@@ -22,6 +23,7 @@ export const APPEARANCE_CACHE_KEY = "opentalos.appearance.v1";
 const THEMES = ["system", "light", "dark"] as const;
 const SIZES = ["small", "normal", "large"] as const;
 const CONTRASTS = ["system", "more", "normal"] as const;
+const COLORBLIND = ["none", "deutan", "protan", "tritan"] as const;
 
 function isString(value: unknown): value is string {
   return typeof value === "string";
@@ -39,7 +41,9 @@ function isAppearance(value: unknown): value is AppearanceSettings {
     isString(item.code_font) &&
     isString(item.wallpaper) &&
     typeof item.reduce_motion === "boolean" &&
-    CONTRASTS.includes(item.contrast as (typeof CONTRASTS)[number])
+    CONTRASTS.includes(item.contrast as (typeof CONTRASTS)[number]) &&
+    (item.colorblind_safe === undefined ||
+      COLORBLIND.includes(item.colorblind_safe as (typeof COLORBLIND)[number]))
   );
 }
 
@@ -70,6 +74,9 @@ export function applyAppearance(settings: AppearanceSettings): void {
   root.dataset.textSize = settings.text_size;
   root.lang = settings.language === "en" ? "en" : "zh-CN";
   root.classList.toggle("contrast-more", settings.contrast === "more");
+  const colorblind = settings.colorblind_safe ?? "none";
+  if (colorblind === "none") delete root.dataset.colorblind;
+  else root.dataset.colorblind = colorblind;
 
   if (settings.ui_font) root.style.setProperty("--ui-font", settings.ui_font);
   else root.style.removeProperty("--ui-font");
@@ -152,5 +159,6 @@ export function toAppearance(settings: AppearanceSettings): AppearanceSettings {
     wallpaper: settings.wallpaper,
     reduce_motion: settings.reduce_motion,
     contrast: settings.contrast,
+    colorblind_safe: settings.colorblind_safe ?? "none",
   };
 }

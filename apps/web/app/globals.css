@@ -176,3 +176,17 @@ select option {
 .dark select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23a1a19a' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
+
+/* Colorblind-safe semantic colors (015 US5): swap red/green for Okabe-Ito. */
+[data-colorblind="deutan"],
+[data-colorblind="protan"] {
+  --color-danger: #d55e00;
+  --color-success: #0072b2;
+  --color-warning: #e69f00;
+}
+
+[data-colorblind="tritan"] {
+  --color-danger: #cc79a7;
+  --color-success: #009e73;
+  --color-warning: #f0e442;
+}

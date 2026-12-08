@@ -500,6 +500,14 @@ export default function SettingsPage() {
                 <option value="normal">标准</option>
               </select>
             </SettingRow>
+            <SettingRow label="色盲友好配色" description="把红/绿语义色换成更易区分的配色。">
+              <select value={draft.colorblind_safe ?? "none"} onChange={(event) => patch("colorblind_safe", event.target.value as AppSettings["colorblind_safe"])} className={inputCls}>
+                <option value="none">关闭</option>
+                <option value="deutan">红绿色弱（Deutan）</option>
+                <option value="protan">红色弱（Protan）</option>
+                <option value="tritan">蓝黄色弱（Tritan）</option>
+              </select>
+            </SettingRow>
             <SettingRow label="背景图片 URL" description="设置为界面背景，留空恢复纯色。">
               <input value={draft.wallpaper} onChange={(event) => patch("wallpaper", event.target.value)} placeholder="https://..." className={inputCls} />
             </SettingRow>
@@ -642,6 +650,14 @@ export default function SettingsPage() {
               </SettingRow>
               <SettingRow label="币种" description="成本展示币种；价格在模型价格页维护。">
                 <input value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} maxLength={3} className={`${inputCls} w-24`} />
+              </SettingRow>
+              <SettingRow label="时区" description="用量统计按该时区分桶；留空跟随系统。">
+                <input
+                  value={draft.timezone}
+                  onChange={(event) => patch("timezone", event.target.value)}
+                  placeholder="Asia/Shanghai"
+                  className={inputCls}
+                />
               </SettingRow>
               <SettingRow label="一天从几点开始" description="日统计和告警的切分时间。">
                 <select value={draft.day_start} onChange={(event) => patch("day_start", Number(event.target.value))} className={inputCls}>

@@ -788,9 +788,21 @@ def create_model_control_router(
         search: str | None = None,
         agent: str | None = None,
         model: str | None = None,
+        timezone: str | None = None,
     ) -> dict:
+        selected = timezone
+        if selected is None:
+            selected = str(AppSettingsStore(store).get().get("timezone") or "") or None
+        if selected:
+            from model_platform.timezone_buckets import validate_timezone
+
+            try:
+                validate_timezone(selected)
+            except Exception as error:
+                raise HTTPException(400, "timezone must be an IANA zone") from error
         return usage_log.usage_report(
-            start=start, end=end, status=status, search=search, agent=agent, model=model
+            start=start, end=end, status=status, search=search, agent=agent,
+            model=model, timezone=selected,
         )
 
     @router.get("/usage/requests")
