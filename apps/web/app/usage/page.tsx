@@ -74,6 +74,7 @@ export default function UsagePage() {
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [requestOffset, setRequestOffset] = useState(0);
+  const REQUEST_PAGE_SIZE = 5;
   const [requestTick, setRequestTick] = useState(0);
   const [usageTab, setUsageTab] = useState<"overview" | "requests" | "sessions" | "context">("overview");
   const [refreshSeconds, setRefreshSeconds] = useState(5);
@@ -292,7 +293,7 @@ export default function UsagePage() {
       retried = true;
       window.setTimeout(() => setRequestTick((value) => value + 1), 3000);
     };
-    listUsageRequests({ ...options, limit: 100, offset: requestOffset })
+    listUsageRequests({ ...options, limit: REQUEST_PAGE_SIZE, offset: requestOffset })
       .then(setRequestPage)
       .catch(retry);
     fetchUsageReport(options)
@@ -943,9 +944,9 @@ export default function UsagePage() {
             </p>
           )}
           <div className="flex items-center justify-between border-t border-border px-4 py-2 text-xs text-text-secondary">
-            <button type="button" onClick={() => setRequestOffset(Math.max(0, requestOffset - 100))} disabled={requestOffset === 0} className="rounded border border-border px-2 py-1 disabled:opacity-40">较新</button>
-            <span>第 {requestOffset + 1}-{Math.min(requestOffset + 100, requestPage?.total ?? 0)} 条，共 {requestPage?.total ?? 0} 条</span>
-            <button type="button" onClick={() => setRequestOffset(requestOffset + 100)} disabled={(requestPage?.total ?? 0) <= requestOffset + 100} className="rounded border border-border px-2 py-1 disabled:opacity-40">较早</button>
+            <button type="button" onClick={() => setRequestOffset(Math.max(0, requestOffset - REQUEST_PAGE_SIZE))} disabled={requestOffset === 0} className="rounded border border-border px-2 py-1 disabled:opacity-40">较新</button>
+            <span>第 {requestOffset + 1}-{Math.min(requestOffset + REQUEST_PAGE_SIZE, requestPage?.total ?? 0)} 条，共 {requestPage?.total ?? 0} 条</span>
+            <button type="button" onClick={() => setRequestOffset(requestOffset + REQUEST_PAGE_SIZE)} disabled={(requestPage?.total ?? 0) <= requestOffset + REQUEST_PAGE_SIZE} className="rounded border border-border px-2 py-1 disabled:opacity-40">较早</button>
           </div>
         </div>
       </div>
