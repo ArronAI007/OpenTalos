@@ -1423,6 +1423,9 @@ class GatewayRequestLog:
         search: str | None = None,
         agent: str | None = None,
         model: str | None = None,
+        provider: str | None = None,
+        sort: str | None = None,
+        order: str = "desc",
         limit: int = 100,
         offset: int = 0,
     ) -> dict[str, Any]:
@@ -1433,6 +1436,7 @@ class GatewayRequestLog:
             search=search,
             agent=agent,
             model=model,
+            provider=provider,
         )
         where, values = spec.build()
         limit = max(1, min(limit, 500))
@@ -1454,9 +1458,20 @@ class GatewayRequestLog:
                 f" FROM gateway_requests{where}",
                 values,
             ).fetchone()
+            sort_columns = {
+                "time": "created_at",
+                "cost": "cost_usd",
+                "duration": "duration_ms",
+                "input": "input_tokens",
+                "output": "output_tokens",
+                "provider": "provider",
+                "model": "model_resolved",
+            }
+            column = sort_columns.get(sort or "time", "created_at")
+            direction = "ASC" if str(order).lower() == "asc" else "DESC"
             rows = connection.execute(
                 "SELECT * FROM gateway_requests"
-                f"{where} ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
+                f"{where} ORDER BY {column} {direction}, rowid {direction} LIMIT ? OFFSET ?",
                 (*values, limit, offset),
             ).fetchall()
         total = int(summary["requests"])
@@ -2016,6 +2031,7 @@ class FilterSpec:
     search: str | None = None
     agent: str | None = None
     model: str | None = None
+    provider: str | None = None
 
     def clauses(self) -> tuple[list[str], list[Any]]:
         clauses = ["parent_request_id IS NULL"]
@@ -2050,6 +2066,9 @@ class FilterSpec:
         if self.model:
             clauses.append("model_resolved = ?")
             values.append(self.model)
+        if self.provider:
+            clauses.append("provider = ?")
+            values.append(self.provider)
         return clauses, values
 
     def build(self) -> tuple[str, list[Any]]:

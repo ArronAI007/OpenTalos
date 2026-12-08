@@ -1,3 +1,4 @@
+import datetime
 import pytest
 
 from pathlib import Path
@@ -406,3 +407,22 @@ def test_session_tokens_ignore_duplicate_imports(tmp_path: Path) -> None:
     log.import_session_usage([row])
 
     assert log.session_tokens_by_session()[("Codex", "s-1")] == 150
+
+
+def test_query_requests_provider_filter_and_sort(tmp_path) -> None:
+    from ledger_factory import record_fixed
+
+    log = GatewayRequestLog(tmp_path / "chat.db")
+    for index, (provider, tokens) in enumerate(
+        (("openai", 100), ("anthropic", 50), ("openai", 300))
+    ):
+        record_fixed(
+            log,
+            created_at=datetime.datetime(2026, 12, 7, 9, index, 0),
+            provider=provider,
+            model="m",
+            input_tokens=tokens,
+        )
+    assert log.query_requests(provider="openai")["total"] == 2
+    page = log.query_requests(provider="openai", sort="input", order="asc")
+    assert [row["input_tokens"] for row in page["requests"]] == [100, 300]

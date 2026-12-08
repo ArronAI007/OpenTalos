@@ -729,6 +729,9 @@ export async function listUsageRequests(options?: {
   search?: string;
   agent?: string;
   model?: string;
+  provider?: string;
+  sort?: string;
+  order?: "asc" | "desc";
   limit?: number;
   offset?: number;
 }): Promise<UsageRequestPage> {

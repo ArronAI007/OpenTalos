@@ -10,14 +10,18 @@ describe("request detail columns", () => {
 
   test("never renders the same field twice", () => {
     const keys = REQUEST_COLUMNS.map((column) => column.key);
-    expect(keys.filter((key) => key === "model_requested")).toHaveLength(1);
+    expect(keys.filter((key) => key === "model")).toHaveLength(1);
+    expect(keys).not.toContain("model_requested");
+    expect(keys).not.toContain("model_resolved");
     expect(keys).not.toContain("sent_model");
   });
 
-  test("keeps requested and resolved model as distinct columns", () => {
+  test("splits provider and account, and merges the model columns", () => {
     const labels = REQUEST_COLUMNS.map((column) => column.label);
-    expect(labels).toContain("请求模型");
-    expect(labels).toContain("实际模型");
-    expect(labels).not.toContain("发送模型");
+    expect(labels).toContain("Provider");
+    expect(labels).toContain("账号");
+    expect(labels).toContain("模型");
+    expect(labels).not.toContain("请求模型");
+    expect(labels).not.toContain("实际模型");
   });
 });

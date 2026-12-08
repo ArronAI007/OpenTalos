@@ -50,6 +50,11 @@ function periodRange(
   return usageRange(period, dayStart);
 }
 
+const REQUEST_SORT_KEYS = new Set([
+  "created_at", "cost_usd", "duration_ms", "input_tokens",
+  "output_tokens", "model", "provider",
+]);
+
 export default function UsagePage() {
   const [controlUsage, setControlUsage] = useState<UsageSummary | null>(null);
   const [gatewayUsage, setGatewayUsage] = useState<GatewayUsageSummary | null>(null);
@@ -76,6 +81,12 @@ export default function UsagePage() {
   const [requestOffset, setRequestOffset] = useState(0);
   const REQUEST_PAGE_SIZE = 5;
   const [requestJump, setRequestJump] = useState("");
+  const [requestProvider, setRequestProvider] = useState("");
+  const [requestSort, setRequestSort] = useState<{ key: string; order: "asc" | "desc" }>({
+    key: "created_at",
+    order: "desc",
+  });
+  const [heatmapOpen, setHeatmapOpen] = useState(false);
   const [requestTick, setRequestTick] = useState(0);
   const [usageTab, setUsageTab] = useState<"overview" | "requests" | "sessions" | "context">("overview");
   const [refreshSeconds, setRefreshSeconds] = useState(5);
@@ -170,6 +181,7 @@ export default function UsagePage() {
     status: requestStatus || undefined,
     agent: requestAgent || undefined,
     model: requestModel || undefined,
+    provider: requestProvider || undefined,
   };
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
   const accountProviders = new Map(accounts.map((account) => [account.id, account.provider]));
@@ -287,6 +299,17 @@ export default function UsagePage() {
       status: requestStatus || undefined,
       agent: requestAgent || undefined,
       model: requestModel || undefined,
+      provider: requestProvider || undefined,
+      sort: ({
+        created_at: "time",
+        cost_usd: "cost",
+        duration_ms: "duration",
+        input_tokens: "input",
+        output_tokens: "output",
+        model: "model",
+        provider: "provider",
+      } as Record<string, string>)[requestSort.key],
+      order: requestSort.order,
     };
     let retried = false;
     const retry = () => {
@@ -326,7 +349,7 @@ export default function UsagePage() {
         setHeatMonths(months);
       })
       .catch(retry);
-  }, [requestPeriod, customStart, customEnd, dayStart, requestStatus, requestAgent, requestModel, requestOffset, requestTick, refreshTick, usageTab]);
+  }, [requestPeriod, customStart, customEnd, dayStart, requestStatus, requestAgent, requestModel, requestProvider, requestSort, requestOffset, requestTick, refreshTick, usageTab]);
 
   const requestRows = requestPage?.requests ?? [];
   const requestTotal = requestPage?.total ?? 0;
@@ -588,6 +611,7 @@ export default function UsagePage() {
 
       <div className={usageTab === "requests" ? "" : "hidden"}>
         <div className="mb-3 flex flex-wrap items-center gap-2">
+          <span className="text-text-secondary">时间：</span>
           {(["today", "24h", "7d", "30d", "all"] as const).map((period) => (
             <button key={period} type="button" onClick={() => { setRequestPeriod(period); setRequestOffset(0); }} className={`rounded-lg border px-2.5 py-1 text-xs ${requestPeriod === period ? "border-accent text-accent" : "border-border text-text-secondary hover:bg-sidebar"}`}>
               {{ today: "今天", "24h": "24 小时", "7d": "7 天", "30d": "30 天", all: "全部" }[period]}
@@ -601,9 +625,10 @@ export default function UsagePage() {
             </>
           )}
           <span className="mx-1 h-4 w-px bg-border" />
+          <span className="text-text-secondary">状态：</span>
           {(["", "failed", "retry_success"] as const).map((status) => (
             <button key={status || "all"} type="button" onClick={() => { setRequestStatus(status); setRequestOffset(0); }} className={`rounded-lg border px-2.5 py-1 text-xs ${requestStatus === status ? "border-accent text-accent" : "border-border text-text-secondary hover:bg-sidebar"}`}>
-              {status === "" ? "全部" : status === "failed" ? "失败" : "重试后成功"}
+              {status === "" ? "全部状态" : status === "failed" ? "失败" : "重试后成功"}
             </button>
           ))}
           <span className="mx-1 h-4 w-px bg-border" />
@@ -614,6 +639,10 @@ export default function UsagePage() {
           <select value={requestModel} onChange={(event) => { setRequestModel(event.target.value); setRequestOffset(0); }} className="rounded-lg border border-border bg-surface px-2 py-1 text-xs">
             <option value="">全部模型</option>
             {(report?.filters?.models ?? []).map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+          <select value={requestProvider} onChange={(event) => { setRequestProvider(event.target.value); setRequestOffset(0); }} className="rounded-lg border border-border bg-surface px-2 py-1 text-xs">
+            <option value="">全部 Provider</option>
+            {providers.map((provider) => <option key={provider} value={provider}>{provider}</option>)}
           </select>
           <span className="flex-1" />
           <button type="button" onClick={() => void downloadUsageCsv(csvOptions).catch((reason) => setError(reason instanceof Error ? reason.message : "导出失败"))} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">导出 CSV</button>
@@ -758,7 +787,7 @@ export default function UsagePage() {
               </div>
             </div>
 
-            <div className="w-full shrink-0 border-border lg:w-80 lg:border-l lg:pl-5">
+            <div className={chartGroups.length > 1 ? "w-full shrink-0 border-border lg:w-80 lg:border-l lg:pl-5" : "hidden"}>
               {chartGroups.slice(0, 5).map((group, index) => {
                 const hitRate = group.values.input_tokens + group.values.cached_tokens > 0 ? group.values.cached_tokens / (group.values.input_tokens + group.values.cached_tokens) * 100 : 0;
                 return (
@@ -787,7 +816,14 @@ export default function UsagePage() {
         <div className="mb-3 rounded-lg border border-border bg-surface p-3">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-medium">用量热力图 · 最近 53 周</h3>
-            <div className="flex gap-1">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setHeatmapOpen((open) => !open)}
+                className="rounded border border-border px-2 py-0.5 text-[10px] text-text-secondary hover:bg-sidebar"
+              >
+                {heatmapOpen ? "收起" : "展开"}
+              </button>
               {(["tokens", "requests", "cost"] as const).map((metric) => (
                 <button key={metric} type="button" onClick={() => setChartMetric(metric)} className={`rounded border px-2 py-0.5 text-[10px] ${chartMetric === metric ? "border-accent text-accent" : "border-border text-text-secondary"}`}>
                   {{ tokens: "Token", requests: "请求", cost: "费用" }[metric]}
@@ -795,6 +831,7 @@ export default function UsagePage() {
               ))}
             </div>
           </div>
+          {heatmapOpen && (
           <div className="flex gap-2">
             <div className="flex h-[74px] flex-col justify-between text-[9px] text-text-secondary">
               <span>周一</span>
@@ -822,6 +859,7 @@ export default function UsagePage() {
               </div>
             </div>
           </div>
+          )}
           {hoveredHeat && (
             <div
               className="pointer-events-none fixed z-50 w-72 rounded-xl border border-border bg-surface p-3 shadow-xl"
@@ -841,7 +879,7 @@ export default function UsagePage() {
           <div className="rounded-lg border border-border bg-surface px-4 py-3"><p className="text-xs text-text-secondary" title="Codex / Claude / Pi 的本地会话日志，未调用 Gateway">不经过 Gateway</p><p className="mt-1 text-xl font-semibold">{requestSummary?.session_requests ?? 0}</p><p className="text-xs text-text-secondary">Codex / Claude / Pi 会话日志</p></div>
         </div>
 
-        <div className="mb-3 grid gap-2 lg:grid-cols-2">
+        <div className={accountRows.length <= 1 && clientRows.length <= 1 ? "mb-3" : "mb-3 grid gap-2 lg:grid-cols-2"}>
         <div>
           <h2 className="mb-2 text-sm font-medium">调用记录 · Provider 账号</h2>
           <div className="overflow-hidden rounded-lg border border-border bg-surface">
@@ -873,7 +911,7 @@ export default function UsagePage() {
           </div>
         </div>
 
-        <div>
+        <div className={accountRows.length <= 1 && clientRows.length <= 1 ? "hidden" : ""}>
           <h2 className="mb-2 text-sm font-medium">调用记录 · 客户端</h2>
           <div className="overflow-hidden rounded-lg border border-border bg-surface">
             {clientRows.length === 0 ? (
@@ -902,17 +940,43 @@ export default function UsagePage() {
       </div>
 
 
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-text-secondary">推理强度「默认」表示请求没有指定；首字耗时「未记录」表示会话日志不含该字段；非流式请求显示「非流式」。</p>
-          <span className="text-[10px] text-text-secondary">表格自动缩放 {Math.round(tableScale * 100)}%</span>
-        </div>
+
         <div ref={tableWrapRef} className="overflow-hidden rounded-lg border border-border bg-surface">
           <table className="w-full min-w-[1680px] text-xs" style={{ zoom: tableScale }}>
             <thead>
               <tr className="border-b border-border text-left text-text-secondary">
                 {REQUEST_COLUMNS.map((column) => (
-                  <th key={column.key} className="px-3 py-2 font-medium">
-                    {column.label}
+                  <th
+                    key={column.key}
+                    className="px-3 py-2 font-medium"
+                    title={
+                      column.key === "reasoning_effort"
+                        ? "「默认」表示请求没有指定；会话日志不含该字段"
+                        : column.key === "ttft_ms"
+                          ? "会话日志不记录首字耗时；非流式请求显示「非流式」"
+                          : undefined
+                    }
+                  >
+                    {REQUEST_SORT_KEYS.has(column.key) ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRequestSort((current) => ({
+                            key: column.key,
+                            order: current.key === column.key && current.order === "desc" ? "asc" : "desc",
+                          }));
+                          setRequestOffset(0);
+                        }}
+                        className="inline-flex items-center gap-1 hover:text-text"
+                      >
+                        {column.label}
+                        {requestSort.key === column.key && (
+                          <span className="text-[10px]">{requestSort.order === "asc" ? "↑" : "↓"}</span>
+                        )}
+                      </button>
+                    ) : (
+                      column.label
+                    )}
                   </th>
                 ))}
               </tr>
@@ -931,9 +995,17 @@ export default function UsagePage() {
                   <tr key={request.id} className="border-b border-border last:border-0">
                     <td className="px-3 py-2 font-mono text-[10px] text-text-secondary">{request.created_at.slice(11, 19)}</td>
                     <td className="px-3 py-2">{request.client_name ?? request.client ?? "—"}</td>
-                    <td className="px-3 py-2 font-mono">{request.model_requested}</td>
-                    <td className="px-3 py-2">{request.provider ?? "—"} · {request.account_name ?? "—"}</td>
-                    <td className="px-3 py-2 font-mono">{request.model_resolved ?? "—"}</td>
+                    <td className="px-3 py-2 font-mono">
+                      {request.model_resolved && request.model_resolved !== request.model_requested ? (
+                        <span title={`${request.model_requested} → ${request.model_resolved}`}>
+                          {request.model_requested} → {request.model_resolved}
+                        </span>
+                      ) : (
+                        request.model_requested
+                      )}
+                    </td>
+                    <td className="px-3 py-2">{request.provider ?? "—"}</td>
+                    <td className="px-3 py-2">{request.account_name ?? "—"}</td>
                     <td
                       className="px-3 py-2"
                       title={request.reasoning_effort ? `请求指定：${request.reasoning_effort}` : request.source === "session" ? "会话日志没有记录推理强度；按模型默认值显示" : "请求没有设置推理强度；按模型默认值显示"}
@@ -987,17 +1059,16 @@ export default function UsagePage() {
             <label className="flex items-center gap-1">
               跳至
               <input
-                type="number"
-                min={1}
-                max={requestPageCount}
+                type="text"
+                inputMode="numeric"
                 value={requestJump}
-                onChange={(event) => setRequestJump(event.target.value)}
+                onChange={(event) => setRequestJump(event.target.value.replace(/\D/g, ""))}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") goToRequestPage(Number(requestJump) || 1);
                 }}
                 className="h-7 w-12 rounded border border-border bg-surface px-1 text-center"
               />
-              页
+              / {requestPageCount} 页
               <button type="button" onClick={() => goToRequestPage(Number(requestJump) || 1)} className="rounded border border-border px-2 py-1 hover:bg-sidebar">跳转</button>
             </label>
           </div>

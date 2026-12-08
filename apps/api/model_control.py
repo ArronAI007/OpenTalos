@@ -813,6 +813,9 @@ def create_model_control_router(
         search: str | None = None,
         agent: str | None = None,
         model: str | None = None,
+        provider: str | None = None,
+        sort: str | None = None,
+        order: str = "desc",
         limit: int = Query(100, ge=1, le=500),
         offset: int = Query(0, ge=0),
     ) -> dict:
@@ -823,6 +826,9 @@ def create_model_control_router(
             search=search,
             agent=agent,
             model=model,
+            provider=provider,
+            sort=sort,
+            order=order,
             limit=limit,
             offset=offset,
         )

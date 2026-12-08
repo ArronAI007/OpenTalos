@@ -13,9 +13,9 @@ export interface UsageColumn {
 export const REQUEST_COLUMNS: UsageColumn[] = [
   { key: "created_at", label: "时间" },
   { key: "client_name", label: "Agent" },
-  { key: "model_requested", label: "请求模型" },
-  { key: "account", label: "供应商 · 账号" },
-  { key: "model_resolved", label: "实际模型" },
+  { key: "model", label: "模型" },
+  { key: "provider", label: "Provider" },
+  { key: "account_name", label: "账号" },
   { key: "reasoning_effort", label: "推理强度" },
   { key: "input_tokens", label: "输入" },
   { key: "output_tokens", label: "输出" },
