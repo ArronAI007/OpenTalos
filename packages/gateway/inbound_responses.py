@@ -252,101 +252,198 @@ def responses_response_to_chat(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 class ResponsesStreamAdapter:
+    """Translate canonical Chat SSE chunks into a complete Responses stream.
+
+    Codex finalizes a turn from ``response.completed.response.output``; emitting
+    only text deltas (or a completion with an empty output array) makes the UI
+    show a partial sentence and then mark the task complete without an agent
+    message.  Keep the full message/function-call items here so the terminal
+    event is self-contained.
+    """
+
     def __init__(self, requested_model: str) -> None:
         self.requested_model = requested_model
         self.response_id = f"resp_{uuid.uuid4().hex[:12]}"
-        self.output_item_id = f"msg_{uuid.uuid4().hex[:12]}"
         self.sequence = 0
         self.started = False
-        self.text_started = False
+        self.text_item: dict[str, Any] | None = None
+        self.text_parts: list[str] = []
+        self.tool_items: dict[int, dict[str, Any]] = {}
+        self.output: list[dict[str, Any]] = []
+        self.usage: dict[str, Any] | None = None
 
     def start(self) -> list[dict[str, Any]]:
         if self.started:
             return []
         self.started = True
-        return [
-            self._event("response.created", response=self._response("in_progress")),
-            self._event(
-                "response.output_item.added",
-                output_index=0,
-                item={
-                    "id": self.output_item_id,
-                    "type": "message",
-                    "status": "in_progress",
-                    "role": "assistant",
-                    "content": [],
-                },
-            ),
-        ]
+        return [self._event("response.created", response=self._response("in_progress"))]
 
     def feed(self, chunk: dict[str, Any]) -> list[dict[str, Any]]:
         events = self.start()
         choice = (chunk.get("choices") or [{}])[0]
-        delta = choice.get("delta", {})
-        if delta.get("content"):
-            if not self.text_started:
-                self.text_started = True
+        delta = choice.get("delta", {}) or {}
+        if chunk.get("usage"):
+            self.usage = chunk["usage"]
+
+        content = delta.get("content")
+        if content:
+            if self.text_item is None:
+                self.text_item = {
+                    "id": f"msg_{uuid.uuid4().hex[:12]}",
+                    "type": "message",
+                    "status": "in_progress",
+                    "role": "assistant",
+                    "content": [],
+                }
+                self.output.append(self.text_item)
+                events.append(
+                    self._event(
+                        "response.output_item.added",
+                        output_index=self.output.index(self.text_item),
+                        item=self.text_item,
+                    )
+                )
                 events.append(
                     self._event(
                         "response.content_part.added",
-                        item_id=self.output_item_id,
-                        output_index=0,
+                        item_id=self.text_item["id"],
+                        output_index=self.output.index(self.text_item),
                         content_index=0,
                         part={"type": "output_text", "text": "", "annotations": []},
                     )
                 )
+            self.text_parts.append(str(content))
             events.append(
                 self._event(
                     "response.output_text.delta",
-                    item_id=self.output_item_id,
-                    output_index=0,
+                    item_id=self.text_item["id"],
+                    output_index=self.output.index(self.text_item),
                     content_index=0,
-                    delta=delta["content"],
+                    delta=str(content),
                 )
             )
-        if delta.get("reasoning_content"):
-            events.append(
-                self._event(
-                    "response.reasoning_summary_text.delta",
-                    item_id=f"rs_{self.response_id}",
-                    output_index=0,
-                    summary_index=0,
-                    delta=delta["reasoning_content"],
+
+        for call in delta.get("tool_calls") or []:
+            index = int(call.get("index", 0))
+            item = self.tool_items.get(index)
+            if item is None:
+                call_id = str(call.get("id") or f"call_{uuid.uuid4().hex[:12]}")
+                item = {
+                    "id": f"fc_{call_id}",
+                    "type": "function_call",
+                    "status": "in_progress",
+                    "call_id": call_id,
+                    "name": (call.get("function") or {}).get("name", ""),
+                    "arguments": "",
+                }
+                self.tool_items[index] = item
+                self.output.append(item)
+                events.append(
+                    self._event(
+                        "response.output_item.added",
+                        output_index=self.output.index(item),
+                        item=item,
+                    )
                 )
-            )
-        for call in delta.get("tool_calls", []):
-            events.append(
-                self._event(
-                    "response.function_call_arguments.delta",
-                    item_id=f"fc_{call.get('id', '')}",
-                    output_index=1 + int(call.get("index", 0)),
-                    delta=call.get("function", {}).get("arguments", ""),
+            function = call.get("function") or {}
+            if function.get("name") and not item["name"]:
+                item["name"] = function["name"]
+            arguments = function.get("arguments") or ""
+            if arguments:
+                item["arguments"] += arguments
+                events.append(
+                    self._event(
+                        "response.function_call_arguments.delta",
+                        item_id=item["id"],
+                        output_index=self.output.index(item),
+                        delta=arguments,
+                    )
                 )
-            )
         return events
 
     def finish(self, finish_reason: str | None) -> list[dict[str, Any]]:
         events = self.start()
-        if self.text_started:
+        if self.text_item is not None:
+            index = self.output.index(self.text_item)
+            text = "".join(self.text_parts)
+            part = {"type": "output_text", "text": text, "annotations": []}
             events.append(
                 self._event(
                     "response.output_text.done",
-                    item_id=self.output_item_id,
-                    output_index=0,
+                    item_id=self.text_item["id"],
+                    output_index=index,
                     content_index=0,
-                    text="",
+                    text=text,
                 )
             )
-        events.append(
-            self._event(
-                "response.completed",
-                response=self._response("completed", finish_reason=finish_reason),
+            events.append(
+                self._event(
+                    "response.content_part.done",
+                    item_id=self.text_item["id"],
+                    output_index=index,
+                    content_index=0,
+                    part=part,
+                )
             )
-        )
+            self.text_item["status"] = "completed"
+            self.text_item["content"] = [part]
+            events.append(
+                self._event(
+                    "response.output_item.done",
+                    output_index=index,
+                    item=self.text_item,
+                )
+            )
+        for index, item in self.tool_items.items():
+            item_index = self.output.index(item)
+            arguments = item["arguments"] or "{}"
+            item["arguments"] = arguments
+            events.append(
+                self._event(
+                    "response.function_call_arguments.done",
+                    item_id=item["id"],
+                    output_index=item_index,
+                    arguments=arguments,
+                )
+            )
+            item["status"] = "completed"
+            events.append(
+                self._event(
+                    "response.output_item.done",
+                    output_index=item_index,
+                    item=item,
+                )
+            )
+        response = self._response("completed", finish_reason=finish_reason)
+        response["output"] = self.output
+        if self.usage:
+            response["usage"] = self._usage()
+        events.append(self._event("response.completed", response=response))
         return events
 
-    def _response(self, status: str, finish_reason: str | None = None) -> dict[str, Any]:
+    def _usage(self) -> dict[str, Any]:
+        usage = self.usage or {}
         return {
+            "input_tokens": int(usage.get("prompt_tokens") or 0),
+            "output_tokens": int(usage.get("completion_tokens") or 0),
+            "total_tokens": int(
+                usage.get("total_tokens")
+                or int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
+            ),
+            "input_tokens_details": {
+                "cached_tokens": int(
+                    (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+                )
+            },
+            "output_tokens_details": {
+                "reasoning_tokens": int(
+                    (usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0
+                )
+            },
+        }
+
+    def _response(self, status: str, finish_reason: str | None = None) -> dict[str, Any]:
+        response: dict[str, Any] = {
             "id": self.response_id,
             "object": "response",
             "created_at": int(time.time()),
@@ -354,6 +451,9 @@ class ResponsesStreamAdapter:
             "model": self.requested_model,
             "output": [],
         }
+        if finish_reason is not None:
+            response["finish_reason"] = finish_reason
+        return response
 
     def _event(self, event_type: str, **fields: Any) -> dict[str, Any]:
         self.sequence += 1

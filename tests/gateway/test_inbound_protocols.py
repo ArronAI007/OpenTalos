@@ -101,7 +101,60 @@ def test_responses_stream_adapter_emits_text_and_completion() -> None:
     finished = adapter.finish("stop")
 
     assert any(event["type"] == "response.output_text.delta" for event in deltas)
-    assert any(event["type"] == "response.completed" for event in finished)
+    done = next(event for event in finished if event["type"] == "response.output_text.done")
+    assert done["text"] == "hello"
+    completed = finished[-1]
+    assert completed["type"] == "response.completed"
+    message = completed["response"]["output"][0]
+    assert message["type"] == "message"
+    assert message["content"][0]["text"] == "hello"
+
+
+def test_responses_stream_adapter_completes_function_calls() -> None:
+    adapter = ResponsesStreamAdapter("openai/gpt-4o")
+
+    events = adapter.feed(
+        {
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": "call_1",
+                                "function": {"name": "shell", "arguments": '{"cmd":'},
+                            }
+                        ]
+                    },
+                    "finish_reason": None,
+                }
+            ]
+        }
+    )
+    events += adapter.feed(
+        {
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [
+                            {"index": 0, "function": {"arguments": '"ls"}'}}
+                        ]
+                    },
+                    "finish_reason": "tool_calls",
+                }
+            ]
+        }
+    )
+    events += adapter.finish("tool_calls")
+    types = [event["type"] for event in events]
+    assert "response.output_item.added" in types
+    assert "response.function_call_arguments.done" in types
+    assert "response.output_item.done" in types
+    call = events[-1]["response"]["output"][0]
+    assert call["type"] == "function_call"
+    assert call["call_id"] == "call_1"
+    assert call["name"] == "shell"
+    assert call["arguments"] == '{"cmd":"ls"}'
 
 
 def test_anthropic_request_response_and_stream_translation() -> None:
