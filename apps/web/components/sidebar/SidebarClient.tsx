@@ -419,7 +419,7 @@ export function TaskList() {
   return (
     <section aria-label="任务历史" className="flex min-h-0 flex-none flex-col border-t border-border pt-2">
       <div className="flex items-center justify-between px-3 py-2">
-        <p className="text-sm font-medium text-text-secondary">最近对话</p>
+        <p className="text-sm font-normal text-text-secondary">最近对话</p>
         <button
           type="button"
           onClick={requestTaskSearch}
