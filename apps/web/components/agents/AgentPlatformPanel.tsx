@@ -225,11 +225,20 @@ export function AgentPlatformPanel({
 
   const clearBinding = async () => {
     if (!selected) return;
-    if (!window.confirm("清除当前 Agent 的模型配置？")) return;
+    if (!window.confirm("清除当前 Agent 的模型绑定，并恢复它原来的配置？")) return;
     setBusy(true);
     setError(null);
     setNotice(null);
+    let restoreError: string | null = null;
     try {
+      // Binding and config are separate: deleting the binding alone leaves
+      // OpenTalos' provider/model written in the Agent config file, so the
+      // Agent keeps working. Restore the managed snapshot first.
+      try {
+        await restoreAgentConfiguration(selected.id);
+      } catch (err) {
+        restoreError = messageOf(err, "恢复原配置失败");
+      }
       await clearAgentModel(selected.id);
       setAgents((current) =>
         current.map((agent) =>
@@ -237,7 +246,11 @@ export function AgentPlatformPanel({
         )
       );
       setPreview(null);
-      setNotice("模型配置已清除");
+      setNotice(
+        restoreError
+          ? `模型绑定已清除，但恢复配置失败：${restoreError}`
+          : "模型绑定已清除，Agent 配置已恢复"
+      );
     } catch (err) {
       setError(messageOf(err, "清除模型配置失败"));
     } finally {
