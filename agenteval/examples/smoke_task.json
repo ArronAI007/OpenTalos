@@ -16,6 +16,10 @@
     "not_contains": [],
     "case_sensitive": true
   },
+  "expected_tools": {
+    "max_calls": 0,
+    "max_failures": 0
+  },
   "metadata": {
     "category": "smoke",
     "difficulty": "easy"

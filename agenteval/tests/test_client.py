@@ -70,6 +70,8 @@ async def test_run_turn_collects_reply_session_usage_and_tools() -> None:
     assert result.usage["total_tokens"] == 42
     assert result.tool_calls[0].name == "read"
     assert result.tool_calls[0].ok is True
+    assert result.tool_calls[0].turn_index == 0
+    assert result.turns[0].reply == "OPEN-TALOS-EVAL-OK"
     assert any(
         request.method == "PATCH" and request.url.path == "/api/tasks/task-1"
         for request in requests
@@ -122,3 +124,50 @@ async def test_run_turn_reports_task_creation_failure() -> None:
     assert result.status == "failed"
     assert result.task_id == ""
     assert "could not create OpenTalos task" in (result.error or "")
+
+
+async def test_run_turns_reuses_one_task_and_stops_after_success() -> None:
+    posted_messages: list[dict] = []
+    create_count = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal create_count
+        if request.method == "POST" and request.url.path == "/api/tasks":
+            create_count += 1
+            return httpx.Response(201, json={"id": "task-multi"})
+        if request.method == "POST" and request.url.path == "/api/tasks/task-multi/messages":
+            posted_messages.append(json.loads(request.content))
+            reply = "turn-one" if len(posted_messages) == 1 else "turn-two"
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=_sse(
+                    {
+                        "type": "done",
+                        "reply": reply,
+                        "usage": {"total_tokens": 3},
+                    }
+                ),
+            )
+        if request.method == "GET" and request.url.path == "/api/sessions":
+            return httpx.Response(200, json={"sessions": [{"id": "session-multi"}]})
+        if request.method == "PATCH":
+            return httpx.Response(200, json={})
+        raise AssertionError(f"unexpected request: {request.method} {request.url}")
+
+    http = httpx.AsyncClient(
+        base_url="http://opentalos.test",
+        transport=httpx.MockTransport(handler),
+    )
+    result = await OpenTalosClient(
+        "http://opentalos.test", http_client=http
+    ).run_turns(["first", "second"], timeout_seconds=5)
+    await http.aclose()
+
+    assert create_count == 1
+    assert posted_messages == [{"content": "first"}, {"content": "second"}]
+    assert result.task_id == "task-multi"
+    assert result.session_id == "session-multi"
+    assert result.reply == "turn-two"
+    assert [turn.reply for turn in result.turns] == ["turn-one", "turn-two"]
+    assert result.usage["total_tokens"] == 6

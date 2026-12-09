@@ -22,7 +22,7 @@ class TaskTurn(BaseModel):
 
 
 class ReplyExpectation(BaseModel):
-    """Deterministic reply checks used by the first evaluation slice."""
+    """Deterministic checks over the final reply."""
 
     contains: list[str] = Field(default_factory=list)
     not_contains: list[str] = Field(default_factory=list)
@@ -36,12 +36,24 @@ class ReplyExpectation(BaseModel):
         return self
 
 
-class EvalTask(BaseModel):
-    """One reproducible evaluation task.
+class ToolExpectation(BaseModel):
+    """Deterministic checks over tool calls aggregated across all turns."""
 
-    Multi-turn tasks are intentionally accepted by the schema now, but the first
-    HTTP runner rejects more than one turn until Session reuse is implemented.
-    """
+    required_tools: list[str] = Field(default_factory=list)
+    forbidden_tools: list[str] = Field(default_factory=list)
+    max_calls: int | None = Field(default=None, ge=0)
+    max_failures: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def reject_blank_tools(self) -> "ToolExpectation":
+        for name in [*self.required_tools, *self.forbidden_tools]:
+            if not name.strip():
+                raise ValueError("tool expectations must not contain blank names")
+        return self
+
+
+class EvalTask(BaseModel):
+    """One reproducible, one-or-more-turn evaluation task."""
 
     schema_version: Literal[1] = SCHEMA_VERSION
     id: str = Field(min_length=1, max_length=128)
@@ -51,13 +63,26 @@ class EvalTask(BaseModel):
     agent_id: str | None = None
     timeout_seconds: float = Field(default=120.0, gt=0, le=1800)
     expected_reply: ReplyExpectation = Field(default_factory=ReplyExpectation)
+    expected_tools: ToolExpectation = Field(default_factory=ToolExpectation)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class ToolCallSummary(BaseModel):
+    turn_index: int = Field(default=0, ge=0)
     call_id: str | None = None
     name: str
     ok: bool | None = None
+
+
+class TurnResult(BaseModel):
+    index: int = Field(ge=0)
+    instruction: str
+    reply: str | None = None
+    status: Literal["completed", "failed", "stopped"] = "failed"
+    latency_ms: int = 0
+    usage: dict[str, Any] = Field(default_factory=dict)
+    tool_calls: list[ToolCallSummary] = Field(default_factory=list)
+    error: str | None = None
 
 
 class AgentTurnResult(BaseModel):
@@ -68,6 +93,7 @@ class AgentTurnResult(BaseModel):
     latency_ms: int = 0
     usage: dict[str, Any] = Field(default_factory=dict)
     tool_calls: list[ToolCallSummary] = Field(default_factory=list)
+    turns: list[TurnResult] = Field(default_factory=list)
     error: str | None = None
 
 
@@ -75,6 +101,16 @@ class ReplyScore(BaseModel):
     passed: bool
     missing: list[str] = Field(default_factory=list)
     forbidden: list[str] = Field(default_factory=list)
+
+
+class ToolScore(BaseModel):
+    passed: bool
+    missing: list[str] = Field(default_factory=list)
+    forbidden: list[str] = Field(default_factory=list)
+    call_count: int = 0
+    failure_count: int = 0
+    max_calls_exceeded: bool = False
+    max_failures_exceeded: bool = False
 
 
 class EvalRunManifest(BaseModel):
@@ -87,6 +123,7 @@ class EvalRunManifest(BaseModel):
     base_url: str
     agent_id: str | None = None
     model_name: str | None = None
+    turn_count: int = 1
     started_at: str = Field(default_factory=now)
     ended_at: str | None = None
 
@@ -96,10 +133,11 @@ class EvalRun(BaseModel):
     manifest: EvalRunManifest
     result: AgentTurnResult
     score: ReplyScore
+    tool_score: ToolScore = Field(default_factory=lambda: ToolScore(passed=True))
 
-
-class UnsupportedTaskError(ValueError):
-    """Raised when a task uses a contract not implemented by this runner."""
+    @property
+    def passed(self) -> bool:
+        return self.score.passed and self.tool_score.passed
 
 
 def load_task(path: Path | str) -> EvalTask:

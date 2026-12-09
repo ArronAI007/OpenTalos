@@ -10,7 +10,7 @@ dependencies = [
 
 [project.optional-dependencies]
 inspect = [
-    "inspect-ai>=0.3",
+    "inspect-ai>=0.3.296,<0.4",
 ]
 
 [project.scripts]

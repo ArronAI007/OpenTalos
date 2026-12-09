@@ -25,23 +25,23 @@ framework-neutral task/result protocol.
 - Prefer deterministic final-state and trajectory checks over LLM judges.
 - Preserve OpenTalos as the product UI and data owner.
 
-## First PR boundary
+## Implemented foundation
 
-This PR establishes:
+The evaluation foundation establishes:
 
-- schema version 1 for one-turn tasks;
-- an HTTP adapter for one real OpenTalos turn;
-- deterministic reply expectations;
+- schema version 1 for one or more turns;
+- an HTTP adapter that reuses one OpenTalos task across a multi-turn sample;
+- deterministic reply and tool-trajectory expectations;
 - local JSON reports with task, model, session, usage, tool, latency, and error
   evidence;
-- a validate/run CLI and smoke task.
+- an Inspect AI `Task`, `Solver`, and `Scorer` adapter;
+- native and Inspect command-line entry points, plus smoke tasks.
 
-It intentionally does not add Inspect AI imports to OpenTalos core, change the
-existing `/eval` endpoints, or expose a long-running evaluation service.
+Inspect AI remains isolated behind the optional `inspect` dependency group. It
+is never imported by OpenTalos core or the existing `/eval` endpoints.
 
 ## Follow-up boundaries
 
-Inspect AI integration must live behind the optional `inspect` dependency group
-in `agenteval/`. Multi-turn Session reuse requires an explicit continuation
-contract from the adapter. Final-state checks must use an isolated workspace
-and must not rely on the developer's home directory.
+Final-state checks must use an isolated workspace and must not rely on the
+developer's home directory. Evaluation service routes and UI integration remain
+separate from the Inspect execution engine.

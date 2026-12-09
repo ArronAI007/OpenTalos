@@ -8,11 +8,12 @@ from pathlib import Path
 
 from .client import OpenTalosClient
 from .domain import (
+    AgentTurnResult,
     EvalRun,
     EvalRunManifest,
     EvalTask,
     ReplyScore,
-    UnsupportedTaskError,
+    ToolScore,
     now,
 )
 
@@ -22,10 +23,6 @@ class EvalRunner:
         self.client = client
 
     async def run(self, task: EvalTask) -> EvalRun:
-        if len(task.turns) != 1:
-            raise UnsupportedTaskError(
-                "the first evaluation slice supports exactly one turn"
-            )
         manifest = EvalRunManifest(
             task_id=task.id,
             task_name=task.name,
@@ -33,21 +30,20 @@ class EvalRunner:
             base_url=self.client.base_url,
             agent_id=task.agent_id,
             model_name=await self.client.model_name(),
+            turn_count=len(task.turns),
         )
-        result = await self.client.run_turn(
-            task.turns[0].content,
+        result = await self.client.run_turns(
+            [turn.content for turn in task.turns],
             agent_id=task.agent_id,
             timeout_seconds=task.timeout_seconds,
         )
         manifest.ended_at = now()
+        reply_score, tool_score = score_run(task, result)
         return EvalRun(
             manifest=manifest,
             result=result,
-            score=score_reply(
-                result.reply,
-                task,
-                completed=result.status == "completed",
-            ),
+            score=reply_score,
+            tool_score=tool_score,
         )
 
 
@@ -70,6 +66,44 @@ def score_reply(reply: str | None, task: EvalTask, *, completed: bool) -> ReplyS
         passed=not missing and not forbidden,
         missing=missing,
         forbidden=forbidden,
+    )
+
+
+def score_tools(result: AgentTurnResult, task: EvalTask) -> ToolScore:
+    expectation = task.expected_tools
+    names = [call.name for call in result.tool_calls]
+    missing = [name for name in expectation.required_tools if name not in names]
+    forbidden = [name for name in expectation.forbidden_tools if name in names]
+    call_count = len(result.tool_calls)
+    failure_count = sum(call.ok is False for call in result.tool_calls)
+    max_calls_exceeded = expectation.max_calls is not None and call_count > expectation.max_calls
+    max_failures_exceeded = (
+        expectation.max_failures is not None and failure_count > expectation.max_failures
+    )
+    return ToolScore(
+        passed=(
+            not missing
+            and not forbidden
+            and not max_calls_exceeded
+            and not max_failures_exceeded
+        ),
+        missing=missing,
+        forbidden=forbidden,
+        call_count=call_count,
+        failure_count=failure_count,
+        max_calls_exceeded=max_calls_exceeded,
+        max_failures_exceeded=max_failures_exceeded,
+    )
+
+
+def score_run(task: EvalTask, result: AgentTurnResult) -> tuple[ReplyScore, ToolScore]:
+    return (
+        score_reply(
+            result.reply,
+            task,
+            completed=result.status == "completed",
+        ),
+        score_tools(result, task),
     )
 
 

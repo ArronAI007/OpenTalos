@@ -34,6 +34,18 @@ def _parser() -> argparse.ArgumentParser:
             os.environ.get("OPENTALOS_EVAL_DATA_DIR", ".data/agent-eval")
         ),
     )
+
+    inspect_run = subparsers.add_parser(
+        "inspect-run",
+        help="run one task through the Inspect AI adapter",
+    )
+    inspect_run.add_argument("--task", required=True, type=Path)
+    inspect_run.add_argument(
+        "--base-url",
+        default=os.environ.get("OPENTALOS_BASE_URL", "http://127.0.0.1:8400"),
+    )
+    inspect_run.add_argument("--log-dir", type=Path)
+    inspect_run.add_argument("--display", default="none")
     return parser
 
 
@@ -49,7 +61,9 @@ async def _run(task_path: Path, base_url: str, output_dir: Path) -> int:
                 "run_id": run.manifest.run_id,
                 "task_id": run.manifest.task_id,
                 "status": run.result.status,
-                "passed": run.score.passed,
+                "passed": run.passed,
+                "tool_calls": run.tool_score.call_count,
+                "tool_failures": run.tool_score.failure_count,
                 "session_id": run.result.session_id,
                 "latency_ms": run.result.latency_ms,
                 "tokens": run.result.usage.get("total_tokens"),
@@ -58,7 +72,54 @@ async def _run(task_path: Path, base_url: str, output_dir: Path) -> int:
             ensure_ascii=False,
         )
     )
-    return 0 if run.score.passed else 1
+    return 0 if run.passed else 1
+
+
+def _run_inspect(
+    task_path: Path,
+    base_url: str,
+    log_dir: Path | None,
+    display: str,
+) -> int:
+    from .inspect_adapter import inspect_available, run_inspect_eval
+
+    if not inspect_available():
+        print(
+            "Inspect AI is not installed; run `uv sync --extra inspect`.",
+            file=sys.stderr,
+        )
+        return 2
+    logs = run_inspect_eval(
+        load_task(task_path),
+        base_url=base_url,
+        log_dir=log_dir,
+        display=display,
+    )
+    print(
+        json.dumps(
+            {
+                "logs": len(logs),
+                "statuses": [getattr(log, "status", "unknown") for log in logs],
+                "passed": _inspect_passed(logs),
+                "locations": [getattr(log, "location", None) for log in logs],
+            }
+        )
+    )
+    return 0 if _inspect_passed(logs) else 1
+
+
+def _inspect_passed(logs: list[object]) -> bool:
+    if not logs or any(getattr(log, "status", None) != "success" for log in logs):
+        return False
+    for log in logs:
+        samples = getattr(log, "samples", None) or []
+        if not samples:
+            return False
+        for sample in samples:
+            scores = getattr(sample, "scores", None) or {}
+            if not scores or any(score.value != 1 for score in scores.values()):
+                return False
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -68,6 +129,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "run":
         return asyncio.run(_run(args.task, args.base_url, args.output_dir))
+    if args.command == "inspect-run":
+        return _run_inspect(args.task, args.base_url, args.log_dir, args.display)
     return 2
 
 

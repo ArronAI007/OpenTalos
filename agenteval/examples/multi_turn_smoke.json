@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "id": "opentalos-multi-turn-smoke",
+  "name": "OpenTalos 多轮记忆 smoke",
+  "description": "两个回合复用一个 OpenTalos Session，验证上下文延续。",
+  "turns": [
+    {
+      "content": "请记住这段代号：TALOS-42。只回复“已记住”。"
+    },
+    {
+      "content": "我刚才让你记住的代号是什么？只回复代号。"
+    }
+  ],
+  "timeout_seconds": 180,
+  "expected_reply": {
+    "contains": [
+      "TALOS-42"
+    ],
+    "not_contains": [],
+    "case_sensitive": true
+  },
+  "expected_tools": {
+    "max_calls": 0,
+    "max_failures": 0
+  },
+  "metadata": {
+    "category": "multi-turn",
+    "difficulty": "easy"
+  }
+}
