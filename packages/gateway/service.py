@@ -629,3 +629,25 @@ def _response_from_chat(
     if protocol == "gemini":
         return chat_response_to_gemini(response, requested_model)
     raise ValueError(f"unsupported inbound protocol: {protocol}")
+
+
+def _last_user_text(payload: dict[str, Any]) -> str | None:
+    """Return the last user message text for intent routing."""
+    messages = payload.get("messages")
+    if not isinstance(messages, list):
+        return None
+    for message in reversed(messages):
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            parts = [
+                str(part.get("text"))
+                for part in content
+                if isinstance(part, dict) and isinstance(part.get("text"), str)
+            ]
+            if parts:
+                return " ".join(parts)
+    return None
