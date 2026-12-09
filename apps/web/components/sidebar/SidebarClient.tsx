@@ -8,6 +8,7 @@ import { copyText } from "@/lib/clipboard";
 import { isNavigationItemActive } from "@/lib/navigation";
 import { partitionTasks, visibleUngrouped } from "@/lib/task-projects";
 import { TASK_TITLE_UPDATED_EVENT, type TaskTitleUpdatedDetail } from "@/lib/task-events";
+import { requestTaskSearch } from "@/lib/task-search-events";
 import {
   loadTasks,
   removeTask,
@@ -343,7 +344,9 @@ export function TaskList() {
                   {task.title || "（未命名任务）"}
                 </span>
               </span>
-              <span className="text-xs text-text-secondary">{task.agent_type}</span>
+              {task.agent_name && (
+                <span className="text-xs text-text-secondary">@{task.agent_name}</span>
+              )}
             </Link>
             <button
               type="button"
@@ -405,7 +408,16 @@ export function TaskList() {
 
   return (
     <section aria-label="任务历史" className="flex min-h-0 flex-1 flex-col border-t border-border pt-2">
-      <p className="px-3 py-2 text-xs text-text-secondary">最近对话</p>
+      <div className="flex items-center justify-between px-3 py-2">
+        <p className="text-xs text-text-secondary">最近对话</p>
+        <button
+          type="button"
+          onClick={requestTaskSearch}
+          className="rounded px-1.5 py-0.5 text-xs text-text-secondary hover:bg-surface hover:text-text"
+        >
+          全部
+        </button>
+      </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {visible.length === 0 && projects.length === 0 && (
           <p className="px-3 py-2 text-xs text-text-secondary">还没有对话。</p>

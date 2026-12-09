@@ -1267,6 +1267,7 @@ const EN: Record<string, string> = {
   "最近对话": "Recent conversations",
   "本机会话": "Local sessions",
   "新建对话": "New conversation",
+  "新对话": "New conversation",
   "＋ 新建对话": "+ New conversation",
   "对话视图": "Conversation view",
   "试试": "Try",

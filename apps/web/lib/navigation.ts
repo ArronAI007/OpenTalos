@@ -36,7 +36,7 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
     id: "use",
     label: "使用",
     items: [
-      { href: "/", label: "对话", icon: "chat" },
+      { href: "/", label: "新对话", icon: "chat" },
       { href: "/agents", label: "Agent", icon: "agent" },
       { href: "/conversations", label: "本机会话", icon: "conversation" },
       { href: "/resources", label: "资源库", icon: "library" },
@@ -110,7 +110,7 @@ export function navigationItemForPath(pathname: string): {
     return { section: "设置", label: SETTINGS_NAV_ITEM.label };
   }
   if (pathname === "/" || pathname.startsWith("/t/")) {
-    return { section: "使用", label: "对话" };
+    return { section: "使用", label: "新对话" };
   }
   for (const group of NAVIGATION_GROUPS) {
     const item = group.items.find(

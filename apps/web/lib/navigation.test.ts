@@ -16,7 +16,7 @@ describe("Magpie navigation", () => {
     expect(
       NAVIGATION_GROUPS.flatMap((group) => group.items.map((item) => item.label))
     ).toEqual([
-      "对话",
+      "新对话",
       "Agent",
       "本机会话",
       "资源库",
@@ -34,7 +34,7 @@ describe("Magpie navigation", () => {
     expect(isNavigationItemActive("/conversations", "/conversations")).toBe(true);
     expect(navigationItemForPath("/t/task-123")).toEqual({
       section: "使用",
-      label: "对话",
+      label: "新对话",
     });
   });
 
@@ -61,7 +61,7 @@ describe("Magpie navigation", () => {
     });
     expect(navigationItemForPath("/")).toEqual({
       section: "使用",
-      label: "对话",
+      label: "新对话",
     });
     expect(navigationItemForPath("/privacy")).toEqual({
       section: "设置",

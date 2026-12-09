@@ -13,7 +13,7 @@ describe("breadcrumbForPath", () => {
   test("falls back to the navigation label while the task title loads", () => {
     expect(breadcrumbForPath("/t/task-1", null)).toEqual({
       section: "使用",
-      label: "对话",
+      label: "新对话",
     });
   });
 

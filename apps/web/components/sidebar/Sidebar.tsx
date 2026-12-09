@@ -16,6 +16,8 @@ import {
   BeakerIcon,
   BrainIcon,
   ChartBarIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
   KeyIcon,
   LayoutGridIcon,
   LibraryIcon,
@@ -85,6 +87,7 @@ export function Sidebar({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [language, setLanguage] = useState<"zh" | "en">("zh");
   const [version, setVersion] = useState<string | null>(null);
+  const [workbenchOpen, setWorkbenchOpen] = useState(false);
   const navRef = useRef<HTMLElement | null>(null);
   useLocalizedDom(navRef, language);
   useEffect(() => {
@@ -97,6 +100,11 @@ export function Sidebar({
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setWorkbenchOpen(localStorage.getItem("opentalos.sidebarWorkbench") === "1");
   }, []);
 
   useEffect(() => {
@@ -131,44 +139,50 @@ export function Sidebar({
 
   const openSearch = () => setSearchOpen(true);
   const closeSearch = () => setSearchOpen(false);
-  const renderGroup = (group: (typeof NAVIGATION_GROUPS)[number]) => (
-    <div
-      key={group.id}
-      className={
-        group.id === NAVIGATION_GROUPS[0].id
-          ? "pb-2"
-          : "border-t border-border/70 pb-2 pt-3"
-      }
-    >
-      {group.label && (
-        <p className="mb-1 px-2 text-[11px] font-medium text-text-secondary">
-          {group.label}
-        </p>
-      )}
-      <div className="space-y-0.5">
-        {group.items.map((item) => {
-          const Icon = ICONS[item.icon];
-          const active = isNavigationItemActive(pathname, item.href);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={onCloseMobile}
-              aria-current={active ? "page" : undefined}
-              className={`${navLinkCls} ${
-                active
-                  ? "bg-surface font-medium text-text shadow-sm"
-                  : "text-text-secondary hover:bg-surface hover:text-text"
-              }`}
-            >
-              <Icon width={16} height={16} />
-              {item.label}
-            </Link>
-          );
-        })}
-      </div>
-    </div>
-  );
+
+  const useGroup = NAVIGATION_GROUPS.find((group) => group.id === "use");
+  const workbench = NAVIGATION_GROUPS.find((group) => group.id === "workbench");
+  const observability = NAVIGATION_GROUPS.find((group) => group.id === "observability");
+  const newChat = useGroup?.items.find((item) => item.href === "/");
+  const useRest = useGroup?.items.filter((item) => item.href !== "/") ?? [];
+  const usageItems = observability?.items ?? [];
+  const workbenchActive =
+    workbench?.items.some((item) => isNavigationItemActive(pathname, item.href)) ?? false;
+  const showWorkbench = workbenchOpen || workbenchActive;
+
+  const toggleWorkbench = () => {
+    const next = !workbenchOpen;
+    setWorkbenchOpen(next);
+    localStorage.setItem("opentalos.sidebarWorkbench", next ? "1" : "0");
+  };
+
+  const renderNavItem = (item: NonNullable<typeof newChat>) => {
+    const Icon = ICONS[item.icon];
+    const active = isNavigationItemActive(pathname, item.href);
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        onClick={onCloseMobile}
+        aria-current={active ? "page" : undefined}
+        className={`${navLinkCls} ${
+          active
+            ? "bg-surface font-medium text-text shadow-sm"
+            : "text-text-secondary hover:bg-surface hover:text-text"
+        }`}
+      >
+        <Icon width={16} height={16} />
+        {item.href === "/" ? (
+          <span className="flex items-center gap-1">
+            <span aria-hidden="true">＋</span>
+            <span>{item.label}</span>
+          </span>
+        ) : (
+          item.label
+        )}
+      </Link>
+    );
+  };
 
   return (
     <>
@@ -205,13 +219,47 @@ export function Sidebar({
         </div>
         <SidebarHeader onOpenSearch={openSearch} onToggleCollapse={onToggleCollapse} />
 
-        <div className="shrink-0 overflow-y-auto px-0.5">
-          {renderGroup(NAVIGATION_GROUPS[0])}
+        <div className="shrink-0 px-0.5">
+          {useGroup?.label && (
+            <p className="mb-1 px-2 text-[11px] font-medium text-text-secondary">
+              {useGroup.label}
+            </p>
+          )}
+          <div className="space-y-0.5">{newChat && renderNavItem(newChat)}</div>
         </div>
         <TaskList />
-        <div className="shrink-0 overflow-y-auto px-0.5 pt-2">
-          {NAVIGATION_GROUPS.slice(1).map(renderGroup)}
+        <div className="shrink-0 border-t border-border/70 px-0.5 pt-2">
+          <div className="space-y-0.5">{useRest.map(renderNavItem)}</div>
         </div>
+        {workbench && (
+          <div className="shrink-0 border-t border-border/70 px-0.5 pt-2">
+            <button
+              type="button"
+              onClick={toggleWorkbench}
+              aria-expanded={showWorkbench}
+              className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[11px] font-medium ${
+                workbenchActive ? "text-text" : "text-text-secondary"
+              } hover:bg-surface`}
+            >
+              {showWorkbench ? (
+                <ChevronDownIcon width={13} height={13} />
+              ) : (
+                <ChevronRightIcon width={13} height={13} />
+              )}
+              {workbench.label}
+            </button>
+            {showWorkbench && (
+              <div className="space-y-0.5 pb-1">
+                {workbench.items.map(renderNavItem)}
+              </div>
+            )}
+          </div>
+        )}
+        {usageItems.length > 0 && (
+          <div className="shrink-0 border-t border-border/70 px-0.5 pt-2">
+            <div className="space-y-0.5">{usageItems.map(renderNavItem)}</div>
+          </div>
+        )}
 
         <button
           type="button"
