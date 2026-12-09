@@ -29,7 +29,7 @@ import { localDateKey, usageRange, visibleInputTokens } from "@/lib/usage-range"
 import { chartPalette, statusLabel } from "@/lib/chart-colors";
 import { REQUEST_COLUMNS } from "@/lib/usage-columns";
 import { allowanceValue } from "@/lib/allowance";
-import { normalizeAgentName } from "@/lib/usage-attribution";
+import { canonicalModelNames, normalizeAgentName } from "@/lib/usage-attribution";
 import { ContextPanel } from "@/components/usage/ContextPanel";
 import { SessionsPanel } from "@/components/usage/SessionsPanel";
 import {
@@ -293,7 +293,9 @@ export default function UsagePage() {
         }
         setQuotaDailyRequests(counts);
         setQuotaDailyAgents(new Map([...agents].map(([key, values]) => [key, [...values].sort()])));
-        setQuotaDailyModels(new Map([...models].map(([key, values]) => [key, [...values].sort()])));
+        setQuotaDailyModels(
+          new Map([...models].map(([key, values]) => [key, canonicalModelNames([...values])]))
+        );
       })
       .catch(() => undefined);
   }, [quotaHistory]);
