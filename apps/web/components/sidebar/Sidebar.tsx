@@ -276,6 +276,7 @@ export function Sidebar({
               ) : (
                 <ChevronRightIcon width={13} height={13} />
               )}
+              <SparklesIcon width={14} height={14} />
               {workbench.label}
             </button>
             {showWorkbench && (
