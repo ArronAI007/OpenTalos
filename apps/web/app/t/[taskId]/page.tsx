@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, use, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { MessageList } from "@/components/chat/MessageList";
 import { AgentTrace } from "@/components/chat/AgentTrace";
 import { Composer, type AgentOption } from "@/components/chat/Composer";
@@ -9,6 +10,8 @@ import {
   takePendingMessage,
 } from "@/lib/pending-message";
 import { getTask, listCustomAgents, updateTask } from "@/lib/api";
+import { tabFromSearch, hrefForTab, type ChatTab } from "@/lib/chat-tab";
+import { clearDraft, readDraft, taskDraftKey, writeDraft } from "@/lib/draft-storage";
 import { useChat } from "@/lib/use-chat";
 import {
   MODEL_REQUIRED_MESSAGE,
@@ -29,6 +32,7 @@ function TaskChat({ taskId }: { taskId: string }) {
   const modelConfig = useModelConfig();
   // Composer 受控化：编辑操作把气泡内容回填进输入框；提交后清空由父负责（受控模式自清职责在父）。
   const [draft, setDraft] = useState("");
+  const [draftLoaded, setDraftLoaded] = useState(false);
   const [modelError, setModelError] = useState<string | null>(null);
   // 回填后聚焦的触发计数：同一内容再次编辑也要重新聚焦，用 nonce 而非直接比对 draft
   const [focusNonce, setFocusNonce] = useState(0);
@@ -36,7 +40,31 @@ function TaskChat({ taskId }: { taskId: string }) {
   const [agent, setAgent] = useState<AgentOption | null>(null);
   // 可 @ 选择的自建 Agent 列表
   const [agents, setAgents] = useState<AgentOption[]>([]);
-  const [view, setView] = useState<"chat" | "trace">("chat");
+  const router = useRouter();
+  const pathname = usePathname();
+  const [view, setView] = useState<ChatTab>("chat");
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setView(tabFromSearch(window.location.search));
+  }, []);
+
+  const selectTab = (tab: ChatTab) => {
+    setView(tab);
+    router.replace(hrefForTab(pathname, tab), { scroll: false });
+  };
+
+  // 任务草稿按 taskId 持久化：切换任务或刷新后仍可继续写；发送成功才清空。
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDraft(readDraft(taskDraftKey(taskId)));
+    setDraftLoaded(true);
+  }, [taskId]);
+
+  useEffect(() => {
+    if (!draftLoaded) return;
+    writeDraft(taskDraftKey(taskId), draft);
+  }, [draft, draftLoaded, taskId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -86,6 +114,7 @@ function TaskChat({ taskId }: { taskId: string }) {
   const handleSend = async (text: string) => {
     if (!(await ensureModelReady())) return;
     setDraft(""); // 受控提交父层清空（与 HomeComposer 同一范式）
+    clearDraft(taskDraftKey(taskId));
     void send(text);
   };
 
@@ -98,13 +127,18 @@ function TaskChat({ taskId }: { taskId: string }) {
     // 滚动容器（MessageList 的 ol）铺满整个内容区：鼠标在右侧区域任意处都能滚动对话。
     // 列宽约束下放到各消息行与 Composer 外壳，视觉与原先 max-w-3xl 居中完全一致。
     <section className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center gap-1 border-b border-border px-4 py-1.5">
+      <div
+        role="tablist"
+        aria-label="对话视图"
+        className="flex shrink-0 items-center gap-1 border-b border-border px-4 py-1.5"
+      >
         {(["chat", "trace"] as const).map((id) => (
           <button
             key={id}
             type="button"
-            onClick={() => setView(id)}
-            aria-current={view === id ? "page" : undefined}
+            role="tab"
+            onClick={() => selectTab(id)}
+            aria-selected={view === id}
             className={`rounded-md px-3 py-1 text-sm ${view === id ? "bg-sidebar font-medium text-text" : "text-text-secondary hover:bg-sidebar hover:text-text"}`}
           >
             {id === "chat" ? "对话" : "轨迹"}

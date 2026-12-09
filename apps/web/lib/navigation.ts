@@ -38,8 +38,7 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
     items: [
       { href: "/", label: "对话", icon: "chat" },
       { href: "/agents", label: "Agent", icon: "agent" },
-      { href: "/subscriptions", label: "订阅", icon: "provider" },
-      { href: "/conversations", label: "会话", icon: "conversation" },
+      { href: "/conversations", label: "本机会话", icon: "conversation" },
       { href: "/resources", label: "资源库", icon: "library" },
     ],
   },
@@ -82,6 +81,7 @@ export const SETTINGS_SECURITY_NAV_ITEMS = [
 export const SETTINGS_NAV_ITEMS = [
   ...SETTINGS_MODEL_NAV_ITEMS,
   ...SETTINGS_SECURITY_NAV_ITEMS,
+  { href: "/subscriptions", label: "订阅账号", icon: "provider" },
 ] as const;
 
 export function isNavigationItemActive(

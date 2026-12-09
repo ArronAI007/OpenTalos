@@ -9,7 +9,7 @@ import { isNavigationItemActive } from "@/lib/navigation";
 import { sortTasks } from "@/lib/task-sort";
 import { partitionTasks, visibleUngrouped } from "@/lib/task-projects";
 import { TASK_TITLE_UPDATED_EVENT, type TaskTitleUpdatedDetail } from "@/lib/task-events";
-import { BeakerIcon, ChartBarIcon, KeyIcon, LibraryIcon, MessageCircleIcon, MessageSquareIcon, PencilSquareIcon, PinIcon, SearchIcon, SettingsIcon, StarIcon, TelescopeIcon, TerminalIcon } from "@/components/ui/icons";
+import { BeakerIcon, ChartBarIcon, LibraryIcon, MessageCircleIcon, MessageSquareIcon, PencilSquareIcon, PinIcon, SearchIcon, SettingsIcon, StarIcon, TelescopeIcon, TerminalIcon } from "@/components/ui/icons";
 import { LogoMark } from "./Logo";
 import { TaskListMenu } from "./TaskListMenu";
 import { ArchivedSection } from "./ArchivedSection";
@@ -101,10 +101,7 @@ export function SidebarRail({ busy, onCreate, onExpand, onOpenSearch, className 
       <Link href="/agents" aria-label="Agent" title="Agent" className={navCls("/agents")}>
         <TerminalIcon />
       </Link>
-      <Link href="/subscriptions" aria-label="订阅" title="订阅" className={navCls("/subscriptions")}>
-        <KeyIcon />
-      </Link>
-      <Link href="/conversations" aria-label="会话" title="会话" className={navCls("/conversations")}>
+      <Link href="/conversations" aria-label="本机会话" title="本机会话" className={navCls("/conversations")}>
         <MessageSquareIcon />
       </Link>
       <Link href="/resources" aria-label="资源库" title="资源库" className={navCls("/resources")}>

@@ -6,6 +6,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { SearchModal } from "@/components/search/SearchModal";
+import { isTaskSearchShortcut } from "@/lib/keyboard";
+import { OPEN_TASK_SEARCH_EVENT } from "@/lib/task-search-events";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { useLocalizedDom } from "@/lib/use-localized-dom";
 import {
@@ -91,6 +93,22 @@ export function Sidebar({
     read();
     window.addEventListener("opentalos-settings-changed", read);
     return () => window.removeEventListener("opentalos-settings-changed", read);
+  }, []);
+
+  // Cmd/Ctrl+K 与首页“全部”按钮都打开同一个任务搜索弹窗。
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isTaskSearchShortcut(event)) return;
+      event.preventDefault();
+      setSearchOpen(true);
+    };
+    const onOpenSearch = () => setSearchOpen(true);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener(OPEN_TASK_SEARCH_EVENT, onOpenSearch);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener(OPEN_TASK_SEARCH_EVENT, onOpenSearch);
+    };
   }, []);
 
   const settingsActive = SETTINGS_NAV_ITEMS.some(

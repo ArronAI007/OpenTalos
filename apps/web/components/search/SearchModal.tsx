@@ -87,6 +87,9 @@ export function SearchModal({ open, onClose }: SearchModalProps) {
             autoFocus
             className="w-full bg-transparent text-sm outline-none placeholder:text-text-secondary"
           />
+          <kbd className="hidden shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-text-secondary sm:block">
+            ⌘/Ctrl K
+          </kbd>
           <button
             type="button"
             aria-label="关闭"
