@@ -6,9 +6,15 @@ import { useEffect, useRef, useState } from "react";
 import { createProject, deleteTask, listProjects, listTasks, updateTask, type Project, type Task, type TaskPatch } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { isNavigationItemActive } from "@/lib/navigation";
-import { sortTasks } from "@/lib/task-sort";
 import { partitionTasks, visibleUngrouped } from "@/lib/task-projects";
 import { TASK_TITLE_UPDATED_EVENT, type TaskTitleUpdatedDetail } from "@/lib/task-events";
+import {
+  loadTasks,
+  removeTask,
+  updateTask as updateStoredTask,
+  updateTaskTitle,
+  useTasks,
+} from "@/lib/task-store";
 import { BeakerIcon, ChartBarIcon, LibraryIcon, MessageCircleIcon, MessageSquareIcon, PinIcon, SearchIcon, SettingsIcon, StarIcon, TelescopeIcon, TerminalIcon } from "@/components/ui/icons";
 import { LogoMark } from "./Logo";
 import { TaskListMenu } from "./TaskListMenu";
@@ -113,7 +119,7 @@ function ConfirmDeleteTaskDialog({
 }
 
 export function TaskList() {
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const tasks = useTasks() ?? [];
   const [projects, setProjects] = useState<Project[]>([]);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -137,7 +143,7 @@ export function TaskList() {
   }, []);
 
   useEffect(() => {
-    void listTasks().then(setTasks).catch(() => undefined);
+    void loadTasks(true);
     void listProjects().then(setProjects).catch(() => undefined);
   }, [pathname]); // 路由变化（新建/删除导航）触发刷新
 
@@ -146,7 +152,7 @@ export function TaskList() {
   useEffect(() => {
     const onTitleUpdated = (e: Event) => {
       const { taskId, title } = (e as CustomEvent<TaskTitleUpdatedDetail>).detail;
-      setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, title } : t)));
+      updateTaskTitle(taskId, title);
     };
     window.addEventListener(TASK_TITLE_UPDATED_EVENT, onTitleUpdated);
     return () => window.removeEventListener(TASK_TITLE_UPDATED_EVENT, onTitleUpdated);
@@ -175,7 +181,7 @@ export function TaskList() {
 
   const handleDelete = async (taskId: string) => {
     await deleteTask(taskId);
-    setTasks((prev) => prev.filter((t) => t.id !== taskId));
+    removeTask(taskId);
     if (pathname === `/t/${taskId}`) router.push("/");
   };
 
@@ -184,7 +190,7 @@ export function TaskList() {
     try {
       // 计算属性键被 TS 推断为 string，对不上 TaskPatch 的具名字段，单行断言收窄。
       const updated = await updateTask(task.id, { [key]: !task[key] } as TaskPatch);
-      setTasks((prev) => sortTasks(prev.map((t) => (t.id === task.id ? updated : t))));
+      updateStoredTask(updated);
     } catch {
       // 与项目现状一致：不引入错误 UI 体系
     }
@@ -198,7 +204,7 @@ export function TaskList() {
   const handleArchive = async (task: Task) => {
     try {
       await updateTask(task.id, { archived: true });
-      setTasks((prev) => prev.filter((t) => t.id !== task.id));
+      removeTask(task.id);
       if (archOpen) refreshArchived();
     } catch {
       // 与项目现状一致：不引入错误 UI 体系
@@ -210,9 +216,8 @@ export function TaskList() {
   const handleRestore = async (task: Task) => {
     try {
       await updateTask(task.id, { archived: false });
-      const fresh = await listTasks();
+      await loadTasks(true);
       setArchived((prev) => (prev ? prev.filter((t) => t.id !== task.id) : prev));
-      setTasks(fresh);
     } catch {
       // 与项目现状一致：不引入错误 UI 体系
     }
@@ -223,7 +228,7 @@ export function TaskList() {
   const handleMoveToProject = async (task: Task, projectId: string | null) => {
     try {
       const updated = await updateTask(task.id, { project_id: projectId });
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
+      updateStoredTask(updated);
     } catch {
       // 与项目现状一致：不引入错误 UI 体系
     }
@@ -235,7 +240,7 @@ export function TaskList() {
       const project = await createProject(name);
       const updated = await updateTask(task.id, { project_id: project.id });
       setProjects((prev) => [project, ...prev]); // list_projects 为 created_at 降序，新项目插最前
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
+      updateStoredTask(updated);
     } catch {
       // 与项目现状一致：不引入错误 UI 体系
     }
@@ -274,7 +279,7 @@ export function TaskList() {
     committingRef.current = true;
     try {
       const updated = await updateTask(task.id, { title: trimmed });
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, ...updated } : t)));
+      updateStoredTask(updated);
       setEditingId(null);
     } catch {
       setEditError("重命名失败，请重试");

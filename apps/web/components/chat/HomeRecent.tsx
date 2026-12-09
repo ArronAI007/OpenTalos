@@ -1,34 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
-import { listTasks, type Task } from "@/lib/api";
 import { formatTaskTime } from "@/lib/task-groups";
+import { sortTasks } from "@/lib/task-sort";
+import { loadTasks, useTasks } from "@/lib/task-store";
 import { requestTaskSearch } from "@/lib/task-search-events";
 
 const MAX_RECENT = 4;
 
 export function HomeRecent() {
-  const [tasks, setTasks] = useState<Task[] | null>(null);
+  const tasks = useTasks();
 
   useEffect(() => {
-    let cancelled = false;
-    listTasks()
-      .then((items) => {
-        if (!cancelled) setTasks(items);
-      })
-      .catch(() => {
-        if (!cancelled) setTasks([]);
-      });
-    return () => {
-      cancelled = true;
-    };
+    void loadTasks();
   }, []);
 
   if (tasks === null || tasks.length === 0) return null;
   const now = new Date();
-  const recent = tasks.slice(0, MAX_RECENT);
+  const recent = sortTasks(tasks).slice(0, MAX_RECENT);
 
   return (
     <section aria-label="最近对话" className="mx-auto w-full max-w-3xl px-4">
