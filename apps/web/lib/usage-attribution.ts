@@ -1,7 +1,11 @@
 // Gateway client names are transport-level (codex / opentalos-local); the
 // quota table shows product-level Agent names instead.
 const AGENT_NAMES: Record<string, string> = {
+  claude: "Claude",
+  "claude-code": "Claude",
   codex: "Codex",
+  gemini: "Gemini",
+  opencode: "OpenCode",
   pi: "Pi",
   opentalos: "OpenTalos",
   "opentalos-local": "OpenTalos",

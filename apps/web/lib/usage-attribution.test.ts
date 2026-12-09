@@ -14,6 +14,7 @@ describe("usage attribution", () => {
     expect(normalizeAgentName("opentalos-local")).toBe("OpenTalos");
     expect(normalizeAgentName("OpenTalos")).toBe("OpenTalos");
     expect(normalizeAgentName("pi")).toBe("Pi");
+    expect(normalizeAgentName("claude-code")).toBe("Claude");
     expect(normalizeAgentName("custom-agent")).toBe("custom-agent");
   });
 

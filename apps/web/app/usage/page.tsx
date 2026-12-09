@@ -1086,7 +1086,7 @@ export default function UsagePage() {
                   }`}
                 >
                   <span className="truncate">
-                    {account.provider}/{account.account_name}
+                    {displayProvider(account.provider)}/{account.account_name}
                   </span>
                   <span className="text-xs text-text-secondary">
                     {account.requests} req
@@ -1116,7 +1116,7 @@ export default function UsagePage() {
                     index ? "border-t border-border" : ""
                   }`}
                 >
-                  <span className="truncate">{client.client_name}</span>
+                  <span className="truncate">{normalizeAgentName(client.client_name)}</span>
                   <span className="text-xs text-text-secondary">{client.requests} req</span>
                   <span className="tabular-nums">
                     {formatNumber(client.total_tokens)}
