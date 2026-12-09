@@ -20,7 +20,7 @@ const OUT = new URL("../e2e/screenshots/i18n/", import.meta.url).pathname;
 const ROUTES = [
   "/", "/settings", "/usage", "/resources", "/providers", "/routing",
   "/routing-groups", "/agents", "/memory", "/mcp", "/skills", "/eval",
-  "/subscriptions", "/conversations", "/runs", "/gateway", "/security",
+  "/subscriptions", "/conversations", "/gateway", "/security",
   "/privacy", "/plugins", "/deepresearch", "/agentrl", "/quick",
 ];
 
