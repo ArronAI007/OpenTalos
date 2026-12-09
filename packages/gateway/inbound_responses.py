@@ -12,6 +12,24 @@ def responses_request_to_chat(payload: dict[str, Any]) -> dict[str, Any]:
     messages: list[dict[str, Any]] = []
     if payload.get("instructions"):
         messages.append({"role": "system", "content": payload["instructions"]})
+
+    # Codex emits one Responses ``function_call`` item per parallel call and
+    # only then the matching outputs. Chat APIs require a single assistant
+    # message carrying all tool_calls, immediately followed by the tool
+    # messages. Buffer assistant text + calls and flush before the outputs.
+    pending_message: dict[str, Any] | None = None
+    pending_calls: list[dict[str, Any]] = []
+
+    def flush_pending() -> None:
+        nonlocal pending_message, pending_calls
+        if pending_message is not None or pending_calls:
+            message = pending_message or {"role": "assistant", "content": None}
+            if pending_calls:
+                message["tool_calls"] = pending_calls
+            messages.append(message)
+        pending_message = None
+        pending_calls = []
+
     source_input = payload.get("input", [])
     if isinstance(source_input, str):
         messages.append({"role": "user", "content": source_input})
@@ -21,24 +39,21 @@ def responses_request_to_chat(payload: dict[str, Any]) -> dict[str, Any]:
                 continue
             item_type = item.get("type")
             if item_type == "function_call":
-                messages.append(
+                if pending_message is None:
+                    pending_message = {"role": "assistant", "content": None}
+                pending_calls.append(
                     {
-                        "role": "assistant",
-                        "content": None,
-                        "tool_calls": [
-                            {
-                                "id": item.get("call_id") or item.get("id", ""),
-                                "type": "function",
-                                "function": {
-                                    "name": item.get("name", ""),
-                                    "arguments": item.get("arguments", "{}"),
-                                },
-                            }
-                        ],
+                        "id": item.get("call_id") or item.get("id", ""),
+                        "type": "function",
+                        "function": {
+                            "name": item.get("name", ""),
+                            "arguments": item.get("arguments", "{}"),
+                        },
                     }
                 )
                 continue
             if item_type == "function_call_output":
+                flush_pending()
                 messages.append(
                     {
                         "role": "tool",
@@ -48,7 +63,15 @@ def responses_request_to_chat(payload: dict[str, Any]) -> dict[str, Any]:
                 )
                 continue
             role = item.get("role", "user")
-            messages.append({"role": role, "content": _responses_content(item.get("content"))})
+            content = _responses_content(item.get("content"))
+            if role == "assistant":
+                flush_pending()
+                if content:
+                    pending_message = {"role": "assistant", "content": content}
+                continue
+            flush_pending()
+            messages.append({"role": role, "content": content})
+    flush_pending()
 
     translated: dict[str, Any] = {
         "model": payload["model"],
@@ -77,7 +100,6 @@ def responses_request_to_chat(payload: dict[str, Any]) -> dict[str, Any]:
             if tool.get("type") == "function"
         ]
     return translated
-
 
 def chat_request_to_responses(payload: dict[str, Any]) -> dict[str, Any]:
     instructions: list[str] = []

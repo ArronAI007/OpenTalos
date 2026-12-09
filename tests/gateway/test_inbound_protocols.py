@@ -84,6 +84,45 @@ def test_responses_request_and_response_round_trip() -> None:
     assert response["usage"]["input_tokens"] == 3
 
 
+def test_responses_request_groups_parallel_tool_calls_before_outputs() -> None:
+    chat = responses_request_to_chat(
+        {
+            "model": "openai/gpt-4o",
+            "input": [
+                {"role": "user", "content": [{"type": "input_text", "text": "run both"}]},
+                {
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": "I will run both."}],
+                },
+                {
+                    "type": "function_call",
+                    "call_id": "call_a",
+                    "name": "shell",
+                    "arguments": '{"cmd":"echo a"}',
+                },
+                {
+                    "type": "function_call",
+                    "call_id": "call_b",
+                    "name": "shell",
+                    "arguments": '{"cmd":"echo b"}',
+                },
+                {"type": "function_call_output", "call_id": "call_a", "output": "a"},
+                {"type": "function_call_output", "call_id": "call_b", "output": "b"},
+            ],
+        }
+    )
+    messages = chat["messages"]
+    assistant = next(message for message in messages if message["role"] == "assistant")
+    assert assistant["content"] == "I will run both."
+    assert [call["id"] for call in assistant["tool_calls"]] == ["call_a", "call_b"]
+    first_tool = messages.index(assistant) + 1
+    assert [message["role"] for message in messages[first_tool : first_tool + 2]] == ["tool", "tool"]
+    assert [message["tool_call_id"] for message in messages[first_tool : first_tool + 2]] == [
+        "call_a",
+        "call_b",
+    ]
+
+
 def test_responses_stream_adapter_emits_text_and_completion() -> None:
     adapter = ResponsesStreamAdapter("openai/gpt-4o")
 
