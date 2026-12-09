@@ -216,6 +216,13 @@ class AgentPlatformStore:
             raise RuntimeError("saved Agent binding could not be read")
         return binding
 
+    def delete_binding(self, agent_id: str) -> bool:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "DELETE FROM agent_platform_bindings WHERE agent_id = ?", (agent_id,)
+            )
+            return cursor.rowcount > 0
+
     def get_binding(self, agent_id: str) -> dict[str, Any] | None:
         with self._connect() as connection:
             row = connection.execute(

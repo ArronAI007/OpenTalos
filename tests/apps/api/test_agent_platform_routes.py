@@ -154,6 +154,25 @@ async def test_agent_platform_binding_configure_preview_and_restore(
     assert (tmp_path / "codex.toml").exists() is False
 
 
+async def test_agent_platform_binding_can_be_cleared(agent_platform_api) -> None:
+    created = await agent_platform_api.patch(
+        "/api/agent-platform/agents/codex/binding",
+        json={"model": "openai/Work/gpt-5", "shortlist": ["openai/Work/gpt-5"]},
+    )
+    assert created.status_code == 200
+
+    cleared = await agent_platform_api.delete(
+        "/api/agent-platform/agents/codex/binding"
+    )
+    assert cleared.status_code == 204
+
+    catalog = await agent_platform_api.get("/api/agent-platform/catalog")
+    codex = next(
+        agent for agent in catalog.json()["agents"] if agent["id"] == "codex"
+    )
+    assert codex["binding"] is None
+
+
 async def test_agent_platform_profile_round_trip(agent_platform_api) -> None:
     await agent_platform_api.patch(
         "/api/agent-platform/agents/codex/binding",

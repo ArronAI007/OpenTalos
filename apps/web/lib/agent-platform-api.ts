@@ -210,6 +210,16 @@ export async function bindAgentModel(
   );
 }
 
+export async function clearAgentModel(agentId: string): Promise<void> {
+  const response = await fetch(
+    `${AGENT_PLATFORM_API_URL}/api/agent-platform/agents/${encodeURIComponent(agentId)}/binding`,
+    { method: "DELETE" }
+  );
+  if (!response.ok) {
+    throw new Error(`clear Agent model failed: ${response.status}`);
+  }
+}
+
 export async function previewAgentConfiguration(
   agentId: string
 ): Promise<AgentConfigPreview> {

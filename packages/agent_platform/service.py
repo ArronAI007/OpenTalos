@@ -231,6 +231,10 @@ class AgentPlatformService:
             routing_preference=routing_preference,
         )
 
+    def clear_binding(self, agent_id: str) -> None:
+        self.definition(agent_id)
+        self.store.delete_binding(agent_id)
+
     def _configured_model(self, model: str) -> str:
         """Agent configs follow the user's model-naming choice (015 T041)."""
         from model_platform.app_settings import AppSettingsStore

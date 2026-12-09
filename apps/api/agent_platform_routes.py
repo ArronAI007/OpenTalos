@@ -111,6 +111,13 @@ def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
         except AgentPlatformValidationError as error:
             raise HTTPException(400, str(error)) from error
 
+    @router.delete("/agents/{agent_id}/binding", status_code=204)
+    async def delete_binding(agent_id: str) -> None:
+        try:
+            service.clear_binding(agent_id)
+        except AgentNotFoundError as error:
+            raise HTTPException(404, "Agent not found") from error
+
     @router.post("/agents/{agent_id}/configuration/preview")
     async def preview_configuration(agent_id: str) -> dict:
         try:

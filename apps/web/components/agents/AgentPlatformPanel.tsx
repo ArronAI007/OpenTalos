@@ -7,6 +7,7 @@ import {
   applyAgentLibraryItem,
   applyAgentProfile,
   bindAgentModel,
+  clearAgentModel,
   createAgentLibraryItem,
   deleteAgentLibraryItem,
   deleteAgentProfile,
@@ -72,6 +73,7 @@ export function AgentPlatformPanel({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [modelQuery, setModelQuery] = useState("");
+  const [providerFilter, setProviderFilter] = useState("");
   const [profileName, setProfileName] = useState("");
   const [libraryDraft, setLibraryDraft] = useState(EMPTY_LIBRARY);
   const [preview, setPreview] = useState<AgentConfigPreview | null>(null);
@@ -90,13 +92,19 @@ export function AgentPlatformPanel({
         .includes(needle);
     });
   }, [agents, query]);
+  const providers = useMemo(
+    () =>
+      [...new Set(models.filter((model) => model.kind === "model" && model.provider).map((model) => model.provider as string))],
+    [models]
+  );
   const visibleModels = useMemo(() => {
     if (modelAgentId !== selectedId) return [];
     const needle = modelQuery.trim().toLowerCase();
-    return models.filter(
-      (model) => !needle || `${model.label} ${model.value}`.toLowerCase().includes(needle)
-    );
-  }, [modelAgentId, modelQuery, models, selectedId]);
+    return models.filter((model) => {
+      if (providerFilter && model.provider !== providerFilter) return false;
+      return !needle || `${model.label} ${model.value}`.toLowerCase().includes(needle);
+    });
+  }, [modelAgentId, modelQuery, models, providerFilter, selectedId]);
 
   const loadPlatform = async (runDiscovery = false) => {
     setBusy(true);
@@ -169,6 +177,7 @@ export function AgentPlatformPanel({
     setPreview(null);
     setUpdatePlan(null);
     setModelQuery("");
+    setProviderFilter("");
   };
 
   const bind = async (model: string, shortlist?: string[]) => {
@@ -212,6 +221,28 @@ export function AgentPlatformPanel({
     listAgentModels(agentId)
       .then(setModels)
       .catch(() => setModels([]));
+  };
+
+  const clearBinding = async () => {
+    if (!selected) return;
+    if (!window.confirm("清除当前 Agent 的模型配置？")) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await clearAgentModel(selected.id);
+      setAgents((current) =>
+        current.map((agent) =>
+          agent.id === selected.id ? { ...agent, binding: null } : agent
+        )
+      );
+      setPreview(null);
+      setNotice("模型配置已清除");
+    } catch (err) {
+      setError(messageOf(err, "清除模型配置失败"));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const previewConfiguration = async () => {
@@ -539,6 +570,19 @@ export function AgentPlatformPanel({
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <select
+                      value={providerFilter}
+                      onChange={(event) => setProviderFilter(event.target.value)}
+                      aria-label="选择 Provider"
+                      className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs outline-none"
+                    >
+                      <option value="">全部 Provider</option>
+                      {providers.map((provider) => (
+                        <option key={provider} value={provider}>
+                          {provider}
+                        </option>
+                      ))}
+                    </select>
                     <label className="flex items-center gap-2 rounded-lg border border-border px-2.5 py-1.5">
                       <SearchIcon width={14} height={14} className="text-text-secondary" />
                       <input
@@ -629,9 +673,21 @@ export function AgentPlatformPanel({
                     </p>
                   )}
                 </div>
-                <p className="mt-2 text-xs text-text-secondary">
-                  当前只列出已配置 Provider 的模型。添加其他供应商后，点「刷新」即可在这里切换。
-                </p>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-text-secondary">
+                    当前只列出已配置 Provider 的模型。添加其他供应商后，点「刷新」即可在这里切换。
+                  </p>
+                  {selected.binding?.model && (
+                    <button
+                      type="button"
+                      onClick={() => void clearBinding()}
+                      disabled={busy}
+                      className="rounded-lg border border-red-300 px-2.5 py-1.5 text-xs text-red-600 hover:bg-red-50 disabled:opacity-40"
+                    >
+                      清除配置
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div>
