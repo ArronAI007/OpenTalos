@@ -1,0 +1,31 @@
+[project]
+name = "opentalos-agenteval"
+version = "0.1.0"
+description = "OpenTalos agent evaluation protocol, runner, and Inspect AI integration boundary."
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.27",
+    "pydantic>=2.9",
+]
+
+[project.optional-dependencies]
+inspect = [
+    "inspect-ai>=0.3",
+]
+
+[project.scripts]
+opentalos-eval = "agenteval.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.uv]
+package = true

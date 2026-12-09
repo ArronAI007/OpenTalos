@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "opentalos-smoke-answer",
+  "name": "OpenTalos 单轮问答 smoke",
+  "description": "验证评测 Adapter 能创建真实 OpenTalos 任务并收集最终回复。",
+  "turns": [
+    {
+      "content": "请原样回复 OPEN-TALOS-EVAL-OK，不要添加任何其他内容。"
+    }
+  ],
+  "timeout_seconds": 120,
+  "expected_reply": {
+    "contains": [
+      "OPEN-TALOS-EVAL-OK"
+    ],
+    "not_contains": [],
+    "case_sensitive": true
+  },
+  "metadata": {
+    "category": "smoke",
+    "difficulty": "easy"
+  }
+}
