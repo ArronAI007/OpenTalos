@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { resumeFor } from "@/lib/session-resume";
 import { type UsagePeriod, tokenPercentiles, usageRange } from "@/lib/usage-range";
+import { canonicalModelName, normalizeAgentName } from "@/lib/usage-attribution";
 import {
   fetchUsageSessions,
   type UsageSessionRow,
@@ -190,8 +191,8 @@ export function SessionsPanel({
       <div className="flex flex-wrap items-center gap-2">
         {!range && PERIODS.map(([id, label]) => <button key={id} type="button" onClick={() => setPeriod(id)} className={`rounded-lg border px-3 py-1.5 text-xs ${period === id ? "border-accent text-accent" : "border-border text-text-secondary"}`}>{label}</button>)}
         <span className="mx-2 h-4 w-px bg-border" />
-        <select value={agent} onChange={(event) => setAgent(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"><option value="">全部 Agent</option>{[...new Set(data.sessions.map((item) => item.agent))].map((item) => <option key={item}>{item}</option>)}</select>
-        <select value={model} onChange={(event) => setModel(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"><option value="">全部模型</option>{data.models.map((item) => <option key={item.model}>{item.model}</option>)}</select>
+        <select value={agent} onChange={(event) => setAgent(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"><option value="">全部 Agent</option>{[...new Set(data.sessions.map((item) => item.agent))].map((item) => <option key={item} value={item}>{normalizeAgentName(item)}</option>)}</select>
+        <select value={model} onChange={(event) => setModel(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"><option value="">全部模型</option>{data.models.map((item) => <option key={item.model} value={item.model}>{canonicalModelName(item.model)}</option>)}</select>
         <select value={project} onChange={(event) => setProject(event.target.value)} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs"><option value="">全部文件夹</option>{data.filters.projects.map((item) => <option key={item}>{item}</option>)}</select>
         <span className="flex-1" />
         <span className="text-[10px] text-text-secondary">{lastUpdated ? `更新于 ${lastUpdated.toLocaleTimeString("zh-CN", { hour12: false })}` : ""}</span>
@@ -249,7 +250,7 @@ export function SessionsPanel({
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-lg border border-border bg-surface p-4">
           <h3 className="mb-3 text-sm font-medium">常用 Skills</h3>
-          <div className="space-y-3">{data.skills.slice(0, 8).map((item) => <div key={item.name} className="group -mx-2 rounded-md px-2 py-1.5 transition-colors hover:bg-sidebar"><div className="flex justify-between text-xs"><span>{item.name}</span><span className="tabular-nums">{item.calls}</span></div><div className="mt-1 h-1.5 rounded-full bg-sidebar"><div className="h-full rounded-full bg-accent transition-all group-hover:bg-accent/80" style={{ width: `${(item.calls / Math.max(...data.skills.map((row) => row.calls), 1)) * 100}%` }} /></div><p className="mt-1 text-[10px] text-text-secondary">{item.sessions} 个会话 · {item.agents.join(" / ")} · {item.projects.slice(0, 3).join(", ")}</p></div>)}{data.skills.length === 0 && <p className="text-xs text-text-secondary">会话日志没有记录 Skill 调用。</p>}</div>
+          <div className="space-y-3">{data.skills.slice(0, 8).map((item) => <div key={item.name} className="group -mx-2 rounded-md px-2 py-1.5 transition-colors hover:bg-sidebar"><div className="flex justify-between text-xs"><span>{item.name}</span><span className="tabular-nums">{item.calls}</span></div><div className="mt-1 h-1.5 rounded-full bg-sidebar"><div className="h-full rounded-full bg-accent transition-all group-hover:bg-accent/80" style={{ width: `${(item.calls / Math.max(...data.skills.map((row) => row.calls), 1)) * 100}%` }} /></div><p className="mt-1 text-[10px] text-text-secondary">{item.sessions} 个会话 · {item.agents.map(normalizeAgentName).join(" / ")} · {item.projects.slice(0, 3).join(", ")}</p></div>)}{data.skills.length === 0 && <p className="text-xs text-text-secondary">会话日志没有记录 Skill 调用。</p>}</div>
         </div>
         <div className="rounded-lg border border-border bg-surface p-4">
           <div className="mb-3 flex items-center justify-between gap-2"><h3 className="text-sm font-medium">最近会话</h3><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索最近会话" className="w-44 rounded-lg border border-border bg-surface px-2 py-1 text-[10px]" /></div>
@@ -299,10 +300,10 @@ function SessionLine({ item, metric, onClick, expanded }: { item: UsageSessionRo
     <div className={`-mx-2 border-b border-border px-2 py-2 transition-colors last:border-0 ${expanded ? "bg-surface" : "hover:bg-sidebar/60"}`}>
       <button type="button" onClick={onClick} className="flex w-full items-center justify-between gap-3 text-left">
         <span className="flex min-w-0 items-center gap-2">
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent/15 text-[9px] font-semibold text-accent">{item.agent === "Codex" ? "C" : item.agent === "Pi" ? "P" : "A"}</span>
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent/15 text-[9px] font-semibold text-accent">{normalizeAgentName(item.agent) === "Codex" ? "C" : normalizeAgentName(item.agent) === "Pi" ? "P" : "A"}</span>
           <span className="min-w-0">
             <span className="block truncate text-xs font-medium">{item.title}</span>
-            <span className="mt-0.5 block truncate text-[10px] text-text-secondary">{item.project} · {item.agent} · {item.models.join(", ")} · {relativeTime(item.finished_at)}</span>
+            <span className="mt-0.5 block truncate text-[10px] text-text-secondary">{item.project} · {normalizeAgentName(item.agent)} · {item.models.map(canonicalModelName).join(", ")} · {relativeTime(item.finished_at)}</span>
           </span>
         </span>
         <span className="shrink-0 text-right"><span className="block text-xs font-semibold tabular-nums">{value}</span><span className="text-[10px] text-text-secondary">{compact(item.input_tokens)}/{compact(item.output_tokens)} · 缓存 {compact(item.cached_tokens)}</span></span>

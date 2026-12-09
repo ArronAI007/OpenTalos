@@ -4,8 +4,6 @@ import Link from "next/link";
 import { Fragment, useEffect, useRef, useState } from "react";
 
 import {
-  fetchUsageSummary,
-  listProviderAccounts,
   listQuotaHistory,
   listUsageRequests,
   fetchUsageReport,
@@ -17,19 +15,26 @@ import {
   type UsageRequestPage,
   type UsageSummary,
 } from "@/lib/model-control-api";
-import {
-  fetchGatewayUsage,
-  type GatewayUsageSummary,
-} from "@/lib/gateway-api";
+import type { GatewayUsageSummary } from "@/lib/gateway-api";
 import {
   getAppSettings,
   type AppSettings,
 } from "@/lib/settings-api";
 import { localDateKey, usageRange, visibleInputTokens } from "@/lib/usage-range";
+import {
+  ensureUsageOverview,
+  getUsageOverviewCache,
+  refreshUsageOverview,
+  type UsageOverviewCache,
+} from "@/lib/usage-cache";
 import { chartPalette, statusLabel } from "@/lib/chart-colors";
 import { REQUEST_COLUMNS } from "@/lib/usage-columns";
 import { allowanceValue } from "@/lib/allowance";
-import { canonicalModelNames, normalizeAgentName } from "@/lib/usage-attribution";
+import {
+  canonicalModelName,
+  displayProvider,
+  normalizeAgentName,
+} from "@/lib/usage-attribution";
 import { ContextPanel } from "@/components/usage/ContextPanel";
 import { SessionsPanel } from "@/components/usage/SessionsPanel";
 import {
@@ -62,9 +67,9 @@ export default function UsagePage() {
   const [quotaHistory, setQuotaHistory] = useState<QuotaSnapshot[]>([]);
   const [quotaHistoryPage, setQuotaHistoryPage] = useState(0);
   const [quotaMode, setQuotaMode] = useState<"daily" | "changes" | "all">("daily");
-  const [quotaDailyRequests, setQuotaDailyRequests] = useState<Map<string, number>>(new Map());
-  const [quotaDailyAgents, setQuotaDailyAgents] = useState<Map<string, string[]>>(new Map());
-  const [quotaDailyModels, setQuotaDailyModels] = useState<Map<string, string[]>>(new Map());
+  const [quotaDayAttribution, setQuotaDayAttribution] = useState<
+    Map<string, Array<{ agent: string; model: string; requests: number }>>
+  >(new Map());
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [requestPage, setRequestPage] = useState<UsageRequestPage | null>(null);
   const [report, setReport] = useState<UsageReport | null>(null);
@@ -118,30 +123,29 @@ export default function UsagePage() {
 
   useEffect(() => {
     if (usageTab !== "overview") return;
-    Promise.allSettled([
-      fetchUsageSummary(),
-      fetchGatewayUsage(),
-      listProviderAccounts(),
-      listQuotaHistory({ limit: 500 }),
-    ]).then(
-      ([
-        control,
-        gateway,
-        nextAccounts,
-        nextHistory,
-      ]) => {
-      if (control.status === "fulfilled") setControlUsage(control.value);
-      if (gateway.status === "fulfilled") setGatewayUsage(gateway.value);
-      if (nextAccounts.status === "fulfilled") setAccounts(nextAccounts.value);
-      if (nextHistory.status === "fulfilled") setQuotaHistory(nextHistory.value);
-      if (control.status === "rejected" && gateway.status === "rejected") {
+    let active = true;
+    const apply = (snapshot: UsageOverviewCache) => {
+      if (snapshot.controlUsage) setControlUsage(snapshot.controlUsage);
+      if (snapshot.gatewayUsage) setGatewayUsage(snapshot.gatewayUsage);
+      setAccounts(snapshot.accounts);
+      setQuotaHistory(snapshot.quotaHistory);
+    };
+    const cached = getUsageOverviewCache();
+    if (cached.ready) apply(cached);
+    const request = cached.ready ? refreshUsageOverview() : ensureUsageOverview();
+    request.then((snapshot) => {
+      if (!active) return;
+      apply(snapshot);
+      if (!snapshot.controlUsage && !snapshot.gatewayUsage && snapshot.quotaHistory.length === 0) {
         setError("无法加载用量数据");
         window.setTimeout(() => setUsageTick((value) => value + 1), 3000);
       } else {
         setError(null);
       }
-    }
-    );
+    });
+    return () => {
+      active = false;
+    };
   }, [usageTick, refreshTick, usageTab]);
 
   const handleRefreshAll = async () => {
@@ -236,12 +240,23 @@ export default function UsagePage() {
   const showWindowColumn = new Set(quotaRows.map((quota) => quota.window_name)).size > 1;
   const quotaDayKey = (quota: QuotaSnapshot) =>
     `${accountProviders.get(quota.account_id) ?? ""}:${quota.read_at.slice(0, 10)}`;
-  const quotaDayRequests = (quota: QuotaSnapshot) =>
-    quotaDailyRequests.get(quotaDayKey(quota)) ?? 0;
-  const quotaAgents = (quota: QuotaSnapshot) => quotaDailyAgents.get(quotaDayKey(quota)) ?? [];
-  const quotaModels = (quota: QuotaSnapshot) => quotaDailyModels.get(quotaDayKey(quota)) ?? [];
-  const compactList = (items: string[]) =>
-    items.length > 2 ? `${items.slice(0, 2).join(", ")} +${items.length - 2}` : items.join(", ");
+  type QuotaDisplayRow = QuotaRow & {
+    agent: string;
+    model: string;
+    requests: number;
+    rowKey: string;
+  };
+  const quotaDisplayRows: QuotaDisplayRow[] = filteredQuotaHistory.flatMap((quota) => {
+    const pairs = quotaDayAttribution.get(quotaDayKey(quota)) ?? [];
+    if (pairs.length === 0) {
+      return [{ ...quota, agent: "—", model: "—", requests: 0, rowKey: quota.id }];
+    }
+    return pairs.map((pair) => ({
+      ...quota,
+      ...pair,
+      rowKey: `${quota.id}:${pair.agent}:${pair.model}`,
+    }));
+  });
   const formatQuotaWindow = (name: string) =>
     name.startsWith("balance:")
       ? `余额（${name.split(":")[1] ?? ""}）`
@@ -272,29 +287,29 @@ export default function UsagePage() {
     const end = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
     fetchUsageReport({ start: `${oldest}T00:00:00`, end: `${end}T23:59:59` })
       .then((next) => {
-        const counts = new Map<string, number>();
-        const agents = new Map<string, Set<string>>();
-        const models = new Map<string, Set<string>>();
+        const attribution = new Map<
+          string,
+          Map<string, { agent: string; model: string; requests: number }>
+        >();
         for (const row of next.daily_series) {
           if (!row.provider) continue;
           const key = `${row.provider}:${row.bucket.slice(0, 10)}`;
-          counts.set(key, (counts.get(key) ?? 0) + row.requests);
-          if (row.client_name) {
-            const agent = normalizeAgentName(row.client_name);
-            const bucket = agents.get(key) ?? new Set<string>();
-            bucket.add(agent);
-            agents.set(key, bucket);
-          }
-          if (row.model_resolved) {
-            const bucket = models.get(key) ?? new Set<string>();
-            bucket.add(row.model_resolved);
-            models.set(key, bucket);
-          }
+          const agent = normalizeAgentName(row.client_name ?? "—");
+          const model = row.model_resolved ? canonicalModelName(row.model_resolved) : "—";
+          const pairKey = `${agent}\u0000${model}`;
+          const pairs = attribution.get(key) ?? new Map();
+          const current = pairs.get(pairKey) ?? { agent, model, requests: 0 };
+          current.requests += row.requests;
+          pairs.set(pairKey, current);
+          attribution.set(key, pairs);
         }
-        setQuotaDailyRequests(counts);
-        setQuotaDailyAgents(new Map([...agents].map(([key, values]) => [key, [...values].sort()])));
-        setQuotaDailyModels(
-          new Map([...models].map(([key, values]) => [key, canonicalModelNames([...values])]))
+        setQuotaDayAttribution(
+          new Map(
+            [...attribution].map(([key, pairs]) => [
+              key,
+              [...pairs.values()].sort((a, b) => b.requests - a.requests),
+            ])
+          )
         );
       })
       .catch(() => undefined);
@@ -393,12 +408,18 @@ export default function UsagePage() {
   const seriesRows = report?.hourly_series ?? [];
   const seriesGroup = (row: (typeof seriesRows)[number]) =>
     splitBy === "provider"
-      ? row.provider ?? "未指定供应商"
+      ? row.provider
+        ? displayProvider(row.provider)
+        : "未指定供应商"
       : splitBy === "agent"
-        ? row.client_name ?? "未指定 Agent"
+        ? normalizeAgentName(row.client_name ?? "未指定 Agent")
         : splitBy === "model_provider"
-          ? `${row.model_resolved ?? "未指定模型"} · ${row.provider ?? "未指定供应商"}`
-          : row.model_resolved ?? "未指定模型";
+          ? `${row.model_resolved ? canonicalModelName(row.model_resolved) : "未指定模型"} · ${
+              row.provider ? displayProvider(row.provider) : "未指定供应商"
+            }`
+          : row.model_resolved
+            ? canonicalModelName(row.model_resolved)
+            : "未指定模型";
   const metricValue = (row: {
     total_tokens: number; cost_usd: number; requests: number; output_tokens: number;
     duration_ms: number; gateway_output_tokens?: number; gateway_duration_ms?: number;
@@ -519,19 +540,34 @@ export default function UsagePage() {
       case "created_at":
         return <td className="whitespace-nowrap px-3 py-2 font-mono text-[10px] text-text-secondary">{request.created_at.slice(11, 19)}</td>;
       case "client_name":
-        return <td className="whitespace-nowrap px-3 py-2">{request.client_name ?? request.client ?? "—"}</td>;
-      case "model":
         return (
-          <td className="px-3 py-2 font-mono">
-            {request.model_resolved && request.model_resolved !== request.model_requested ? (
-              <span title={`${request.model_requested} → ${request.model_resolved}`}>
-                {request.model_requested} → {request.model_resolved}
-              </span>
-            ) : request.model_requested}
+          <td className="whitespace-nowrap px-3 py-2">
+            {normalizeAgentName(request.client_name ?? request.client ?? "—")}
           </td>
         );
+      case "model": {
+        const requested = canonicalModelName(request.model_requested ?? "—");
+        const resolved = request.model_resolved
+          ? canonicalModelName(request.model_resolved)
+          : null;
+        return (
+          <td className="px-3 py-2 font-mono">
+            {resolved && resolved !== requested ? (
+              <span title={`${request.model_requested} → ${request.model_resolved}`}>
+                {requested} → {resolved}
+              </span>
+            ) : (
+              requested
+            )}
+          </td>
+        );
+      }
       case "provider":
-        return <td className="whitespace-nowrap px-3 py-2">{request.provider ?? "—"}</td>;
+        return (
+          <td className="whitespace-nowrap px-3 py-2">
+            {request.provider ? displayProvider(request.provider) : "—"}
+          </td>
+        );
       case "account_name":
         return <td className="whitespace-nowrap px-3 py-2">{request.account_name ?? "—"}</td>;
       case "reasoning_effort":
@@ -686,7 +722,11 @@ export default function UsagePage() {
           className="rounded-lg border border-border bg-surface px-2 py-1 text-xs"
         >
           <option value="">全部 Provider</option>
-          {providers.map((provider) => <option key={provider} value={provider}>{provider}</option>)}
+          {providers.map((provider) => (
+            <option key={provider} value={provider}>
+              {displayProvider(provider)}
+            </option>
+          ))}
         </select>
       </div>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface p-1">
@@ -731,11 +771,15 @@ export default function UsagePage() {
           <span className="mx-1 h-4 w-px bg-border" />
           <select value={requestAgent} onChange={(event) => { setRequestAgent(event.target.value); setRequestOffset(0); }} className="rounded-lg border border-border bg-surface px-2 py-1 text-xs">
             <option value="">全部 Agent</option>
-            {(report?.filters?.agents ?? []).map((item) => <option key={item} value={item}>{item}</option>)}
+            {(report?.filters?.agents ?? []).map((item) => (
+              <option key={item} value={item}>{normalizeAgentName(item)}</option>
+            ))}
           </select>
           <select value={requestModel} onChange={(event) => { setRequestModel(event.target.value); setRequestOffset(0); }} className="rounded-lg border border-border bg-surface px-2 py-1 text-xs">
             <option value="">全部模型</option>
-            {(report?.filters?.models ?? []).map((item) => <option key={item} value={item}>{item}</option>)}
+            {(report?.filters?.models ?? []).map((item) => (
+              <option key={item} value={item}>{canonicalModelName(item)}</option>
+            ))}
           </select>
           <span className="flex-1" />
           <label className="flex items-center gap-1 text-text-secondary">
@@ -1293,16 +1337,18 @@ export default function UsagePage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredQuotaHistory.slice(quotaHistoryPage * QUOTA_PAGE_SIZE, quotaHistoryPage * QUOTA_PAGE_SIZE + QUOTA_PAGE_SIZE).map((quota) => (
-                  <tr key={quota.id} className="border-b border-border last:border-0">
-                    <td className="max-w-36 truncate px-4 py-2 text-xs" title={quotaAgents(quota).join(", ")}>
-                      {compactList(quotaAgents(quota)) || "—"}
-                    </td>
+                {quotaDisplayRows.slice(quotaHistoryPage * QUOTA_PAGE_SIZE, quotaHistoryPage * QUOTA_PAGE_SIZE + QUOTA_PAGE_SIZE).map((quota) => (
+                  <tr key={quota.rowKey} className="border-b border-border last:border-0">
+                    <td className="px-4 py-2 text-xs">{quota.agent}</td>
                     <td className="px-3 py-2">
-                      {accountProviders.get(quota.account_id) ?? accountNames.get(quota.account_id) ?? quota.account_id}
+                      {displayProvider(
+                        accountProviders.get(quota.account_id) ??
+                          accountNames.get(quota.account_id) ??
+                          quota.account_id
+                      )}
                     </td>
-                    <td className="max-w-44 truncate px-3 py-2 text-xs" title={quotaModels(quota).join(", ")}>
-                      {compactList(quotaModels(quota)) || "—"}
+                    <td className="max-w-44 truncate px-3 py-2 text-xs" title={quota.model}>
+                      {quota.model}
                     </td>
                     {showWindowColumn && (
                       <td className="px-3 py-2 text-text-secondary">{formatQuotaWindow(quota.window_name)}</td>
@@ -1319,7 +1365,7 @@ export default function UsagePage() {
                     </td>
                     {quotaMode === "daily" && (
                       <td className="px-3 py-2 tabular-nums text-xs text-text-secondary">
-                        {quotaDayRequests(quota)}
+                        {quota.requests}
                       </td>
                     )}
                     <td className="px-4 py-2 text-xs text-text-secondary">
@@ -1331,8 +1377,8 @@ export default function UsagePage() {
             </table>
             <div className="flex items-center justify-between border-t border-border px-4 py-2 text-xs text-text-secondary">
               <button type="button" onClick={() => setQuotaHistoryPage((page) => Math.max(0, page - 1))} disabled={quotaHistoryPage === 0} className="rounded border border-border px-2 py-1 disabled:opacity-40">上一页</button>
-              <span>第 {quotaHistoryPage + 1} / {Math.max(1, Math.ceil(filteredQuotaHistory.length / QUOTA_PAGE_SIZE))} 页 · 共 {filteredQuotaHistory.length} 条</span>
-              <button type="button" onClick={() => setQuotaHistoryPage((page) => Math.min(Math.max(0, Math.ceil(filteredQuotaHistory.length / QUOTA_PAGE_SIZE) - 1), page + 1))} disabled={quotaHistoryPage + 1 >= Math.ceil(filteredQuotaHistory.length / QUOTA_PAGE_SIZE)} className="rounded border border-border px-2 py-1 disabled:opacity-40">下一页</button>
+              <span>第 {quotaHistoryPage + 1} / {Math.max(1, Math.ceil(quotaDisplayRows.length / QUOTA_PAGE_SIZE))} 页 · 共 {quotaDisplayRows.length} 条</span>
+              <button type="button" onClick={() => setQuotaHistoryPage((page) => Math.min(Math.max(0, Math.ceil(quotaDisplayRows.length / QUOTA_PAGE_SIZE) - 1), page + 1))} disabled={quotaHistoryPage + 1 >= Math.ceil(quotaDisplayRows.length / QUOTA_PAGE_SIZE)} className="rounded border border-border px-2 py-1 disabled:opacity-40">下一页</button>
             </div>
           </div>
         )}

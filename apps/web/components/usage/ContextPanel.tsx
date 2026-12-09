@@ -4,6 +4,11 @@ import { useEffect, useState } from "react";
 
 import { fetchUsageContext, type UsageContextResponse } from "@/lib/model-control-api";
 import { type UsagePeriod, usageRange } from "@/lib/usage-range";
+import {
+  canonicalModelName,
+  displayProvider,
+  normalizeAgentName,
+} from "@/lib/usage-attribution";
 
 const PERIODS = [["today", "今天"], ["7d", "7 天"], ["30d", "30 天"]] as const;
 
@@ -28,7 +33,7 @@ function AgentCard({ agent }: { agent: UsageContextResponse["agents"][number] })
   const pct = agent.max_context > 0 ? Math.min(100, (agent.avg_context / agent.max_context) * 100) : 0;
   return (
     <div className="rounded-xl border border-border bg-surface p-5">
-      <div className="flex items-center justify-between"><h3 className="text-base font-semibold">{agent.agent}</h3><span className="text-[10px] text-text-secondary">{agent.requests} 次调用</span></div>
+      <div className="flex items-center justify-between"><h3 className="text-base font-semibold">{normalizeAgentName(agent.agent)}</h3><span className="text-[10px] text-text-secondary">{agent.requests} 次调用</span></div>
       <div className="mt-4 border-t border-border pt-3">
         <p className="text-sm font-medium">{isClaude ? "提示缓存 · 主对话" : "自动压缩"}</p>
         <p className="mt-1 text-[10px] text-text-secondary">{isClaude ? "Agent 的默认值" : agent.compactions ? "长对话上下文压缩" : "等待足够的调用样本"}</p>
@@ -95,7 +100,7 @@ export function ContextPanel({
         <h2 className="text-sm font-medium">经过 Gateway 的</h2>
         <p className="mt-1 text-xs text-text-secondary">每个 Agent 的提示词里装了什么，由 Gateway 读取；评分和标签根据所选时间范围内的请求算出。</p>
         {data?.gateway_contexts.length ? (
-          <div className="mt-3 overflow-x-auto rounded-lg border border-border bg-surface"><table className="w-full min-w-[640px] text-xs"><thead><tr className="border-b border-border text-left text-text-secondary"><th className="px-4 py-2">模型</th><th className="px-3 py-2">Provider / 账号</th><th className="px-3 py-2">请求</th><th className="px-3 py-2">平均输入</th><th className="px-3 py-2">上下文窗口</th><th className="px-3 py-2">占用</th></tr></thead><tbody>{data.gateway_contexts.map((item) => <tr key={`${item.model_resolved}-${item.account_name}`} className="border-b border-border last:border-0"><td className="px-4 py-2 font-mono">{item.model_resolved}</td><td className="px-3 py-2">{item.provider ?? "—"} / {item.account_name ?? "—"}</td><td className="px-3 py-2 tabular-nums">{item.requests}</td><td className="px-3 py-2 tabular-nums">{compact(item.avg_input_tokens)}</td><td className="px-3 py-2 tabular-nums">{compact(item.context_window)}</td><td className="px-3 py-2 tabular-nums">{(item.avg_input_tokens / item.context_window * 100).toFixed(1)}%</td></tr>)}</tbody></table></div>
+          <div className="mt-3 overflow-x-auto rounded-lg border border-border bg-surface"><table className="w-full min-w-[640px] text-xs"><thead><tr className="border-b border-border text-left text-text-secondary"><th className="px-4 py-2">模型</th><th className="px-3 py-2">Provider / 账号</th><th className="px-3 py-2">请求</th><th className="px-3 py-2">平均输入</th><th className="px-3 py-2">上下文窗口</th><th className="px-3 py-2">占用</th></tr></thead><tbody>{data.gateway_contexts.map((item) => <tr key={`${item.model_resolved}-${item.account_name}`} className="border-b border-border last:border-0"><td className="px-4 py-2 font-mono">{canonicalModelName(item.model_resolved)}</td><td className="px-3 py-2">{item.provider ? displayProvider(item.provider) : "—"} / {item.account_name ?? "—"}</td><td className="px-3 py-2 tabular-nums">{item.requests}</td><td className="px-3 py-2 tabular-nums">{compact(item.avg_input_tokens)}</td><td className="px-3 py-2 tabular-nums">{compact(item.context_window)}</td><td className="px-3 py-2 tabular-nums">{(item.avg_input_tokens / item.context_window * 100).toFixed(1)}%</td></tr>)}</tbody></table></div>
         ) : (
           <div className="mt-3 rounded-xl border border-dashed border-border px-6 py-12 text-center"><p className="text-sm font-medium">还没有读到提示词</p><p className="mt-2 text-xs text-text-secondary">OpenTalos 不在本地保存提示词内容；经 Gateway 发出的请求会在这里显示上下文占用。</p></div>
         )}

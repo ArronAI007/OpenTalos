@@ -23,3 +23,25 @@ export function canonicalModelNames(names: string[]): string[] {
   }
   return kept.sort();
 }
+
+
+const PROVIDER_NAMES: Record<string, string> = {
+  anthropic: "Anthropic",
+  deepseek: "DeepSeek",
+  google: "Google",
+  mistral: "Mistral",
+  openai: "OpenAI",
+  openrouter: "OpenRouter",
+  xai: "xAI",
+};
+
+export function displayProvider(name: string): string {
+  const trimmed = name.trim();
+  return PROVIDER_NAMES[trimmed.toLowerCase()] ?? trimmed;
+}
+
+export function canonicalModelName(name: string): string {
+  const trimmed = name.trim();
+  const parts = trimmed.split("/").filter(Boolean);
+  return parts.length > 1 ? parts[parts.length - 1] : trimmed;
+}

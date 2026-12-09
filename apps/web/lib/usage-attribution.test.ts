@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vitest";
 
-import { canonicalModelNames, normalizeAgentName } from "./usage-attribution";
+import {
+  canonicalModelName,
+  canonicalModelNames,
+  displayProvider,
+  normalizeAgentName,
+} from "./usage-attribution";
 
 describe("usage attribution", () => {
   test("normalizes Gateway client names to Agent display names", () => {
@@ -10,6 +15,12 @@ describe("usage attribution", () => {
     expect(normalizeAgentName("OpenTalos")).toBe("OpenTalos");
     expect(normalizeAgentName("pi")).toBe("Pi");
     expect(normalizeAgentName("custom-agent")).toBe("custom-agent");
+  });
+
+  test("normalizes provider labels and single model ids", () => {
+    expect(displayProvider("deepseek")).toBe("DeepSeek");
+    expect(displayProvider("openai")).toBe("OpenAI");
+    expect(canonicalModelName("deepseek/DeepSeek/deepseek-flash")).toBe("deepseek-flash");
   });
 
   test("deduplicates bare and provider-prefixed model ids", () => {

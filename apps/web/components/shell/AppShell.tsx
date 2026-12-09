@@ -9,6 +9,7 @@ import { RouteBreadcrumb } from "./RouteBreadcrumb";
 import { useLocalizedDom } from "@/lib/use-localized-dom";
 import { hydrateAppearance } from "@/lib/appearance";
 import { getAppSettings } from "@/lib/settings-api";
+import { ensureUsageOverview } from "@/lib/usage-cache";
 
 const SIDEBAR_COLLAPSED_KEY = "opentalos.sidebarCollapsed";
 
@@ -27,6 +28,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Apply the saved look before the settings API answers, then reconcile.
   useEffect(() => {
     hydrateAppearance(() => getAppSettings());
+    // Warm the usage cache before the user opens 总览.
+    void ensureUsageOverview();
   }, []);
 
   useEffect(() => {
