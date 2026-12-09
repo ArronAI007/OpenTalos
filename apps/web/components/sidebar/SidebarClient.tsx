@@ -9,7 +9,7 @@ import { isNavigationItemActive } from "@/lib/navigation";
 import { sortTasks } from "@/lib/task-sort";
 import { partitionTasks, visibleUngrouped } from "@/lib/task-projects";
 import { TASK_TITLE_UPDATED_EVENT, type TaskTitleUpdatedDetail } from "@/lib/task-events";
-import { ActivityIcon, BeakerIcon, ChartBarIcon, KeyIcon, LibraryIcon, MessageCircleIcon, MessageSquareIcon, PencilSquareIcon, PinIcon, SearchIcon, SettingsIcon, StarIcon, TelescopeIcon, TerminalIcon } from "@/components/ui/icons";
+import { BeakerIcon, ChartBarIcon, KeyIcon, LibraryIcon, MessageCircleIcon, MessageSquareIcon, PencilSquareIcon, PinIcon, SearchIcon, SettingsIcon, StarIcon, TelescopeIcon, TerminalIcon } from "@/components/ui/icons";
 import { LogoMark } from "./Logo";
 import { TaskListMenu } from "./TaskListMenu";
 import { ArchivedSection } from "./ArchivedSection";
