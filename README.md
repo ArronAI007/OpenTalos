@@ -42,9 +42,9 @@
 An experimental agent framework in Python: a small, dependency-clean core runtime plus
 building blocks for tool calling, context engineering, script-execution skills, a
 ReAct agent (plus user-defined agents generated from one sentence), and execution tracing — with a Manus-style web chat on top
-to actually use it. "Dependency-clean" describes `packages/*` specifically — `agentrl/` is the
-one deliberate exception, a fully independent service with its own heavy ML dependencies (see
-below).
+to actually use it. "Dependency-clean" describes `packages/*` specifically — `agentrl/` is a
+fully independent service with its own lightweight control-plane dependencies; GPU harness and
+training dependencies remain in separate workers and optional extras (see below).
 
 Managed as a single `uv` project (not a workspace); `packages/*` are added to `sys.path`
 rather than installed, and imported as top-level modules (`from core.agent import Agent`,
@@ -121,10 +121,14 @@ type, so it still shows several agent types side by side.)
   breakdown.
   Evaluation runs execute real conversations under the hood but are archived immediately, so
   they never clutter your task history.
-- **AgentRL** (`/agentrl`) — a real (not simulated), small-scale SFT→GRPO training demo on
-  `Qwen/Qwen3-0.6B`, configurable sample/step counts, live loss/reward curves, a before/after
-  reply comparison on held-out questions, and run history. Runs as a fully independent service
-  (`agentrl/`, its own `pyproject.toml`/port/SQLite store) with no coupling to the chat app.
+- **AgentRL** (`/agentrl`) — a lightweight control plane for capturing real Harness episodes,
+  freezing token-aligned datasets, dispatching jobs to interchangeable verl/AReaL workers,
+  and comparing/releasing the resulting artifacts. Agent Lightning capture uses a transparent
+  OpenAI-compatible proxy; the included worker skeletons accept real GPU commands or an
+  explicitly marked simulation mode.
+  The legacy local SFT→GRPO demo remains available through the optional `local-demo` extra.
+  AgentRL has its own service, SQLite indexes and immutable dataset files; GPU dependencies do
+  not ship in the desktop bundle.
 - **DeepResearch** (`/deepresearch`) — give it a topic, it plans 3-5 sub-tasks, researches each
   one concurrently (reusing the same Tavily search integration as the chat agents), and
   synthesizes a cited markdown report. The research itself runs as a background task
@@ -226,10 +230,10 @@ And `apps/` is what you actually run:
 | `apps/api` | FastAPI chat API: `config`/`tasks`/`messages`/`agents` REST endpoints (`agents/generate` builds a custom agent from one sentence) plus SSE streaming replies, with SQLite persistence (`.data/chat.db`) for tasks, messages and custom agents. This is the sole backend for the web frontend `apps/web`. |
 | `apps/web` | Next.js frontend: two-pane shell with a sidebar (new task / Agent / skills / task history), a top bar with the model name, an Agent page for generating custom agents, and a streaming chat view driven by the API's SSE replies. |
 
-`agentrl/` is a separate top-level project, not part of `apps/`: its own `pyproject.toml`
-(torch/transformers/peft/trl/accelerate/datasets), its own FastAPI service (`:8420`), its own
-SQLite store. No import relationship with `packages/*` or `apps/api` — the web frontend talks
-to it directly.
+`agentrl/` is a separate top-level project, not part of `apps/`: its own `pyproject.toml`,
+FastAPI control plane (`:8420`), SQLite store, and optional capture/GPU workers. Its default
+dependencies are lightweight; the legacy torch/TRL demo remains behind the `local-demo` extra.
+No import relationship with `packages/*` or `apps/api` — the web frontend talks to it directly.
 
 `packages/a2apeer` is a different kind of exception from `agentrl/`: it's a genuinely
 independent always-on service (own port, managed by `scripts/start.sh`) but — unlike
@@ -266,8 +270,8 @@ uv run pytest tests/
                      # (skills are read from ./skills in-process — no skill service)
 ```
 
-`start.sh` also syncs and starts `agentrl/`, a separate uv project with heavy ML dependencies
-(`torch`, `transformers`, `trl`, …). It is best-effort and platform-restricted — see
+`start.sh` also syncs and starts `agentrl/`, a separate uv project with a lightweight control
+plane. It is best-effort and platform-restricted — see
 [Platform & environment notes](#platform--environment-notes) for the requirements and the
 `SKIP_AGENTRL` / `AUTO_SYNC_AGENTRL` knobs.
 
@@ -300,7 +304,7 @@ environment-dependent. This is what can bite you per platform.
 | chat API (`:8400`), a2apeer (`:8430`) | Python ≥3.12, `uv` | Cross-platform. |
 | web (`:3010`) | Node.js ≥20.9, `pnpm` | Next.js 16 requires Node ≥20.9.0 (its `engines`). |
 | skills | — | Read from `./skills` **in-process**; no service and no extra runtime. The scripts the agent runs through the `bash` tool still need their own interpreter on `PATH` (e.g. `python3`, `node`). |
-| agentrl (`:8420`) | a PyTorch-supported platform | See below — restricted. |
+| agentrl (`:8420`) | Python ≥3.12 + `uv` | The control plane is lightweight; GPU workers are separate. |
 
 ### Python / `uv`
 
@@ -318,18 +322,26 @@ environment-dependent. This is what can bite you per platform.
 - `start.sh` runs `pnpm install` on first start when `apps/web/node_modules/.bin/next` is
   missing/incomplete.
 
-### agentrl is platform-restricted
+### AgentRL workers
 
-AgentRL pulls in `torch`, and `torch` only publishes wheels for **`manylinux` x86_64 /
-`aarch64`, `macosx_*_arm64` (Apple Silicon), and `win_amd64`**. There is *no* macOS x86_64
-wheel and no source distribution, so on an **Intel Mac** `uv sync --directory agentrl` cannot
-resolve and `start.sh` prints a warning and skips just that service (the rest keep running).
+The AgentRL control plane only installs FastAPI, Pydantic and Uvicorn, so it also runs on an
+Intel Mac. Harness and training workers are separate services:
 
-- To actually run AgentRL on an Intel Mac you need a Linux environment (e.g. a `linux/amd64`
-  container or VM).
-- `SKIP_AGENTRL=1` skips it entirely (no sync, no start); `AUTO_SYNC_AGENTRL=0` skips only the
-  sync when `agentrl/.venv` is already prepared.
-- Its first sync is heavy (hundreds of MB–GB); later starts reuse it.
+- The Agent Lightning adapter ships an OpenAI-compatible transparent capture proxy
+  (`agentrl/capture_proxy.py`). Install its extra with
+  `uv sync --directory agentrl --extra capture-proxy`.
+- `AGENTRL_CAPTURE_PROXY_URL` lets the generated capture manifest display the proxy's
+  OpenAI base URL and finish endpoint.
+- `AGENTRL_VERL_WORKER_URL` selects a remote verl worker.
+- `AGENTRL_AREAL_WORKER_URL` selects a remote AReaL worker.
+- `AGENTRL_EVAL_WORKER_URL` enables before/after evaluation and artifact release.
+- Optional bearer tokens use `AGENTRL_VERL_WORKER_TOKEN` and `AGENTRL_AREAL_WORKER_TOKEN`.
+- The included `workers.verl_worker` and `workers.eval_worker` skeletons validate the immutable
+  dataset, launch a configured GPU/evaluation command, and explicitly mark local simulation
+  output as simulated.
+- The remote HTTP contract is documented in `agentrl/WORKERS.md`.
+- Install `uv sync --directory agentrl --extra local-demo` only when the legacy local
+  torch/TRL demonstration is required.
 
 ### Ports, network, tools
 

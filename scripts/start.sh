@@ -15,9 +15,8 @@
 #   - 端口、超时、是否自动同步全部可用环境变量覆盖（见下方“可调参数”），默认值适配常见本地开发。
 #   - 健康检查兼容 {"status":"ok"} 的空格/格式差异；失败时打印日志尾部，并回收本次拉起的进程，不留僵尸。
 #   - 只动 .data/pids/ 里记录的进程与端口：已在跑且健康的服务会被复用，且不归本脚本 stop 管理。
-#   - agentrl 是独立 uv 项目（agentrl/pyproject.toml，重型 ML 依赖）：默认纳入启动流程，
-#     先 `uv sync --directory agentrl` 再拉起。但它有平台限制（torch 无 macOS x86_64 wheel），
-#     装不上/起不来时只警告并跳过，不拖垮其余服务。设 SKIP_AGENTRL=1 可整体跳过。
+#   - agentrl 是独立 uv 项目（agentrl/pyproject.toml）：默认只安装轻量控制面，
+#     GPU Harness/训练 Worker 通过远程适配器接入。设 SKIP_AGENTRL=1 可整体跳过。
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -36,7 +35,7 @@ HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-90}"          # 后端服务健康检查窗口
 WEB_HEALTH_TIMEOUT="${WEB_HEALTH_TIMEOUT:-240}" # web 首次编译可能较慢，单独给更宽裕的窗口
 SYNC_TIMEOUT="${SYNC_TIMEOUT:-1800}"            # 依赖/前端安装兜底超时（秒），0 表示不限时
 AUTO_SYNC="${AUTO_SYNC:-1}"                     # 启动前是否自动 `uv sync`（0 关闭）
-AUTO_SYNC_AGENTRL="${AUTO_SYNC_AGENTRL:-1}"     # agentrl 依赖很重（torch 等），默认自动 sync 以保证服务能起来
+AUTO_SYNC_AGENTRL="${AUTO_SYNC_AGENTRL:-1}"     # 默认同步轻量控制面依赖
 SKIP_AGENTRL="${SKIP_AGENTRL:-0}"               # 设为 1 时完全跳过 agentrl（不 sync、不启动）
 AUTO_SYNC_DEEPRESEARCH="${AUTO_SYNC_DEEPRESEARCH:-1}"  # 和 agentrl 同款约定，deepresearch 依赖较轻但仍默认自动 sync
 SKIP_DEEPRESEARCH="${SKIP_DEEPRESEARCH:-0}"     # 设为 1 时完全跳过 deepresearch（不 sync、不启动）
@@ -253,10 +252,9 @@ else
   echo "AUTO_SYNC=0 — skipping 'uv sync'"
 fi
 
-# agentrl 是独立 uv 项目（自带 pyproject.toml/.venv），依赖很重（torch/transformers/trl…），
-# 不在根项目 uv sync 范围内。这里单独 sync，保证 start.sh 能把所有服务都拉起来。
+# agentrl 是独立 uv 项目。控制面保持轻量，重型本地演示依赖放在 local-demo extra。
 AGENTRL_ENABLED=1
-AGENTRL_UNSUPPORTED=0   # sync 失败（多半是平台无 torch wheel）时置 1，经 NEXT_PUBLIC_* 告知前端
+AGENTRL_UNSUPPORTED=0   # 控制面依赖同步失败时置 1，经 NEXT_PUBLIC_* 告知前端
 if [ "$SKIP_AGENTRL" = "1" ]; then
   echo "SKIP_AGENTRL=1 — skipping agentrl"
   AGENTRL_ENABLED=0
@@ -264,12 +262,10 @@ elif [ ! -f agentrl/pyproject.toml ]; then
   echo "warning: agentrl project not found at agentrl/ — skipping agentrl" >&2
   AGENTRL_ENABLED=0
 elif [ "$AUTO_SYNC_AGENTRL" = "1" ]; then
-  echo "syncing agentrl dependencies (uv sync --directory agentrl; heavy, one-time) ..."
-  # agentrl 依赖有平台限制（torch 只发 Linux / macOS arm64 / Windows 的 wheel）。
-  # 装不上时只警告并跳过它，不让整个 start.sh 陪葬。
+  echo "syncing agentrl control-plane dependencies (uv sync --directory agentrl) ..."
   if ! run_with_timeout "$SYNC_TIMEOUT" uv sync --directory agentrl; then
-    echo "warning: agentrl dependencies are unavailable on this platform — skipping agentrl." >&2
-    echo "         (torch ships no macOS x86_64 wheel; use Linux / Apple Silicon, or Docker. Set SKIP_AGENTRL=1 to silence.)" >&2
+    echo "warning: agentrl control-plane dependencies failed to install — skipping agentrl." >&2
+    echo "         GPU Harness/Backend workers are remote services; set SKIP_AGENTRL=1 to silence." >&2
     AGENTRL_ENABLED=0
     AGENTRL_UNSUPPORTED=1
   fi
@@ -308,6 +304,7 @@ ensure_service "gateway" "$GATEWAY_PORT" "$GATEWAY_URL/health" healthy_status "$
 if [ "$AGENTRL_ENABLED" = "1" ]; then
   # agentrl 启动失败也只降级（AGENTRL_UP=0），不影响 api/a2apeer/web。
   ensure_service "agentrl" "$AGENTRL_PORT" "$AGENTRL_URL/health" healthy_status "$LOG_DIR/agentrl.log" 0 \
+    env AGENTRL_PUBLIC_URL="$AGENTRL_URL" \
     uv run --no-sync --directory agentrl uvicorn main:app --host "$HOST" --port "$AGENTRL_PORT" \
     || AGENTRL_UP=0
 else
@@ -369,7 +366,7 @@ fi
 if [ "$SKIP_WEB" != "1" ] && [ "$WEB_PREWARM" = "1" ]; then
   echo "prewarming web routes in the background (dev compile) ..."
   (
-    for route in "" agents skills eval agentrl deepresearch mcp; do
+    for route in "" agents skills eval agentrl agentrl/capture agentrl/runs agentrl/backends deepresearch mcp; do
       curl -fsS --max-time 120 -o /dev/null "$WEB_URL/${route}" 2>/dev/null || true
     done
   ) >>"$LOG_DIR/web.log" 2>&1 &

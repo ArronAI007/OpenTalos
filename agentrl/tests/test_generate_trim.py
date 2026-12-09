@@ -1,3 +1,7 @@
+import pytest
+
+pytest.importorskip("torch")
+
 from training import _trim_to_first_answer
 
 

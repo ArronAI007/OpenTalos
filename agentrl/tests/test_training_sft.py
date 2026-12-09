@@ -1,3 +1,7 @@
+import pytest
+
+pytest.importorskip("torch")
+
 from peft import PeftModel
 
 from tests.helpers import build_tiny_model_and_tokenizer

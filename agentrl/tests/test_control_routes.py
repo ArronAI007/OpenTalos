@@ -1,0 +1,59 @@
+from pathlib import Path
+
+import httpx
+import pytest
+
+import main as main_module
+from control_plane import AgentRLControlPlane
+from control_store import AgentRLControlStore
+from tests.test_control_plane import FakeBackend, FakeEvaluator, FakeHarness
+
+
+@pytest.fixture(autouse=True)
+def _isolated_control_plane(tmp_path: Path, monkeypatch):
+    store = AgentRLControlStore(tmp_path / "control.db")
+    evaluator = FakeEvaluator()
+    plane = AgentRLControlPlane(
+        store,
+        data_dir=tmp_path / "data",
+        control_plane_url="http://test",
+        harnesses={"agent_lightning": FakeHarness()},
+        backends={"verl": FakeBackend()},
+        evaluator=evaluator,
+    )
+    monkeypatch.setattr(main_module, "control_store", store)
+    monkeypatch.setattr(main_module, "control_plane", plane)
+    yield
+
+
+async def test_capabilities_and_capture_routes() -> None:
+    transport = httpx.ASGITransport(app=main_module.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        capabilities = await client.get("/capabilities")
+        assert capabilities.status_code == 200
+        assert capabilities.json()["harnesses"][0]["id"] == "agent_lightning"
+        assert capabilities.json()["evaluation_worker"]["available"] is True
+
+        created = await client.post(
+            "/capture-runs",
+            json={"harness": "agent_lightning", "name": "test"},
+        )
+        assert created.status_code == 201
+        capture = created.json()
+        assert capture["manifest"]["endpoint"].endswith(
+            f"/capture-runs/{capture['id']}/episodes"
+        )
+
+        listed = await client.get("/capture-runs")
+        assert listed.status_code == 200
+        assert listed.json()["runs"][0]["id"] == capture["id"]
+
+        evaluations = await client.get("/evaluations")
+        assert evaluations.status_code == 200
+        assert evaluations.json()["evaluations"] == []
+
+        missing_evaluation = await client.patch(
+            "/evaluations/missing/release",
+            json={"status": "approved"},
+        )
+        assert missing_evaluation.status_code == 404

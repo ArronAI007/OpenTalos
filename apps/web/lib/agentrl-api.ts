@@ -16,6 +16,122 @@ export interface AgentRLComparison {
   expected: string;
 }
 
+export type AgentRLHarness = "agent_lightning" | "rllm";
+export type AgentRLBackend = "verl" | "areal";
+
+export interface AgentRLCapability {
+  id: AgentRLHarness | AgentRLBackend;
+  name: string;
+  available: boolean;
+  reason: string | null;
+  capabilities: string[];
+}
+
+export interface AgentRLCapabilities {
+  harnesses: AgentRLCapability[];
+  backends: AgentRLCapability[];
+  supported_pairs: Array<{ harness: AgentRLHarness; backend: AgentRLBackend }>;
+  evaluation_worker: {
+    available: boolean;
+    reason: string | null;
+    capabilities: string[];
+  };
+}
+
+export interface AgentRLCaptureRun {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  harness: AgentRLHarness;
+  name: string;
+  status: "capturing" | "completed" | "failed";
+  config: Record<string, unknown>;
+  manifest: Record<string, unknown>;
+  episode_count: number;
+  error: string | null;
+}
+
+export interface AgentRLEpisode {
+  schema_version: number;
+  id: string;
+  task_id: string;
+  agent_id: string | null;
+  model_id: string | null;
+  status: "completed" | "failed" | "cancelled";
+  final_reward: number;
+  steps: Array<{
+    index: number;
+    prompt_token_ids: number[];
+    completion_token_ids: number[];
+    logprobs: number[];
+    tool_name: string | null;
+    observation: string | null;
+  }>;
+  created_at: string;
+}
+
+export interface AgentRLDataset {
+  id: string;
+  created_at: string;
+  name: string;
+  harness: AgentRLHarness | "mixed";
+  status: "ready";
+  episode_count: number;
+  digest: string;
+  path: string;
+  manifest: Record<string, unknown>;
+}
+
+export interface AgentRLTrainingJob {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  dataset_id: string;
+  harness: AgentRLHarness;
+  backend: AgentRLBackend;
+  algorithm: string;
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  external_id: string | null;
+  manifest: Record<string, unknown>;
+  metrics: Record<string, unknown>;
+  artifacts: Array<Record<string, unknown>>;
+  error: string | null;
+}
+
+export type AgentRLEvaluationStatus =
+  | "queued"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export type AgentRLReleaseStatus =
+  | "candidate"
+  | "approved"
+  | "released"
+  | "rejected";
+
+export interface AgentRLEvaluation {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  training_job_id: string;
+  dataset_id: string;
+  harness: AgentRLHarness;
+  name: string;
+  status: AgentRLEvaluationStatus;
+  external_id: string | null;
+  baseline_model: string;
+  candidate_model: string | null;
+  manifest: Record<string, unknown>;
+  metrics: Record<string, unknown>;
+  cases: Array<Record<string, unknown>>;
+  artifacts: Array<Record<string, unknown>>;
+  release_status: AgentRLReleaseStatus;
+  release_label: string | null;
+  error: string | null;
+}
+
 export interface AgentRLRun {
   id: string;
   created_at: string;
@@ -51,4 +167,146 @@ export async function getAgentRLRun(id: string): Promise<AgentRLRun> {
 export async function deleteAgentRLRun(id: string): Promise<void> {
   const res = await fetch(`${AGENTRL_URL}/runs/${id}`, { method: "DELETE" });
   if (!res.ok) throw new Error(`API ${res.status} ${res.statusText}`);
+}
+
+export async function getAgentRLCapabilities(): Promise<AgentRLCapabilities> {
+  return fetchJson<AgentRLCapabilities>(`${AGENTRL_URL}/capabilities`, {
+    cache: "no-store",
+  });
+}
+
+export async function listAgentRLCaptureRuns(): Promise<AgentRLCaptureRun[]> {
+  return fetchJson<{ runs: AgentRLCaptureRun[] }>(
+    `${AGENTRL_URL}/capture-runs`,
+    { cache: "no-store" }
+  ).then((data) => data.runs);
+}
+
+export async function createAgentRLCaptureRun(input: {
+  harness: AgentRLHarness;
+  name: string;
+  agent_id?: string;
+  upstream_base_url?: string;
+}): Promise<AgentRLCaptureRun> {
+  return fetchJson<AgentRLCaptureRun>(`${AGENTRL_URL}/capture-runs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function completeAgentRLCaptureRun(
+  id: string
+): Promise<AgentRLCaptureRun> {
+  return fetchJson<AgentRLCaptureRun>(
+    `${AGENTRL_URL}/capture-runs/${encodeURIComponent(id)}/complete`,
+    { method: "POST" }
+  );
+}
+
+export async function listAgentRLEpisodes(
+  captureRunId?: string
+): Promise<AgentRLEpisode[]> {
+  const query = captureRunId
+    ? `?capture_run_id=${encodeURIComponent(captureRunId)}`
+    : "";
+  return fetchJson<{ episodes: AgentRLEpisode[] }>(
+    `${AGENTRL_URL}/episodes${query}`,
+    { cache: "no-store" }
+  ).then((data) => data.episodes);
+}
+
+export async function listAgentRLDatasets(): Promise<AgentRLDataset[]> {
+  return fetchJson<{ datasets: AgentRLDataset[] }>(
+    `${AGENTRL_URL}/datasets`,
+    { cache: "no-store" }
+  ).then((data) => data.datasets);
+}
+
+export async function buildAgentRLDataset(input: {
+  name: string;
+  capture_run_id: string;
+}): Promise<AgentRLDataset> {
+  return fetchJson<AgentRLDataset>(`${AGENTRL_URL}/datasets`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function listAgentRLTrainingJobs(): Promise<AgentRLTrainingJob[]> {
+  return fetchJson<{ jobs: AgentRLTrainingJob[] }>(
+    `${AGENTRL_URL}/training-jobs`,
+    { cache: "no-store" }
+  ).then((data) => data.jobs);
+}
+
+export async function createAgentRLTrainingJob(input: {
+  dataset_id: string;
+  harness: AgentRLHarness;
+  backend: AgentRLBackend;
+  algorithm: string;
+  model: string;
+}): Promise<AgentRLTrainingJob> {
+  return fetchJson<AgentRLTrainingJob>(`${AGENTRL_URL}/training-jobs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function cancelAgentRLTrainingJob(
+  id: string
+): Promise<AgentRLTrainingJob> {
+  return fetchJson<AgentRLTrainingJob>(
+    `${AGENTRL_URL}/training-jobs/${encodeURIComponent(id)}/cancel`,
+    { method: "POST" }
+  );
+}
+
+export async function listAgentRLEvaluations(): Promise<AgentRLEvaluation[]> {
+  return fetchJson<{ evaluations: AgentRLEvaluation[] }>(
+    `${AGENTRL_URL}/evaluations`,
+    { cache: "no-store" }
+  ).then((data) => data.evaluations);
+}
+
+export async function createAgentRLEvaluation(input: {
+  name: string;
+  training_job_id: string;
+  baseline_model: string;
+  candidate_model?: string;
+}): Promise<AgentRLEvaluation> {
+  return fetchJson<AgentRLEvaluation>(`${AGENTRL_URL}/evaluations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function cancelAgentRLEvaluation(
+  id: string
+): Promise<AgentRLEvaluation> {
+  return fetchJson<AgentRLEvaluation>(
+    `${AGENTRL_URL}/evaluations/${encodeURIComponent(id)}/cancel`,
+    { method: "POST" }
+  );
+}
+
+export async function releaseAgentRLEvaluation(input: {
+  id: string;
+  status: AgentRLReleaseStatus;
+  label?: string;
+}): Promise<AgentRLEvaluation> {
+  return fetchJson<AgentRLEvaluation>(
+    `${AGENTRL_URL}/evaluations/${encodeURIComponent(input.id)}/release`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        status: input.status,
+        label: input.label,
+      }),
+    }
+  );
 }

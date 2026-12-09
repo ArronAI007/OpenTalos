@@ -60,6 +60,15 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
   },
 ];
 
+export const AGENTRL_NAV_ITEMS: NavigationItem[] = [
+  { href: "/agentrl", label: "总览", icon: "agentrl" },
+  { href: "/agentrl/capture", label: "轨迹接入", icon: "runs" },
+  { href: "/agentrl/datasets", label: "数据集与奖励", icon: "library" },
+  { href: "/agentrl/runs", label: "训练任务", icon: "usage" },
+  { href: "/agentrl/evals", label: "评估与发布", icon: "eval" },
+  { href: "/agentrl/backends", label: "运行环境", icon: "security" },
+];
+
 export const SETTINGS_NAV_ITEM = {
   href: "/settings",
   label: "设置",
@@ -111,6 +120,14 @@ export function navigationItemForPath(pathname: string): {
   }
   if (pathname === "/" || pathname.startsWith("/t/")) {
     return { section: "使用", label: "新对话" };
+  }
+  const agentrl = AGENTRL_NAV_ITEMS.find(
+    (item) =>
+      pathname === item.href ||
+      (item.href !== "/agentrl" && pathname.startsWith(`${item.href}/`))
+  );
+  if (agentrl) {
+    return { section: "工作台", label: agentrl.label };
   }
   for (const group of NAVIGATION_GROUPS) {
     const item = group.items.find(

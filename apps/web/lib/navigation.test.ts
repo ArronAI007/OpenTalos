@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import {
+  AGENTRL_NAV_ITEMS,
   NAVIGATION_GROUPS,
   isNavigationItemActive,
   navigationItemForPath,
@@ -39,6 +40,18 @@ describe("Magpie navigation", () => {
   });
 
   test("resolves breadcrumb metadata for nested paths", () => {
+    expect(AGENTRL_NAV_ITEMS.map((item) => item.label)).toEqual([
+      "总览",
+      "轨迹接入",
+      "数据集与奖励",
+      "训练任务",
+      "评估与发布",
+      "运行环境",
+    ]);
+    expect(navigationItemForPath("/agentrl/capture")).toEqual({
+      section: "工作台",
+      label: "轨迹接入",
+    });
     expect(navigationItemForPath("/routing-groups/demo")).toEqual({
       section: "设置",
       label: "路由组",

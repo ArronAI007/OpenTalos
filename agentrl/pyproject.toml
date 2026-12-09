@@ -6,6 +6,13 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "pydantic>=2.9",
+]
+
+[project.optional-dependencies]
+capture-proxy = [
+    "httpx>=0.27",
+]
+local-demo = [
     "torch>=2.4",
     "transformers>=4.56.2",
     "peft>=0.13.0",

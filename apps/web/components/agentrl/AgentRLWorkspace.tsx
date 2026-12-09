@@ -1,0 +1,1167 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import {
+  AGENTRL_UNSUPPORTED,
+  AGENTRL_URL,
+  buildAgentRLDataset,
+  cancelAgentRLEvaluation,
+  cancelAgentRLTrainingJob,
+  completeAgentRLCaptureRun,
+  createAgentRLEvaluation,
+  createAgentRLCaptureRun,
+  createAgentRLTrainingJob,
+  getAgentRLCapabilities,
+  listAgentRLCaptureRuns,
+  listAgentRLDatasets,
+  listAgentRLEpisodes,
+  listAgentRLEvaluations,
+  listAgentRLTrainingJobs,
+  releaseAgentRLEvaluation,
+  type AgentRLBackend,
+  type AgentRLCapability,
+  type AgentRLCapabilities,
+  type AgentRLCaptureRun,
+  type AgentRLDataset,
+  type AgentRLEpisode,
+  type AgentRLEvaluation,
+  type AgentRLHarness,
+  type AgentRLReleaseStatus,
+  type AgentRLTrainingJob,
+} from "@/lib/agentrl-api";
+import { EmptyState, ManagementPageHeader } from "@/components/ui/ManagementPage";
+import { PageSkeleton } from "@/components/ui/PageSkeleton";
+import { AGENTRL_NAV_ITEMS } from "@/lib/navigation";
+
+type AgentRLSection =
+  | "overview"
+  | "capture"
+  | "datasets"
+  | "runs"
+  | "evals"
+  | "backends";
+
+const SECTION_COPY: Record<
+  AgentRLSection,
+  { title: string; description: string }
+> = {
+  overview: {
+    title: "AgentRL",
+    description:
+      "用现有 Harness 采集真实 Agent 轨迹，并将同一份数据交给可替换的训练后端。",
+  },
+  capture: {
+    title: "轨迹接入",
+    description:
+      "通过 Agent Lightning 或 rLLM 接入真实 Harness，生成可训练的统一 Episode。",
+  },
+  datasets: {
+    title: "数据集与奖励",
+    description:
+      "将经过 token 对齐和脱敏的 Episode 固化为不可变训练数据集。",
+  },
+  runs: {
+    title: "训练任务",
+    description:
+      "为数据集选择一个 Harness 和一个训练后端，启动独立、可追踪的训练任务。",
+  },
+  evals: {
+    title: "评估与发布",
+    description:
+      "使用同一 Harness 对比训练前后效果，并管理待发布的模型 artifact。",
+  },
+  backends: {
+    title: "运行环境",
+    description:
+      "检查 Harness 适配器、远程 verl/AReaL Worker 和可用组合。",
+  },
+};
+
+export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
+  const [capabilities, setCapabilities] = useState<AgentRLCapabilities | null>(
+    null
+  );
+  const [captures, setCaptures] = useState<AgentRLCaptureRun[]>([]);
+  const [datasets, setDatasets] = useState<AgentRLDataset[]>([]);
+  const [jobs, setJobs] = useState<AgentRLTrainingJob[]>([]);
+  const [evaluations, setEvaluations] = useState<AgentRLEvaluation[]>([]);
+  const [episodes, setEpisodes] = useState<AgentRLEpisode[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [captureName, setCaptureName] = useState("OpenTalos Harness");
+  const [harness, setHarness] = useState<AgentRLHarness>("agent_lightning");
+  const [agentId, setAgentId] = useState("");
+  const [upstreamUrl, setUpstreamUrl] = useState("");
+  const [datasetId, setDatasetId] = useState("");
+  const [captureId, setCaptureId] = useState("");
+  const [backend, setBackend] = useState<AgentRLBackend>("verl");
+  const [algorithm, setAlgorithm] = useState("grpo");
+  const [model, setModel] = useState("Qwen/Qwen3-0.6B");
+  const [datasetName, setDatasetName] = useState("OpenTalos Agent Dataset");
+  const [evaluationName, setEvaluationName] = useState("训练前后对比");
+  const [baselineModel, setBaselineModel] = useState("Qwen/Qwen3-0.6B");
+  const [candidateModel, setCandidateModel] = useState("");
+
+  const refresh = useCallback(async () => {
+    const [
+      nextCapabilities,
+      nextCaptures,
+      nextDatasets,
+      nextJobs,
+      nextEpisodes,
+      nextEvaluations,
+    ] =
+      await Promise.all([
+        getAgentRLCapabilities(),
+        listAgentRLCaptureRuns(),
+        listAgentRLDatasets(),
+        listAgentRLTrainingJobs(),
+        listAgentRLEpisodes(),
+        listAgentRLEvaluations(),
+      ]);
+    setCapabilities(nextCapabilities);
+    setCaptures(nextCaptures);
+    setDatasets(nextDatasets);
+    setJobs(nextJobs);
+    setEpisodes(nextEpisodes);
+    setEvaluations(nextEvaluations);
+    const firstDataset = nextDatasets[0];
+    if (firstDataset) {
+      setDatasetId((current) => current || firstDataset.id);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      refresh()
+        .catch((reason) => {
+          if (!active) return;
+          setError(
+            reason instanceof Error
+              ? reason.message
+              : "无法连接 AgentRL 控制面"
+          );
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    });
+    return () => {
+      active = false;
+    };
+  }, [refresh]);
+
+  const running =
+    jobs.some((job) => job.status === "queued" || job.status === "running") ||
+    evaluations.some(
+      (evaluation) =>
+        evaluation.status === "queued" || evaluation.status === "running"
+    );
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => {
+      void refresh().catch(() => undefined);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [refresh, running]);
+
+  const activeCapabilities = capabilities;
+  const availableHarnesses = useMemo(
+    () => activeCapabilities?.harnesses.filter((item) => item.available) ?? [],
+    [activeCapabilities]
+  );
+  const availableBackends = useMemo(
+    () => activeCapabilities?.backends.filter((item) => item.available) ?? [],
+    [activeCapabilities]
+  );
+  const selectedHarness = availableHarnesses.some((item) => item.id === harness)
+    ? harness
+    : ((availableHarnesses[0]?.id as AgentRLHarness | undefined) ?? harness);
+  const selectedBackend = availableBackends.some((item) => item.id === backend)
+    ? backend
+    : ((availableBackends[0]?.id as AgentRLBackend | undefined) ?? backend);
+  const supported = (nextHarness: AgentRLHarness, nextBackend: AgentRLBackend) =>
+    activeCapabilities?.supported_pairs.some(
+      (item) =>
+        item.harness === nextHarness && item.backend === nextBackend
+    ) ?? false;
+
+  const runAction = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await action();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "AgentRL 操作失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const completedCaptures = captures.filter(
+    (item) => item.status === "completed" && item.episode_count > 0
+  );
+  const currentCopy = SECTION_COPY[section];
+
+  if (loading) return <PageSkeleton />;
+
+  return (
+    <section className="p-6">
+      <ManagementPageHeader
+        description={currentCopy.description}
+        actions={
+          <button
+            type="button"
+            onClick={() => void runAction(refresh)}
+            disabled={busy}
+            className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-40"
+          >
+            刷新
+          </button>
+        }
+      />
+
+      <div className="mb-5">
+        <h1 className="text-lg font-semibold">{currentCopy.title}</h1>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {AGENTRL_NAV_ITEMS.map((item) => {
+            const itemSection =
+              item.href === "/agentrl"
+                ? "overview"
+                : item.href.split("/").at(-1);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`rounded-full border px-2.5 py-1 text-xs ${
+                  itemSection === section
+                    ? "border-text bg-text text-white"
+                    : "border-border text-text-secondary hover:text-text"
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+
+      {error && (
+        <div className="mb-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="mb-4 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-700">
+          {notice}
+        </div>
+      )}
+
+      {section === "overview" && (
+        <Overview
+          capabilities={capabilities}
+          captures={captures}
+          datasets={datasets}
+          jobs={jobs}
+          episodes={episodes}
+        />
+      )}
+
+      {section === "capture" && (
+        <CapturePanel
+          capabilities={capabilities}
+          captures={captures}
+          episodes={episodes}
+          busy={busy}
+          harness={selectedHarness}
+          onHarness={setHarness}
+          name={captureName}
+          onName={setCaptureName}
+          agentId={agentId}
+          onAgentId={setAgentId}
+          upstreamUrl={upstreamUrl}
+          onUpstreamUrl={setUpstreamUrl}
+          onStart={() =>
+            runAction(async () => {
+              const created = await createAgentRLCaptureRun({
+                harness: selectedHarness,
+                name: captureName.trim(),
+                agent_id: agentId.trim() || undefined,
+                upstream_base_url: upstreamUrl.trim() || undefined,
+              });
+              setCaptures((current) => [created, ...current]);
+              setNotice(`轨迹接入已创建：${created.id}`);
+            })
+          }
+          onComplete={(id) =>
+            runAction(async () => {
+              const completed = await completeAgentRLCaptureRun(id);
+              setCaptures((current) =>
+                current.map((item) => (item.id === id ? completed : item))
+              );
+            })
+          }
+        />
+      )}
+
+      {section === "datasets" && (
+        <DatasetsPanel
+          captures={completedCaptures}
+          datasets={datasets}
+          busy={busy}
+          name={datasetName}
+          onName={setDatasetName}
+          captureId={captureId || completedCaptures[0]?.id || ""}
+          onCaptureId={setCaptureId}
+          onBuild={(captureId) =>
+            runAction(async () => {
+              const dataset = await buildAgentRLDataset({
+                name: datasetName.trim(),
+                capture_run_id: captureId,
+              });
+              setDatasets((current) => [dataset, ...current]);
+              setDatasetId(dataset.id);
+              setNotice(`数据集已生成：${dataset.digest.slice(0, 12)}`);
+            })
+          }
+        />
+      )}
+
+      {section === "runs" && (
+        <RunsPanel
+          datasets={datasets}
+          jobs={jobs}
+          busy={busy}
+          datasetId={datasetId}
+          onDatasetId={setDatasetId}
+          harness={selectedHarness}
+          onHarness={setHarness}
+          backend={selectedBackend}
+          onBackend={setBackend}
+          algorithm={algorithm}
+          onAlgorithm={setAlgorithm}
+          model={model}
+          onModel={setModel}
+          harnesses={availableHarnesses}
+          backends={availableBackends}
+          supported={supported}
+          onStart={() =>
+            runAction(async () => {
+              const job = await createAgentRLTrainingJob({
+                dataset_id: datasetId,
+                harness: selectedHarness,
+                backend: selectedBackend,
+                algorithm,
+                model,
+              });
+              setJobs((current) => [job, ...current]);
+              setNotice(`训练任务已提交：${job.id}`);
+            })
+          }
+          onCancel={(id) =>
+            runAction(async () => {
+              const job = await cancelAgentRLTrainingJob(id);
+              setJobs((current) =>
+                current.map((item) => (item.id === id ? job : item))
+              );
+            })
+          }
+        />
+      )}
+
+      {section === "evals" && (
+        <EvaluationPanel
+          jobs={jobs}
+          evaluations={evaluations}
+          capabilities={capabilities}
+          busy={busy}
+          name={evaluationName}
+          onName={setEvaluationName}
+          baselineModel={baselineModel}
+          onBaselineModel={setBaselineModel}
+          candidateModel={candidateModel}
+          onCandidateModel={setCandidateModel}
+          onCreate={(jobId) =>
+            runAction(async () => {
+              const evaluation = await createAgentRLEvaluation({
+                name: evaluationName.trim(),
+                training_job_id: jobId,
+                baseline_model: baselineModel.trim(),
+                candidate_model: candidateModel.trim() || undefined,
+              });
+              setEvaluations((current) => [evaluation, ...current]);
+              setNotice(`评估任务已提交：${evaluation.id}`);
+            })
+          }
+          onCancel={(id) =>
+            runAction(async () => {
+              const evaluation = await cancelAgentRLEvaluation(id);
+              setEvaluations((current) =>
+                current.map((item) => (item.id === id ? evaluation : item))
+              );
+            })
+          }
+          onRelease={(id, status) =>
+            runAction(async () => {
+              const current = evaluations.find((item) => item.id === id);
+              const evaluation = await releaseAgentRLEvaluation({
+                id,
+                status,
+                label:
+                  status === "released"
+                    ? current?.release_label ||
+                      `opentalos-rl-${id.slice(0, 8)}`
+                    : current?.release_label || undefined,
+              });
+              setEvaluations((items) =>
+                items.map((item) => (item.id === id ? evaluation : item))
+              );
+            })
+          }
+        />
+      )}
+
+      {section === "backends" && (
+        <BackendsPanel
+          capabilities={capabilities}
+          agentrlUrl={AGENTRL_URL}
+          unsupported={AGENTRL_UNSUPPORTED}
+        />
+      )}
+    </section>
+  );
+}
+
+function Overview({
+  capabilities,
+  captures,
+  datasets,
+  jobs,
+  episodes,
+}: {
+  capabilities: AgentRLCapabilities | null;
+  captures: AgentRLCaptureRun[];
+  datasets: AgentRLDataset[];
+  jobs: AgentRLTrainingJob[];
+  episodes: AgentRLEpisode[];
+}) {
+  const running = jobs.filter(
+    (job) => job.status === "queued" || job.status === "running"
+  ).length;
+  const completed = jobs.filter((job) => job.status === "completed").length;
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <Metric label="可用 Harness" value={capabilities?.harnesses.filter((item) => item.available).length ?? 0} />
+        <Metric label="轨迹采集" value={captures.length} detail={`${episodes.length} 个 Episode`} />
+        <Metric label="数据集" value={datasets.length} />
+        <Metric label="训练任务" value={jobs.length} detail={`${running} 运行中 · ${completed} 完成`} />
+      </div>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {AGENTRL_NAV_ITEMS.slice(1).map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            className="rounded-xl border border-border bg-surface p-4 hover:border-text-secondary"
+          >
+            <p className="text-sm font-medium">{item.label}</p>
+            <p className="mt-1 text-xs text-text-secondary">
+              {item.href === "/agentrl/capture"
+                ? "连接现有 Harness 并采集真实工具调用轨迹。"
+                : item.href === "/agentrl/datasets"
+                  ? "校验 token/logprob 对齐并生成不可变数据集。"
+                  : item.href === "/agentrl/runs"
+                    ? "选择 Harness 和 verl/AReaL 后端启动训练。"
+                    : item.href === "/agentrl/evals"
+                      ? "检查训练前后效果和待发布 artifact。"
+                      : "查看控制面、远程 Worker 与兼容组合。"}
+            </p>
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CapturePanel({
+  capabilities,
+  captures,
+  episodes,
+  busy,
+  harness,
+  onHarness,
+  name,
+  onName,
+  agentId,
+  onAgentId,
+  upstreamUrl,
+  onUpstreamUrl,
+  onStart,
+  onComplete,
+}: {
+  capabilities: AgentRLCapabilities | null;
+  captures: AgentRLCaptureRun[];
+  episodes: AgentRLEpisode[];
+  busy: boolean;
+  harness: AgentRLHarness;
+  onHarness: (value: AgentRLHarness) => void;
+  name: string;
+  onName: (value: string) => void;
+  agentId: string;
+  onAgentId: (value: string) => void;
+  upstreamUrl: string;
+  onUpstreamUrl: (value: string) => void;
+  onStart: () => Promise<void>;
+  onComplete: (id: string) => Promise<void>;
+}) {
+  const latestManifest = captures[0]?.manifest ?? {};
+  const proxy =
+    latestManifest.proxy && typeof latestManifest.proxy === "object"
+      ? (latestManifest.proxy as Record<string, unknown>)
+      : null;
+  return (
+    <div className="space-y-5">
+      <div className="rounded-xl border border-border bg-surface p-4">
+        <h2 className="text-sm font-medium">新建采集任务</h2>
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          <label className="text-sm">
+            Harness
+            <select
+              value={harness}
+              onChange={(event) => onHarness(event.target.value as AgentRLHarness)}
+              className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1.5"
+            >
+              {capabilities?.harnesses.map((item) => (
+                <option key={item.id} value={item.id} disabled={!item.available}>
+                  {item.name}{item.available ? "" : "（未接入）"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Input label="采集名称" value={name} onChange={onName} />
+          <Input label="Agent ID（可选）" value={agentId} onChange={onAgentId} />
+          <Input
+            label="上游模型/Gateway URL（可选）"
+            value={upstreamUrl}
+            onChange={onUpstreamUrl}
+          />
+        </div>
+        <button
+          type="button"
+          disabled={busy || !name.trim()}
+          onClick={() => void onStart()}
+          className="mt-3 rounded-lg bg-text px-3 py-1.5 text-sm text-white disabled:opacity-40"
+        >
+          创建轨迹接入
+        </button>
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="rounded-xl border border-border bg-surface p-4">
+          <h2 className="text-sm font-medium">采集记录</h2>
+          {captures.length === 0 ? (
+            <p className="mt-3 text-sm text-text-secondary">还没有采集任务。</p>
+          ) : (
+            <div className="mt-3 divide-y divide-border">
+              {captures.map((item) => (
+                <div key={item.id} className="flex flex-wrap items-center gap-2 py-3 text-sm">
+                  <span className="min-w-0 flex-1 truncate font-medium">{item.name}</span>
+                  <span className="text-xs text-text-secondary">{item.harness}</span>
+                  <span className="text-xs text-text-secondary">{item.status}</span>
+                  <span className="text-xs text-text-secondary">{item.episode_count} Episode</span>
+                  {item.status === "capturing" && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void onComplete(item.id)}
+                      className="rounded border border-border px-2 py-1 text-xs"
+                    >
+                      完成采集
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="rounded-xl border border-border bg-surface p-4">
+          <h2 className="text-sm font-medium">Harness 上报配置</h2>
+          {captures[0] ? (
+            <div className="mt-3 space-y-2 text-xs">
+              <p className="text-text-secondary">Episode 上报地址</p>
+              <code className="block break-all rounded-lg bg-sidebar p-2">
+                {String(captures[0].manifest.episode_endpoint ?? "未生成")}
+              </code>
+              <p className="text-text-secondary">完成采集地址</p>
+              <code className="block break-all rounded-lg bg-sidebar p-2">
+                {String(captures[0].manifest.complete_endpoint ?? "未生成")}
+              </code>
+              {proxy && (
+                <>
+                  <p className="text-text-secondary">Agent Lightning 代理地址</p>
+                  <code className="block break-all rounded-lg bg-sidebar p-2">
+                    {String(proxy.openai_base_url ?? "未配置代理 URL")}
+                  </code>
+                  <p className="text-text-secondary">启动命令</p>
+                  <code className="block break-all rounded-lg bg-sidebar p-2">
+                    {String(proxy.start_command ?? "")}
+                  </code>
+                </>
+              )}
+            </div>
+          ) : (
+            <p className="mt-3 text-sm text-text-secondary">
+              创建采集任务后会生成 Harness 配置。
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-border bg-surface p-4">
+          <h2 className="text-sm font-medium">最近 Episode</h2>
+          {episodes.length === 0 ? (
+            <p className="mt-3 text-sm text-text-secondary">等待 Harness 上报轨迹。</p>
+          ) : (
+            <div className="mt-3 space-y-2">
+              {episodes.slice(0, 8).map((episode) => (
+                <div key={episode.id} className="rounded-lg bg-sidebar px-3 py-2 text-xs">
+                  <p className="font-medium">{episode.task_id}</p>
+                  <p className="mt-1 text-text-secondary">
+                    {episode.steps.length} 步 · reward {episode.final_reward}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+      </div>
+    </div>
+  );
+}
+
+function DatasetsPanel({
+  captures,
+  datasets,
+  busy,
+  name,
+  onName,
+  captureId,
+  onCaptureId,
+  onBuild,
+}: {
+  captures: AgentRLCaptureRun[];
+  datasets: AgentRLDataset[];
+  busy: boolean;
+  name: string;
+  onName: (value: string) => void;
+  captureId: string;
+  onCaptureId: (value: string) => void;
+  onBuild: (captureId: string) => Promise<void>;
+}) {
+  return (
+    <div className="space-y-5">
+      <div className="rounded-xl border border-border bg-surface p-4">
+        <div className="grid gap-3 md:grid-cols-2">
+          <Input label="数据集名称" value={name} onChange={onName} />
+          <label className="text-sm">
+            已完成的采集任务
+            <select
+              value={captureId}
+              onChange={(event) => onCaptureId(event.target.value)}
+              className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1.5"
+            >
+              <option value="">选择采集任务</option>
+              {captures.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name} · {item.episode_count} Episode
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <button
+          type="button"
+          disabled={busy || !captureId || !name.trim()}
+          onClick={() => void onBuild(captureId)}
+          className="mt-3 rounded-lg bg-text px-3 py-1.5 text-sm text-white disabled:opacity-40"
+        >
+          固化数据集
+        </button>
+      </div>
+      <EntityList
+        title="训练数据集"
+        empty="还没有固化数据集。"
+        rows={datasets.map((dataset) => ({
+          id: dataset.id,
+          main: dataset.name,
+          detail: `${dataset.episode_count} Episode · ${dataset.harness}`,
+          meta: dataset.digest.slice(0, 16),
+        }))}
+      />
+    </div>
+  );
+}
+
+function RunsPanel({
+  datasets,
+  jobs,
+  busy,
+  datasetId,
+  onDatasetId,
+  harness,
+  onHarness,
+  backend,
+  onBackend,
+  algorithm,
+  onAlgorithm,
+  model,
+  onModel,
+  harnesses,
+  backends,
+  supported,
+  onStart,
+  onCancel,
+}: {
+  datasets: AgentRLDataset[];
+  jobs: AgentRLTrainingJob[];
+  busy: boolean;
+  datasetId: string;
+  onDatasetId: (value: string) => void;
+  harness: AgentRLHarness;
+  onHarness: (value: AgentRLHarness) => void;
+  backend: AgentRLBackend;
+  onBackend: (value: AgentRLBackend) => void;
+  algorithm: string;
+  onAlgorithm: (value: string) => void;
+  model: string;
+  onModel: (value: string) => void;
+  harnesses: AgentRLCapability[];
+  backends: AgentRLCapability[];
+  supported: (harness: AgentRLHarness, backend: AgentRLBackend) => boolean;
+  onStart: () => Promise<void>;
+  onCancel: (id: string) => Promise<void>;
+}) {
+  return (
+    <div className="space-y-5">
+      <div className="rounded-xl border border-border bg-surface p-4">
+        <h2 className="text-sm font-medium">提交训练任务</h2>
+        <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <label className="text-sm">
+            数据集
+            <select
+              value={datasetId}
+              onChange={(event) => onDatasetId(event.target.value)}
+              className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1.5"
+            >
+              <option value="">选择数据集</option>
+              {datasets.map((item) => (
+                <option key={item.id} value={item.id}>{item.name}</option>
+              ))}
+            </select>
+          </label>
+          <Select label="Harness" value={harness} options={harnesses} onChange={(value) => onHarness(value as AgentRLHarness)} />
+          <Select label="训练后端" value={backend} options={backends} onChange={(value) => onBackend(value as AgentRLBackend)} />
+          <Input label="算法" value={algorithm} onChange={onAlgorithm} />
+          <Input label="基础模型" value={model} onChange={onModel} />
+          <div className="self-end text-xs text-text-secondary">
+            {supported(harness, backend)
+              ? "当前组合已启用"
+              : "当前组合不可用，请检查运行环境。"}
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={busy || !datasetId || !supported(harness, backend)}
+          onClick={() => void onStart()}
+          className="mt-3 rounded-lg bg-text px-3 py-1.5 text-sm text-white disabled:opacity-40"
+        >
+          启动训练
+        </button>
+      </div>
+      <div className="rounded-xl border border-border bg-surface p-4">
+        <h2 className="text-sm font-medium">训练任务</h2>
+        {jobs.length === 0 ? (
+          <p className="mt-3 text-sm text-text-secondary">还没有训练任务。</p>
+        ) : (
+          <div className="mt-3 divide-y divide-border">
+            {jobs.map((job) => (
+              <div key={job.id} className="flex flex-wrap items-center gap-2 py-3 text-sm">
+                <span className="min-w-0 flex-1 truncate font-mono text-xs">{job.id}</span>
+                <span className="text-xs text-text-secondary">{job.harness} + {job.backend}</span>
+                <span className={`text-xs ${job.status === "failed" ? "text-red-600" : "text-text-secondary"}`}>{job.status}</span>
+                {(job.status === "queued" || job.status === "running") && (
+                  <button type="button" disabled={busy} onClick={() => void onCancel(job.id)} className="rounded border border-border px-2 py-1 text-xs">取消</button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function EvaluationPanel({
+  jobs,
+  evaluations,
+  capabilities,
+  busy,
+  name,
+  onName,
+  baselineModel,
+  onBaselineModel,
+  candidateModel,
+  onCandidateModel,
+  onCreate,
+  onCancel,
+  onRelease,
+}: {
+  jobs: AgentRLTrainingJob[];
+  evaluations: AgentRLEvaluation[];
+  capabilities: AgentRLCapabilities | null;
+  busy: boolean;
+  name: string;
+  onName: (value: string) => void;
+  baselineModel: string;
+  onBaselineModel: (value: string) => void;
+  candidateModel: string;
+  onCandidateModel: (value: string) => void;
+  onCreate: (jobId: string) => Promise<void>;
+  onCancel: (id: string) => Promise<void>;
+  onRelease: (id: string, status: AgentRLReleaseStatus) => Promise<void>;
+}) {
+  const completed = jobs.filter((job) => job.status === "completed");
+  const [selectedJobId, setSelectedJobId] = useState("");
+  const selectedJob =
+    completed.find((job) => job.id === selectedJobId) ?? completed[0];
+  return (
+    <div className="space-y-5">
+      {!capabilities?.evaluation_worker.available && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+          评估 Worker 尚未配置。设置 `AGENTRL_EVAL_WORKER_URL` 后可对完成训练的
+          Artifact 运行同一 Harness 的训练前后对比。
+        </div>
+      )}
+      <div className="rounded-xl border border-border bg-surface p-4">
+        <h2 className="text-sm font-medium">训练前后评估</h2>
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          <label className="text-sm">
+            完成训练的任务
+            <select
+              className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1.5"
+              value={selectedJob?.id ?? ""}
+              onChange={(event) => setSelectedJobId(event.target.value)}
+            >
+              <option value="">选择训练任务</option>
+              {completed.map((job) => (
+                <option key={job.id} value={job.id}>
+                  {job.id} · {job.algorithm}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Input label="评估名称" value={name} onChange={onName} />
+          <Input
+            label="基线模型"
+            value={baselineModel}
+            onChange={onBaselineModel}
+          />
+          <Input
+            label="候选模型（可选，默认使用训练 Artifact）"
+            value={candidateModel}
+            onChange={onCandidateModel}
+          />
+        </div>
+        <button
+          type="button"
+          disabled={
+            busy ||
+            !selectedJob ||
+            !name.trim() ||
+            !baselineModel.trim() ||
+            !capabilities?.evaluation_worker.available
+          }
+          onClick={() => selectedJob && void onCreate(selectedJob.id)}
+          className="mt-3 rounded-lg bg-text px-3 py-1.5 text-sm text-white disabled:opacity-40"
+        >
+          启动评估
+        </button>
+      </div>
+      <div className="rounded-xl border border-border bg-surface p-4">
+        <h2 className="text-sm font-medium">评估与发布记录</h2>
+        {evaluations.length === 0 ? (
+          <p className="mt-3 text-sm text-text-secondary">
+            还没有评估记录。完成训练后可在这里对比基线模型和训练 Artifact。
+          </p>
+        ) : (
+          <div className="mt-3 divide-y divide-border">
+            {evaluations.map((evaluation) => {
+              const delta =
+                typeof evaluation.metrics.delta === "number"
+                  ? evaluation.metrics.delta
+                  : null;
+              return (
+                <div key={evaluation.id} className="py-4 text-sm">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate font-medium">
+                      {evaluation.name}
+                    </span>
+                    <span className="text-xs text-text-secondary">
+                      {evaluation.baseline_model}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs ${
+                        delta !== null && delta >= 0
+                          ? "bg-emerald-500/10 text-emerald-700"
+                          : "bg-red-500/10 text-red-700"
+                      }`}
+                    >
+                      {delta === null
+                        ? evaluation.status
+                        : `Δ ${delta.toFixed(3)}`}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-text-secondary">
+                    {evaluation.status} · {evaluation.cases.length} cases ·
+                    发布状态 {evaluation.release_status}
+                  </p>
+                  {evaluation.cases.length > 0 && (
+                    <div className="mt-2 grid gap-1 sm:grid-cols-2 xl:grid-cols-3">
+                      {evaluation.cases.slice(0, 6).map((item, index) => (
+                        <div
+                          key={`${evaluation.id}:${index}`}
+                          className="rounded-lg bg-sidebar px-2 py-1.5 text-xs"
+                        >
+                          <span className="font-medium">
+                            {String(item.task_id ?? `case ${index + 1}`)}
+                          </span>
+                          <span className="ml-2 text-text-secondary">
+                            {String(item.baseline_reward ?? "-")} →{" "}
+                            {String(item.candidate_reward ?? "-")}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {(evaluation.status === "queued" ||
+                      evaluation.status === "running") && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void onCancel(evaluation.id)}
+                        className="rounded border border-border px-2 py-1 text-xs"
+                      >
+                        取消
+                      </button>
+                    )}
+                    {evaluation.status === "completed" && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void onRelease(evaluation.id, "approved")}
+                          className="rounded border border-border px-2 py-1 text-xs"
+                        >
+                          批准
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void onRelease(evaluation.id, "released")}
+                          className="rounded border border-border px-2 py-1 text-xs"
+                        >
+                          发布
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void onRelease(evaluation.id, "rejected")}
+                          className="rounded border border-border px-2 py-1 text-xs"
+                        >
+                          拒绝
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function BackendsPanel({
+  capabilities,
+  agentrlUrl,
+  unsupported,
+}: {
+  capabilities: AgentRLCapabilities | null;
+  agentrlUrl: string;
+  unsupported: boolean;
+}) {
+  const capabilityItems: Array<{
+    id: string;
+    name: string;
+    available: boolean;
+    reason: string | null;
+    capabilities: string[];
+  }> = [
+    ...(capabilities?.harnesses ?? []),
+    ...(capabilities?.backends ?? []),
+    ...(capabilities?.evaluation_worker
+      ? [
+          {
+            id: "evaluation_worker",
+            name: "评估 Worker",
+            available: capabilities.evaluation_worker.available,
+            reason: capabilities.evaluation_worker.reason,
+            capabilities: capabilities.evaluation_worker.capabilities,
+          },
+        ]
+      : []),
+  ];
+  return (
+    <div className="space-y-5">
+      {unsupported && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+          AgentRL 控制面依赖安装失败。轻量控制面不需要 torch；请重新运行
+          `uv sync --directory agentrl`。
+        </div>
+      )}
+      <div className="rounded-lg border border-border bg-surface p-4 text-sm">
+        控制面：<code>{agentrlUrl}</code>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        {capabilityItems.map((item) => (
+          <div key={`${item.id}-${item.name}`} className="rounded-xl border border-border bg-surface p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-medium">{item.name}</p>
+              <span className={`rounded-full px-2 py-0.5 text-xs ${item.available ? "bg-emerald-500/10 text-emerald-700" : "bg-amber-500/10 text-amber-700"}`}>
+                {item.available ? "可用" : "未配置"}
+              </span>
+            </div>
+            <p className="mt-2 text-xs text-text-secondary">{item.reason ?? item.capabilities.join(" · ")}</p>
+          </div>
+        ))}
+      </div>
+      <div className="rounded-xl border border-border bg-surface p-4">
+        <h2 className="text-sm font-medium">可用组合</h2>
+        {capabilities?.supported_pairs.length ? (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {capabilities.supported_pairs.map((pair) => (
+              <span key={`${pair.harness}:${pair.backend}`} className="rounded-full bg-sidebar px-2.5 py-1 text-xs">
+                {pair.harness} + {pair.backend}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-2 text-sm text-text-secondary">
+            当前还不存在可用组合。请先配置 `AGENTRL_VERL_WORKER_URL` 或 `AGENTRL_AREAL_WORKER_URL`。
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function EntityList({
+  title,
+  empty,
+  rows,
+}: {
+  title: string;
+  empty: string;
+  rows: Array<{ id: string; main: string; detail: string; meta: string }>;
+}) {
+  if (rows.length === 0) return <EmptyState title={title} description={empty} />;
+  return (
+    <div className="rounded-xl border border-border bg-surface p-4">
+      <h2 className="text-sm font-medium">{title}</h2>
+      <div className="mt-3 divide-y divide-border">
+        {rows.map((row) => (
+          <div key={row.id} className="py-3 text-sm">
+            <p className="font-medium">{row.main}</p>
+            <p className="mt-1 text-xs text-text-secondary">{row.detail}</p>
+            <p className="mt-1 truncate font-mono text-[11px] text-text-secondary">{row.meta}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Metric({
+  label,
+  value,
+  detail,
+}: {
+  label: string;
+  value: number;
+  detail?: string;
+}) {
+  return (
+    <div className="rounded-xl border border-border bg-surface p-4">
+      <p className="text-xs text-text-secondary">{label}</p>
+      <p className="mt-1 text-2xl font-semibold">{value}</p>
+      {detail && <p className="mt-1 text-xs text-text-secondary">{detail}</p>}
+    </div>
+  );
+}
+
+function Input({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="text-sm">
+      {label}
+      <input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-1 w-full rounded-lg border border-border px-2 py-1.5"
+      />
+    </label>
+  );
+}
+
+function Select({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: AgentRLCapability[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="text-sm">
+      {label}
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1.5"
+      >
+        {options.map((item) => (
+          <option key={item.id} value={item.id}>{item.name}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
