@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { createProject, createTask, deleteTask, listProjects, listTasks, updateTask, type Project, type Task, type TaskPatch } from "@/lib/api";
+import { createProject, deleteTask, listProjects, listTasks, updateTask, type Project, type Task, type TaskPatch } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { isNavigationItemActive } from "@/lib/navigation";
 import { sortTasks } from "@/lib/task-sort";
@@ -14,32 +14,6 @@ import { LogoMark } from "./Logo";
 import { TaskListMenu } from "./TaskListMenu";
 import { ArchivedSection } from "./ArchivedSection";
 import { ProjectFolder } from "./ProjectFolder";
-
-// 新建任务逻辑抽成 hook：窄栏图标与展开态按钮共用同一份 busy/error 状态，
-// 失败时行内报错由展开后的 NewTaskButton 展示（窄栏触发失败会自动展开）。
-export function useCreateTask() {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const create = async (): Promise<boolean> => {
-    if (busy) return false;
-    setBusy(true);
-    setError(null);
-    try {
-      const task = await createTask();
-      router.push(`/t/${task.id}`);
-      return true;
-    } catch {
-      setError("创建失败，请检查 API 是否启动");
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return { busy, error, create };
-}
 
 interface SidebarRailProps {
   onExpand: () => void;
