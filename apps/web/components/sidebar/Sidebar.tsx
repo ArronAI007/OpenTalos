@@ -36,7 +36,7 @@ import {
   type NavigationIcon,
 } from "@/lib/navigation";
 
-import { SidebarRail, useCreateTask } from "./SidebarClient";
+import { SidebarRail, TaskList, useCreateTask } from "./SidebarClient";
 import { SidebarHeader } from "./SidebarHeader";
 
 interface SidebarProps {
@@ -105,6 +105,45 @@ export function Sidebar({
     if (!ok) onToggleCollapse();
   };
 
+  const renderGroup = (group: (typeof NAVIGATION_GROUPS)[number]) => (
+    <div
+      key={group.id}
+      className={
+        group.id === NAVIGATION_GROUPS[0].id
+          ? "pb-2"
+          : "border-t border-border/70 pb-2 pt-3"
+      }
+    >
+      {group.label && (
+        <p className="mb-1 px-2 text-[11px] font-medium text-text-secondary">
+          {group.label}
+        </p>
+      )}
+      <div className="space-y-0.5">
+        {group.items.map((item) => {
+          const Icon = ICONS[item.icon];
+          const active = isNavigationItemActive(pathname, item.href);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              onClick={onCloseMobile}
+              aria-current={active ? "page" : undefined}
+              className={`${navLinkCls} ${
+                active
+                  ? "bg-surface font-medium text-text shadow-sm"
+                  : "text-text-secondary hover:bg-surface hover:text-text"
+              }`}
+            >
+              <Icon width={16} height={16} />
+              {item.label}
+            </Link>
+          );
+        })}
+      </div>
+    </div>
+  );
+
   return (
     <>
       {collapsed && (
@@ -142,40 +181,12 @@ export function Sidebar({
         </div>
         <SidebarHeader onOpenSearch={openSearch} onToggleCollapse={onToggleCollapse} />
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-0.5">
-          {NAVIGATION_GROUPS.map((group, groupIndex) => (
-            <div
-              key={group.id}
-              className={groupIndex === 0 ? "pb-2" : "border-t border-border/70 pb-2 pt-3"}
-            >
-              {group.label && (
-                <p className="mb-1 px-2 text-[11px] font-medium text-text-secondary">
-                  {group.label}
-                </p>
-              )}
-              <div className="space-y-0.5">
-                {group.items.map((item) => {
-                  const Icon = ICONS[item.icon];
-                  const active = isNavigationItemActive(pathname, item.href);
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      onClick={onCloseMobile}
-                      className={`${navLinkCls} ${
-                        active
-                          ? "bg-surface font-medium text-text shadow-sm"
-                          : "text-text-secondary hover:bg-surface hover:text-text"
-                      }`}
-                    >
-                      <Icon width={16} height={16} />
-                      {item.label}
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+        <div className="shrink-0 overflow-y-auto px-0.5">
+          {renderGroup(NAVIGATION_GROUPS[0])}
+        </div>
+        <TaskList />
+        <div className="shrink-0 overflow-y-auto px-0.5 pt-2">
+          {NAVIGATION_GROUPS.slice(1).map(renderGroup)}
         </div>
 
         <button

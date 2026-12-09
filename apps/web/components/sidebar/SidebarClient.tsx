@@ -175,6 +175,7 @@ function ConfirmDeleteTaskDialog({
 }
 
 export function TaskList() {
+  const { busy, error: createError, create } = useCreateTask();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -459,26 +460,34 @@ export function TaskList() {
   };
 
   return (
-    <section aria-label="任务历史" className="flex-1 overflow-y-auto">
-      <p className="px-3 py-1 text-xs text-text-secondary">任务历史</p>
-      <ul>
-        {visible.map(renderTaskRow)}
-      </ul>
-      {showProjects && projects.map((project) => (
-        <ProjectFolder
-          key={project.id}
-          project={project}
-          tasks={byProject.get(project.id) ?? []}
-          renderTask={renderTaskRow}
+    <section aria-label="任务历史" className="flex min-h-0 flex-1 flex-col border-t border-border pt-2">
+      <div className="shrink-0 px-1">
+        <NewTaskButton busy={busy} error={createError} onCreate={() => void create()} />
+      </div>
+      <p className="px-3 py-1 text-xs text-text-secondary">最近对话</p>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {visible.length === 0 && projects.length === 0 && (
+          <p className="px-3 py-2 text-xs text-text-secondary">还没有对话。</p>
+        )}
+        <ul>
+          {visible.map(renderTaskRow)}
+        </ul>
+        {showProjects && projects.map((project) => (
+          <ProjectFolder
+            key={project.id}
+            project={project}
+            tasks={byProject.get(project.id) ?? []}
+            renderTask={renderTaskRow}
+          />
+        ))}
+        <ArchivedSection
+          expanded={archOpen}
+          tasks={archived}
+          onToggle={toggleArchivedSection}
+          onRestore={(task) => void handleRestore(task)}
+          onDelete={(task) => setPendingDelete({ task, archived: true })}
         />
-      ))}
-      <ArchivedSection
-        expanded={archOpen}
-        tasks={archived}
-        onToggle={toggleArchivedSection}
-        onRestore={(task) => void handleRestore(task)}
-        onDelete={(task) => setPendingDelete({ task, archived: true })}
-      />
+      </div>
       <ConfirmDeleteTaskDialog
         open={pendingDelete !== null}
         taskTitle={pendingDelete?.task.title || "（未命名任务）"}

@@ -1264,6 +1264,8 @@ const EN: Record<string, string> = {
   "次": " times",
   "个": "",
   "任务轨迹": "Task trace",
+  "最近对话": "Recent conversations",
+  "还没有对话。": "No conversations yet.",
   "无法加载任务列表": "Could not load tasks",
   "无法加载该任务的轨迹": "Could not load this task trace",
   "还没有任务；发送一条消息后即可查看轨迹。": "No tasks yet; send a message to see its trace.",

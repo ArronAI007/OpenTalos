@@ -2,13 +2,42 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 
 import { ServerIcon, SettingsIcon } from "@/components/ui/icons";
-import { navigationItemForPath } from "@/lib/navigation";
+import { getTask } from "@/lib/api";
+import { breadcrumbForPath } from "@/lib/breadcrumb";
+import { TASK_TITLE_UPDATED_EVENT, type TaskTitleUpdatedDetail } from "@/lib/task-events";
 
 export function RouteBreadcrumb() {
   const pathname = usePathname();
-  const current = navigationItemForPath(pathname);
+  const taskId = pathname.startsWith("/t/") ? pathname.slice(3) : null;
+  const [taskTitle, setTaskTitle] = useState<string | null>(null);
+  const current = breadcrumbForPath(pathname, taskTitle);
+
+  useEffect(() => {
+    if (!taskId) return;
+    let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTaskTitle(null);
+    getTask(taskId)
+      .then((task) => {
+        if (!cancelled) setTaskTitle(task.title || null);
+      })
+      .catch(() => {
+        if (!cancelled) setTaskTitle(null);
+      });
+    const onTitleUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<TaskTitleUpdatedDetail>).detail;
+      if (detail.taskId === taskId) setTaskTitle(detail.title || null);
+    };
+    window.addEventListener(TASK_TITLE_UPDATED_EVENT, onTitleUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(TASK_TITLE_UPDATED_EVENT, onTitleUpdated);
+    };
+  }, [taskId]);
+
   if (!current) return null;
 
   return (
@@ -16,7 +45,9 @@ export function RouteBreadcrumb() {
       <div className="flex min-w-0 items-center gap-2 text-sm">
         <span className="text-text-secondary">{current.section}</span>
         <span className="text-text-secondary">/</span>
-        <span className="truncate font-medium">{current.label}</span>
+        <span className="truncate font-medium" title={current.label}>
+          {current.label}
+        </span>
       </div>
       <div className="flex items-center gap-1">
         <Link
