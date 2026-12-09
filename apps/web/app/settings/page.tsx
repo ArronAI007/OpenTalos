@@ -726,7 +726,7 @@ export default function SettingsPage() {
         <div className="space-y-5">
           <SettingsCard title="快速检查" description="验证 Provider 和模型是否真实可用。">
             <LinkRow label="模型检查" value="刷新模型并进行真实请求测试" href="/providers" />
-            <LinkRow label="运行健康" value="查看 API、Gateway 和运行记录" href="/runs" />
+            <LinkRow label="运行健康" value="查看 API、Gateway 和运行记录" href="/?tab=runs" />
           </SettingsCard>
 
           <SettingsCard title="模型显示与命名" description="决定模型名如何展示、如何写入 Agent 配置。">

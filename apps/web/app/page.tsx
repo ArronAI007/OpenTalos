@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { HomeComposer } from "@/components/chat/HomeComposer";
 import { HomeTrace } from "@/components/chat/HomeTrace";
-import RunsPage from "@/app/runs/page";
+import { RunsPanel } from "@/components/runs/RunsPanel";
 
 type HomeView = "chat" | "trace" | "runs";
 
@@ -45,7 +45,7 @@ export default function Home() {
         <HomeTrace />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <RunsPage />
+          <RunsPanel />
         </div>
       )}
     </section>
