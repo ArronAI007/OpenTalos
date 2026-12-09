@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { compactNumber } from "@/lib/number-format";
 import {
   clearDefaultModel,
   createProviderAccount,
@@ -1295,7 +1296,7 @@ function quotaWindowLabel(name: string): string {
 
 
 function formatCompact(value: number): string {
-  return new Intl.NumberFormat("zh-CN", { notation: "compact" }).format(value);
+  return compactNumber(value);
 }
 
 function UsageSparkline({
