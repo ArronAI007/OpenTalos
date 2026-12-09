@@ -34,7 +34,9 @@ export function ArchivedSection({ expanded, tasks, onToggle, onRestore, onDelete
           )}
           {(tasks ?? []).map((task) => (
             <li key={task.id} className="flex items-center gap-1 rounded-lg px-3 py-1.5 hover:bg-surface">
-              <span className="min-w-0 flex-1 truncate text-sm">{task.title || "（未命名任务）"}</span>
+              <span className="min-w-0 flex-1 truncate text-sm" data-no-i18n={task.title ? true : undefined}>
+                {task.title || "（未命名任务）"}
+              </span>
               <button type="button" aria-label="恢复任务" title="恢复任务" onClick={() => onRestore(task)} className={iconBtn}>
                 <ArchiveRestoreIcon width={14} height={14} />
               </button>

@@ -131,7 +131,9 @@ export function SearchModal({ open, onClose }: SearchModalProps) {
                         }}
                         className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-gray-50"
                       >
-                        <span className="truncate">{task.title || "（未命名任务）"}</span>
+                        <span className="truncate" data-no-i18n={task.title ? true : undefined}>
+                          {task.title || "（未命名任务）"}
+                        </span>
                         <span className="shrink-0 text-xs text-text-secondary">
                           {formatTaskTime(new Date(task.updated_at), now)}
                         </span>

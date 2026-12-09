@@ -100,7 +100,7 @@ export function HomeTrace() {
           className="max-w-md rounded-lg border border-border bg-surface px-2 py-1 text-sm"
         >
           {tasks.map((task) => (
-            <option key={task.id} value={task.id}>
+            <option key={task.id} value={task.id} data-no-i18n={task.title ? true : undefined}>
               {task.title || "未命名任务"}
             </option>
           ))}

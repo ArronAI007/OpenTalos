@@ -113,6 +113,7 @@ export function TaskListMenu({ task, projects, onShare, onClose, onRename, onOpe
       role="menu"
       data-task-menu={task.id}
       aria-label={`任务「${task.title || "未命名任务"}」操作`}
+      data-no-i18n={task.title ? true : undefined}
       style={position}
       className="z-50 w-44 rounded-lg border border-border bg-surface p-1 shadow-lg"
     >
