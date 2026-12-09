@@ -407,7 +407,7 @@ export function TaskList() {
   };
 
   return (
-    <section aria-label="任务历史" className="flex min-h-0 flex-1 flex-col border-t border-border pt-2">
+    <section aria-label="任务历史" className="flex min-h-0 flex-none flex-col border-t border-border pt-2">
       <div className="flex items-center justify-between px-3 py-2">
         <p className="text-xs text-text-secondary">最近对话</p>
         <button
@@ -418,7 +418,7 @@ export function TaskList() {
           全部
         </button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="max-h-[40vh] min-h-0 overflow-y-auto">
         {visible.length === 0 && projects.length === 0 && (
           <p className="px-3 py-2 text-xs text-text-secondary">还没有对话。</p>
         )}

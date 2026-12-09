@@ -256,7 +256,7 @@ export function Sidebar({
           </div>
         )}
         {usageItems.length > 0 && (
-          <div className="shrink-0 border-t border-border/70 px-0.5 pt-2">
+          <div className="mt-auto shrink-0 border-t border-border/70 px-0.5 pt-2">
             <div className="space-y-0.5">{usageItems.map(renderNavItem)}</div>
           </div>
         )}
