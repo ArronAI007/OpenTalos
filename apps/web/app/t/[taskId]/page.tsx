@@ -2,6 +2,7 @@
 
 import { useEffect, use, useState } from "react";
 import { MessageList } from "@/components/chat/MessageList";
+import { AgentTrace } from "@/components/chat/AgentTrace";
 import { Composer, type AgentOption } from "@/components/chat/Composer";
 import {
   stashPendingMessage,
@@ -35,6 +36,7 @@ function TaskChat({ taskId }: { taskId: string }) {
   const [agent, setAgent] = useState<AgentOption | null>(null);
   // 可 @ 选择的自建 Agent 列表
   const [agents, setAgents] = useState<AgentOption[]>([]);
+  const [view, setView] = useState<"chat" | "trace">("chat");
 
   useEffect(() => {
     let cancelled = false;
@@ -96,6 +98,19 @@ function TaskChat({ taskId }: { taskId: string }) {
     // 滚动容器（MessageList 的 ol）铺满整个内容区：鼠标在右侧区域任意处都能滚动对话。
     // 列宽约束下放到各消息行与 Composer 外壳，视觉与原先 max-w-3xl 居中完全一致。
     <section className="flex h-full flex-col">
+      <div className="flex shrink-0 items-center gap-1 border-b border-border px-4 py-1.5">
+        {(["chat", "trace"] as const).map((id) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setView(id)}
+            aria-current={view === id ? "page" : undefined}
+            className={`rounded-md px-3 py-1 text-sm ${view === id ? "bg-sidebar font-medium text-text" : "text-text-secondary hover:bg-sidebar hover:text-text"}`}
+          >
+            {id === "chat" ? "对话" : "轨迹"}
+          </button>
+        ))}
+      </div>
       {modelConfig.status === "missing" && (
         <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pt-4">
           <ModelConfigNotice />
@@ -109,39 +124,44 @@ function TaskChat({ taskId }: { taskId: string }) {
           {modelError}
         </p>
       )}
-      <SessionMonitor taskId={taskId} />
-      <MessageList
-        messages={messages}
-        taskId={taskId}
-        busy={busy}
-        onEditUser={handleEditUser}
-        onDeleteTurn={(messageId) => void deleteTurn(messageId)}
-        // 推荐问题点击直接发送（不回填输入框）；手头草稿保持不动
-        onPickSuggestion={(text) => {
-          void ensureModelReady().then((ready) => {
-            if (ready) void send(text);
-          });
-        }}
-        onApproval={(approvalId, approved) => void respondToApproval(approvalId, approved)}
-        onRegenerate={(messageId) => {
-          void ensureModelReady().then((ready) => {
-            if (ready) void regenerate(messageId);
-          });
-        }}
-      />
-      <div className="mx-auto w-full max-w-3xl">
-        <Composer
-          onSend={(text) => void handleSend(text)}
-          disabled={busy}
-          onStop={stop}
-          value={draft}
-          onChange={setDraft}
-          focusNonce={focusNonce}
-          agent={agent}
-          agents={agents}
-          onSelectAgent={handleSelectAgent}
-        />
-      </div>
+      {view === "chat" ? (
+        <>
+          <SessionMonitor taskId={taskId} />
+          <MessageList
+            messages={messages}
+            taskId={taskId}
+            busy={busy}
+            onEditUser={handleEditUser}
+            onDeleteTurn={(messageId) => void deleteTurn(messageId)}
+            onPickSuggestion={(text) => {
+              void ensureModelReady().then((ready) => {
+                if (ready) void send(text);
+              });
+            }}
+            onApproval={(approvalId, approved) => void respondToApproval(approvalId, approved)}
+            onRegenerate={(messageId) => {
+              void ensureModelReady().then((ready) => {
+                if (ready) void regenerate(messageId);
+              });
+            }}
+          />
+          <div className="mx-auto w-full max-w-3xl">
+            <Composer
+              onSend={(text) => void handleSend(text)}
+              disabled={busy}
+              onStop={stop}
+              value={draft}
+              onChange={setDraft}
+              focusNonce={focusNonce}
+              agent={agent}
+              agents={agents}
+              onSelectAgent={handleSelectAgent}
+            />
+          </div>
+        </>
+      ) : (
+        <AgentTrace messages={messages} busy={busy} />
+      )}
     </section>
   );
 }
