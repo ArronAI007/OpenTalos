@@ -4,9 +4,8 @@ import { useEffect, useState } from "react";
 
 import { HomeComposer } from "@/components/chat/HomeComposer";
 import { HomeTrace } from "@/components/chat/HomeTrace";
-import { RunsPanel } from "@/components/runs/RunsPanel";
 
-type HomeView = "chat" | "trace" | "runs";
+type HomeView = "chat" | "trace";
 
 export default function Home() {
   const [view, setView] = useState<HomeView>("chat");
@@ -15,13 +14,13 @@ export default function Home() {
     const requested = new URLSearchParams(window.location.search).get("tab");
     if (requested === "trace" || requested === "runs") {
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setView(requested);
+      setView("trace");
     }
   }, []);
   return (
     <section className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-4 py-1.5">
-        {(["chat", "trace", "runs"] as const).map((id) => (
+        {(["chat", "trace"] as const).map((id) => (
           <button
             key={id}
             type="button"
@@ -29,7 +28,7 @@ export default function Home() {
             aria-current={view === id ? "page" : undefined}
             className={`rounded-md px-3 py-1 text-sm ${view === id ? "bg-sidebar font-medium text-text" : "text-text-secondary hover:bg-sidebar hover:text-text"}`}
           >
-            {id === "chat" ? "对话" : id === "trace" ? "轨迹" : "运行记录"}
+            {id === "chat" ? "对话" : "轨迹"}
           </button>
         ))}
       </div>
@@ -41,12 +40,8 @@ export default function Home() {
           </div>
           <HomeComposer />
         </>
-      ) : view === "trace" ? (
-        <HomeTrace />
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <RunsPanel />
-        </div>
+        <HomeTrace />
       )}
     </section>
   );

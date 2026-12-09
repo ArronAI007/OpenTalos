@@ -34,11 +34,11 @@ export type UiMessage =
       completedAt?: number;
       usage?: UsageInfo;
     }
-  | { kind: "tool"; id: string; name: string; arguments: Record<string, unknown>; result?: string; ok?: boolean }
+  | { kind: "tool"; id: string; name: string; arguments: Record<string, unknown>; result?: string; ok?: boolean; at?: number }
   | { kind: "error"; id: string; content: string }
   // 思维链（kimi-k3 等推理模型的 reasoning_content 增量）：session-only 反馈行，不落库；
   // 首个正文 delta（或 done/停止）到达即定稿，渲染层把它并入同轮 assistant 块——品牌头一轮一个。
-  | { kind: "reasoning"; id: string; content: string; streaming?: boolean }
+  | { kind: "reasoning"; id: string; content: string; streaming?: boolean; at?: number }
   // 停止提示是纯本地 UI 行（不来自服务端、不入库）：kind 只携带语义，文案在渲染层（MessageList）。
   | { kind: "stopped"; id: string }
   // 跟进问题推荐：本会话 UI 行（服务端 done 后追加；不落库、不进历史）。

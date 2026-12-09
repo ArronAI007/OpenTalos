@@ -1263,6 +1263,7 @@ const EN: Record<string, string> = {
   "页": "page",
   "次": " times",
   "个": "",
+  "任务轨迹": "Task trace",
   "无法加载任务列表": "Could not load tasks",
   "无法加载该任务的轨迹": "Could not load this task trace",
   "还没有任务；发送一条消息后即可查看轨迹。": "No tasks yet; send a message to see its trace.",

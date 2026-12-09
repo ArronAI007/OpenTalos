@@ -5,6 +5,7 @@ export type TraceSegmentKind = "input" | "model" | "tool" | "other";
 export interface TraceSegment {
   kind: TraceSegmentKind;
   label: string;
+  duration: number;
 }
 
 export interface TraceRound {
@@ -77,8 +78,26 @@ export function buildAgentTrace(messages: UiMessage[]): AgentTraceModel {
   };
 }
 
+function timestamp(message: UiMessage): number | undefined {
+  if (message.kind === "user" || message.kind === "assistant") return message.completedAt;
+  if (message.kind === "tool" || message.kind === "reasoning") return message.at;
+  return undefined;
+}
+
 export function roundSegments(round: TraceRound): TraceSegment[] {
-  return round.messages
-    .filter((message) => message.kind !== "suggestions")
-    .map((message) => ({ kind: segmentKind(message), label: traceSegmentLabel(message) }));
+  const messages = round.messages.filter((message) => message.kind !== "suggestions");
+  const segments: TraceSegment[] = [];
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index];
+    if (index === 0) {
+      segments.push({ kind: segmentKind(message), label: traceSegmentLabel(message), duration: 1 });
+      continue;
+    }
+    const previous = timestamp(messages[index - 1]);
+    const current = timestamp(message);
+    const duration =
+      previous !== undefined && current !== undefined ? Math.max(1, current - previous) : 1;
+    segments.push({ kind: segmentKind(message), label: traceSegmentLabel(message), duration });
+  }
+  return segments;
 }

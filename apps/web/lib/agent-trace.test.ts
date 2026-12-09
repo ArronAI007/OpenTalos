@@ -28,5 +28,6 @@ describe("agent trace", () => {
     expect(roundSegments(trace.rounds[0]).map((item) => item.kind)).toEqual([
       "input", "model", "tool", "model",
     ]);
+    expect(roundSegments(trace.rounds[0]).map((item) => item.duration)).toEqual([1, 0, 0, 0].map((value) => Math.max(1, value)));
   });
 });

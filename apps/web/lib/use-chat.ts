@@ -29,7 +29,7 @@ function fromStored(row: StoredMessage): UiMessage | null {
   if (row.kind === "tool") {
     try {
       const parsed = JSON.parse(row.content) as { name: string; arguments: Record<string, unknown>; result: string; ok: boolean };
-      return { id: `row-${row.id}`, kind: "tool", ...parsed };
+      return { id: `row-${row.id}`, kind: "tool", ...parsed, at: Date.parse(row.created_at) };
     } catch {
       // 损坏的单条 tool 记录不应该让整段历史加载失败。
       return null;

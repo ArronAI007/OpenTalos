@@ -68,9 +68,13 @@ export function AgentTrace({ messages, busy }: { messages: UiMessage[]; busy: bo
                 {roundSegments(round).map((segment, index) => (
                   <span
                     key={`${segment.label}-${index}`}
-                    title={segment.label}
-                    className="h-full min-w-1 flex-1 rounded-[2px]"
-                    style={{ backgroundColor: COLORS[segment.kind] }}
+                    title={`${segment.label} · ${formatDuration(segment.duration)}`}
+                    className="h-full min-w-1 rounded-[2px]"
+                    style={{
+                      backgroundColor: COLORS[segment.kind],
+                      flexGrow: Math.max(1, segment.duration),
+                      flexBasis: 0,
+                    }}
                   />
                 ))}
               </div>
@@ -118,15 +122,22 @@ function TraceRow({ message }: { message: UiMessage }) {
   if (message.kind === "suggestions") return null;
   const meta = LABELS[message.kind] ?? { label: message.kind, className: "bg-sidebar text-text-secondary" };
   if (message.kind === "tool") {
+    const args = JSON.stringify(message.arguments);
+    const result = (message.result ?? "").replace(/\s+/g, " ").trim();
     return (
-      <div className="grid gap-2 rounded-lg border border-border bg-surface p-2 text-xs sm:grid-cols-[64px_1fr]">
-        <span className={`h-fit rounded px-1.5 py-0.5 text-center ${meta.className}`}>{meta.label}</span>
-        <div className="min-w-0 space-y-1">
-          <div className="flex items-center gap-2">
-            <code className="font-mono font-medium">{message.name}</code>
-            {message.ok === false && <span className="text-red-500">失败</span>}
-            {message.result === undefined && <span className="text-amber-600">运行中…</span>}
-          </div>
+      <details className="group rounded-lg border border-border bg-surface text-xs">
+        <summary className="flex cursor-pointer list-none items-center gap-2 px-2 py-1.5">
+          <span className={`shrink-0 rounded px-1.5 py-0.5 ${meta.className}`}>{meta.label}</span>
+          <code className="shrink-0 font-mono font-medium">{message.name}</code>
+          <span className="min-w-0 flex-1 truncate font-mono text-text-secondary">
+            {args.length > 90 ? `${args.slice(0, 90)}…` : args}
+            {message.result !== undefined && " → "}
+            {result.length > 120 ? `${result.slice(0, 120)}…` : result}
+          </span>
+          {message.ok === false && <span className="shrink-0 text-red-500">失败</span>}
+          {message.result === undefined && <span className="shrink-0 text-amber-600">运行中…</span>}
+        </summary>
+        <div className="space-y-1 border-t border-border p-2">
           <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-sidebar p-2 text-[11px] text-text-secondary">
             {JSON.stringify(message.arguments, null, 2)}
           </pre>
@@ -136,7 +147,7 @@ function TraceRow({ message }: { message: UiMessage }) {
             </pre>
           )}
         </div>
-      </div>
+      </details>
     );
   }
   if (message.kind === "approval") {

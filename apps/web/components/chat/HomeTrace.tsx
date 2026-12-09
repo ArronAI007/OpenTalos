@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { listMessages, listTasks, type StoredMessage, type Task } from "@/lib/api";
 import type { UiMessage } from "@/lib/chat-events";
 import { AgentTrace } from "@/components/chat/AgentTrace";
+import { RunsPanel } from "@/components/runs/RunsPanel";
 
 function toUiMessages(rows: StoredMessage[]): UiMessage[] {
   const messages: UiMessage[] = [];
@@ -22,7 +23,7 @@ function toUiMessages(rows: StoredMessage[]): UiMessage[] {
           result?: string;
           ok?: boolean;
         };
-        messages.push({ id: `row-${row.id}`, kind: "tool", ...parsed });
+        messages.push({ id: `row-${row.id}`, kind: "tool", ...parsed, at: Date.parse(row.created_at) });
       } catch {
         // ignore broken tool rows
       }
@@ -45,6 +46,13 @@ export function HomeTrace() {
   const [taskId, setTaskId] = useState<string>("");
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<"trace" | "runs">(
+    () =>
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("tab") === "runs"
+        ? "runs"
+        : "trace"
+  );
 
   useEffect(() => {
     listTasks()
@@ -69,7 +77,22 @@ export function HomeTrace() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2 text-sm">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-sm">
+        <div className="flex rounded-lg border border-border p-0.5">
+          {(["trace", "runs"] as const).map((item) => (
+            <button
+              key={item}
+              type="button"
+              onClick={() => setMode(item)}
+              aria-pressed={mode === item}
+              className={`rounded px-2 py-0.5 text-xs ${mode === item ? "bg-sidebar text-text" : "text-text-secondary hover:text-text"}`}
+            >
+              {item === "trace" ? "任务轨迹" : "运行记录"}
+            </button>
+          ))}
+        </div>
+        {mode === "trace" && (
+        <>
         <span className="text-text-secondary">任务</span>
         <select
           value={taskId}
@@ -83,8 +106,14 @@ export function HomeTrace() {
           ))}
         </select>
         {error && <span className="text-xs text-red-500">{error}</span>}
+        </>
+        )}
       </div>
-      {tasks.length === 0 && !error ? (
+      {mode === "runs" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <RunsPanel />
+        </div>
+      ) : tasks.length === 0 && !error ? (
         <div className="flex flex-1 items-center justify-center text-sm text-text-secondary">
           还没有任务；发送一条消息后即可查看轨迹。
         </div>
