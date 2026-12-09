@@ -613,6 +613,11 @@ export function AgentPlatformPanel({
                     </button>
                   </div>
                 </div>
+                {!selected.binding?.model && (
+                  <p className="mb-1 text-xs text-text-secondary">
+                    当前未配置模型；可以保持为空，或选择 Provider 和模型。
+                  </p>
+                )}
                 <div className="grid max-h-64 gap-1 overflow-y-auto border-y border-border py-2">
                   {visibleModels.map((model) => {
                     const primary = selected.binding?.model === model.value;

@@ -1272,6 +1272,7 @@ const EN: Record<string, string> = {
   "可安装": "Available",
   "主模型": "Primary",
   "模型配置已清除": "Model configuration cleared",
+  "当前未配置模型；可以保持为空，或选择 Provider 和模型。": "No model is configured; leave it empty or choose a provider and model.",
   "清除当前 Agent 的模型配置？": "Clear this Agent's model configuration?",
   "清除模型配置失败": "Could not clear the model configuration",
   "清除配置": "Clear configuration",
