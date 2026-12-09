@@ -53,29 +53,21 @@ export function buildAgentTrace(messages: UiMessage[]): AgentTraceModel {
   }
   let toolCalls = 0;
   let assistantMessages = 0;
-  let first: number | undefined;
-  let last: number | undefined;
+  let durationMs = 0;
   for (const round of rounds) {
     for (const message of round.messages) {
       if (message.kind === "tool") toolCalls += 1;
       if (message.kind === "assistant") assistantMessages += 1;
-      if (message.kind === "user" || message.kind === "assistant") {
-        const at = message.completedAt;
-        if (at !== undefined) {
-          if (first === undefined) first = at;
-          last = at;
-          if (message.kind === "user" && round.start === undefined) round.start = at;
-          if (message.kind === "assistant") round.end = at;
-        }
-      }
+      const at = timestamp(message);
+      if (at === undefined) continue;
+      if (message.kind === "user" && round.start === undefined) round.start = at;
+      if (message.kind !== "user") round.end = at;
+    }
+    if (round.start !== undefined && round.end !== undefined) {
+      durationMs += Math.max(0, round.end - round.start);
     }
   }
-  return {
-    rounds,
-    toolCalls,
-    assistantMessages,
-    durationMs: first !== undefined && last !== undefined ? Math.max(0, last - first) : 0,
-  };
+  return { rounds, toolCalls, assistantMessages, durationMs };
 }
 
 function timestamp(message: UiMessage): number | undefined {
