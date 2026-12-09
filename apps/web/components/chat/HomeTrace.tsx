@@ -50,7 +50,8 @@ export function HomeTrace() {
     listTasks()
       .then((items) => {
         setTasks(items);
-        setTaskId((current) => current || items[0]?.id || "");
+        const preferred = items.find((item) => item.title.trim()) ?? items[0];
+        setTaskId((current) => current || preferred?.id || "");
       })
       .catch(() => setError("无法加载任务列表"));
   }, []);
