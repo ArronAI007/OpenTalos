@@ -29,6 +29,7 @@ import { localDateKey, usageRange, visibleInputTokens } from "@/lib/usage-range"
 import { chartPalette, statusLabel } from "@/lib/chart-colors";
 import { REQUEST_COLUMNS } from "@/lib/usage-columns";
 import { allowanceValue } from "@/lib/allowance";
+import { normalizeAgentName } from "@/lib/usage-attribution";
 import { ContextPanel } from "@/components/usage/ContextPanel";
 import { SessionsPanel } from "@/components/usage/SessionsPanel";
 import {
@@ -62,6 +63,8 @@ export default function UsagePage() {
   const [quotaHistoryPage, setQuotaHistoryPage] = useState(0);
   const [quotaMode, setQuotaMode] = useState<"daily" | "changes" | "all">("daily");
   const [quotaDailyRequests, setQuotaDailyRequests] = useState<Map<string, number>>(new Map());
+  const [quotaDailyAgents, setQuotaDailyAgents] = useState<Map<string, string[]>>(new Map());
+  const [quotaDailyModels, setQuotaDailyModels] = useState<Map<string, string[]>>(new Map());
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [requestPage, setRequestPage] = useState<UsageRequestPage | null>(null);
   const [report, setReport] = useState<UsageReport | null>(null);
@@ -231,11 +234,14 @@ export default function UsagePage() {
     : quotaRows;
   const QUOTA_PAGE_SIZE = 10;
   const showWindowColumn = new Set(quotaRows.map((quota) => quota.window_name)).size > 1;
-  const quotaDayRequests = (quota: QuotaSnapshot) => {
-    const provider = accountProviders.get(quota.account_id) ?? "";
-    const day = quota.read_at.slice(0, 10);
-    return quotaDailyRequests.get(`${provider}:${day}`) ?? 0;
-  };
+  const quotaDayKey = (quota: QuotaSnapshot) =>
+    `${accountProviders.get(quota.account_id) ?? ""}:${quota.read_at.slice(0, 10)}`;
+  const quotaDayRequests = (quota: QuotaSnapshot) =>
+    quotaDailyRequests.get(quotaDayKey(quota)) ?? 0;
+  const quotaAgents = (quota: QuotaSnapshot) => quotaDailyAgents.get(quotaDayKey(quota)) ?? [];
+  const quotaModels = (quota: QuotaSnapshot) => quotaDailyModels.get(quotaDayKey(quota)) ?? [];
+  const compactList = (items: string[]) =>
+    items.length > 2 ? `${items.slice(0, 2).join(", ")} +${items.length - 2}` : items.join(", ");
   const formatQuotaWindow = (name: string) =>
     name.startsWith("balance:")
       ? `余额（${name.split(":")[1] ?? ""}）`
@@ -267,12 +273,27 @@ export default function UsagePage() {
     fetchUsageReport({ start: `${oldest}T00:00:00`, end: `${end}T23:59:59` })
       .then((next) => {
         const counts = new Map<string, number>();
+        const agents = new Map<string, Set<string>>();
+        const models = new Map<string, Set<string>>();
         for (const row of next.daily_series) {
           if (!row.provider) continue;
           const key = `${row.provider}:${row.bucket.slice(0, 10)}`;
           counts.set(key, (counts.get(key) ?? 0) + row.requests);
+          if (row.client_name) {
+            const agent = normalizeAgentName(row.client_name);
+            const bucket = agents.get(key) ?? new Set<string>();
+            bucket.add(agent);
+            agents.set(key, bucket);
+          }
+          if (row.model_resolved) {
+            const bucket = models.get(key) ?? new Set<string>();
+            bucket.add(row.model_resolved);
+            models.set(key, bucket);
+          }
         }
         setQuotaDailyRequests(counts);
+        setQuotaDailyAgents(new Map([...agents].map(([key, values]) => [key, [...values].sort()])));
+        setQuotaDailyModels(new Map([...models].map(([key, values]) => [key, [...values].sort()])));
       })
       .catch(() => undefined);
   }, [quotaHistory]);
@@ -1256,10 +1277,12 @@ export default function UsagePage() {
           <p className="text-sm text-text-secondary">还没有历史快照。</p>
         ) : (
           <div className="overflow-x-auto rounded-lg border border-border bg-surface">
-            <table className="w-full min-w-[620px] text-sm">
+            <table className="w-full min-w-[880px] text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-xs text-text-secondary">
-                  <th className="px-4 py-2 font-medium">Provider</th>
+                  <th className="px-4 py-2 font-medium">Agent</th>
+                  <th className="px-3 py-2 font-medium">Provider</th>
+                  <th className="px-3 py-2 font-medium">Model</th>
                   {showWindowColumn && <th className="px-3 py-2 font-medium">窗口</th>}
                   <th className="px-3 py-2 font-medium">额度</th>
                   <th className="px-3 py-2 font-medium">变化</th>
@@ -1270,8 +1293,14 @@ export default function UsagePage() {
               <tbody>
                 {filteredQuotaHistory.slice(quotaHistoryPage * QUOTA_PAGE_SIZE, quotaHistoryPage * QUOTA_PAGE_SIZE + QUOTA_PAGE_SIZE).map((quota) => (
                   <tr key={quota.id} className="border-b border-border last:border-0">
-                    <td className="px-4 py-2">
+                    <td className="max-w-36 truncate px-4 py-2 text-xs" title={quotaAgents(quota).join(", ")}>
+                      {compactList(quotaAgents(quota)) || "—"}
+                    </td>
+                    <td className="px-3 py-2">
                       {accountProviders.get(quota.account_id) ?? accountNames.get(quota.account_id) ?? quota.account_id}
+                    </td>
+                    <td className="max-w-44 truncate px-3 py-2 text-xs" title={quotaModels(quota).join(", ")}>
+                      {compactList(quotaModels(quota)) || "—"}
                     </td>
                     {showWindowColumn && (
                       <td className="px-3 py-2 text-text-secondary">{formatQuotaWindow(quota.window_name)}</td>
