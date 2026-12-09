@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import platform
@@ -266,6 +267,11 @@ def _build_pyinstaller(
     dist_dir: Path,
     work_dir: Path,
 ) -> None:
+    if importlib.util.find_spec("inspect_ai") is None:
+        raise SystemExit(
+            "Inspect AI is missing from the build environment; "
+            "run `uv sync --extra eval` before building a release"
+        )
     _remove(dist_dir / "OpenTalos")
     _remove(dist_dir / "OpenTalos.app")
     env = os.environ.copy()
@@ -276,7 +282,11 @@ def _build_pyinstaller(
             "OPENTALOS_VERSION": args.version,
             "OPENTALOS_BUILD_NUMBER": args.build_number,
             "PYTHONPATH": os.pathsep.join(
-                (str(REPO_ROOT), str(REPO_ROOT / "packages"))
+                (
+                    str(REPO_ROOT / "release" / "pyinstaller_stubs"),
+                    str(REPO_ROOT),
+                    str(REPO_ROOT / "packages"),
+                )
             ),
         }
     )

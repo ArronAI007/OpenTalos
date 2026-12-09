@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# OpenTalos 一键管理（后台模式）：聊天 API + AgentRL 服务 + A2A peer 服务 + Web 前端。
+# OpenTalos 一键管理（后台模式）：聊天 API + AgentRL + 评测 + A2A peer + Web 前端。
 # （技能已进程内化：直接读仓库 skills/ 目录，不再有独立的 skill 服务）
 #
 #   ./scripts/start.sh          拉起到后台（日志 .data/logs/，pid 记录 .data/pids/），
@@ -27,9 +27,11 @@ WEB_PORT="${WEB_PORT:-${PORT:-3010}}"     # 兼容旧的 PORT 变量
 API_PORT="${API_PORT:-8400}"
 GATEWAY_PORT="${GATEWAY_PORT:-3421}"
 AGENTRL_PORT="${AGENTRL_PORT:-8420}"
+AGENTEVAL_PORT="${AGENTEVAL_PORT:-8440}"
 A2APEER_PORT="${A2APEER_PORT:-8430}"
 DEEPRESEARCH_PORT="${DEEPRESEARCH_PORT:-8441}"
 HOST="${HOST:-0.0.0.0}"
+AGENTEVAL_HOST="${AGENTEVAL_HOST:-127.0.0.1}"
 
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-90}"          # 后端服务健康检查窗口（秒）
 WEB_HEALTH_TIMEOUT="${WEB_HEALTH_TIMEOUT:-240}" # web 首次编译可能较慢，单独给更宽裕的窗口
@@ -38,6 +40,9 @@ AUTO_SYNC="${AUTO_SYNC:-1}"                     # 启动前是否自动 `uv sync
 AUTO_SYNC_AGENTRL="${AUTO_SYNC_AGENTRL:-1}"     # 默认同步轻量控制面依赖
 AGENTRL_EXTRAS="${AGENTRL_EXTRAS:-registry native-harness capture-proxy}" # 空格分隔
 SKIP_AGENTRL="${SKIP_AGENTRL:-0}"               # 设为 1 时完全跳过 agentrl（不 sync、不启动）
+SKIP_AGENTEVAL="${SKIP_AGENTEVAL:-0}"           # 设为 1 时完全跳过 agenteval
+AUTO_SYNC_AGENTEVAL="${AUTO_SYNC_AGENTEVAL:-1}"
+AGENTEVAL_INSPECT="${AGENTEVAL_INSPECT:-1}"     # 默认安装 Inspect AI optional extra
 AUTO_SYNC_DEEPRESEARCH="${AUTO_SYNC_DEEPRESEARCH:-1}"  # 和 agentrl 同款约定，deepresearch 依赖较轻但仍默认自动 sync
 SKIP_DEEPRESEARCH="${SKIP_DEEPRESEARCH:-0}"     # 设为 1 时完全跳过 deepresearch（不 sync、不启动）
 SKIP_WEB="${SKIP_WEB:-0}"                       # 设为 1 时只起后端服务，跳过 web 前端（CI/无头场景）
@@ -47,6 +52,7 @@ LOG_TAIL_LINES="${LOG_TAIL_LINES:-30}"          # 失败时回显日志尾部的
 API_URL="http://localhost:${API_PORT}"
 GATEWAY_URL="http://localhost:${GATEWAY_PORT}"
 AGENTRL_URL="http://localhost:${AGENTRL_PORT}"
+AGENTEVAL_URL="http://localhost:${AGENTEVAL_PORT}"
 A2APEER_URL="http://localhost:${A2APEER_PORT}"
 DEEPRESEARCH_URL="http://localhost:${DEEPRESEARCH_PORT}"
 WEB_URL="http://localhost:${WEB_PORT}"
@@ -55,7 +61,9 @@ LOG_DIR=".data/logs"
 PID_DIR=".data/pids"
 MAX_LOG_BYTES=$((10 * 1024 * 1024))
 AGENTRL_UP=1
+AGENTEVAL_UP=1
 DEEPRESEARCH_UP=1
+AGENTEVAL_DATA_DIR="${OPENTALOS_EVAL_DATA_DIR:-$PWD/.data/agent-eval}"
 
 # CORS 白名单默认跟随 web 端口（API 端按 Origin 精确匹配）。注意：若复用已在跑的旧 API 进程，
 # CORS 以旧进程启动时的值为准。
@@ -279,6 +287,29 @@ elif [ ! -d agentrl/.venv ]; then
   AGENTRL_ENABLED=0
 fi
 
+# Agent evaluation has its own lightweight service and optional Inspect AI engine.
+AGENTEVAL_ENABLED=1
+if [ "$SKIP_AGENTEVAL" = "1" ]; then
+  echo "SKIP_AGENTEVAL=1 — skipping agenteval"
+  AGENTEVAL_ENABLED=0
+elif [ ! -f agenteval/pyproject.toml ]; then
+  echo "warning: agenteval project not found — skipping agenteval" >&2
+  AGENTEVAL_ENABLED=0
+elif [ "$AUTO_SYNC_AGENTEVAL" = "1" ]; then
+  echo "syncing agenteval dependencies (uv sync --directory agenteval) ..."
+  agenteval_sync=(uv sync --directory agenteval)
+  if [ "$AGENTEVAL_INSPECT" = "1" ]; then
+    agenteval_sync+=(--extra inspect)
+  fi
+  if ! run_with_timeout "$SYNC_TIMEOUT" "${agenteval_sync[@]}"; then
+    echo "warning: agenteval dependencies failed to install — skipping agenteval." >&2
+    AGENTEVAL_ENABLED=0
+  fi
+elif [ ! -d agenteval/.venv ]; then
+  echo "warning: AUTO_SYNC_AGENTEVAL=0 but agenteval/.venv is missing — skipping agenteval" >&2
+  AGENTEVAL_ENABLED=0
+fi
+
 # deepresearch 同样是独立 uv 项目（自带 pyproject.toml/.venv），但依赖较轻（没有 agentrl 那种
 # 平台受限的重型 ML 依赖），不需要 AGENTRL_UNSUPPORTED 那种"装不上就告知前端降级"的机制——装
 # 不上直接警告跳过即可。
@@ -314,6 +345,17 @@ if [ "$AGENTRL_ENABLED" = "1" ]; then
     || AGENTRL_UP=0
 else
   AGENTRL_UP=0
+fi
+
+if [ "$AGENTEVAL_ENABLED" = "1" ]; then
+  ensure_service "agenteval" "$AGENTEVAL_PORT" "$AGENTEVAL_URL/health" healthy_status "$LOG_DIR/agenteval.log" 0 \
+    env OPENTALOS_BASE_URL="$API_URL" \
+    OPENTALOS_EVAL_DATA_DIR="$AGENTEVAL_DATA_DIR" \
+    CORS_ORIGINS="$CORS_ORIGINS" \
+    uv run --no-sync --directory agenteval uvicorn agenteval.service:app --host "$AGENTEVAL_HOST" --port "$AGENTEVAL_PORT" \
+    || AGENTEVAL_UP=0
+else
+  AGENTEVAL_UP=0
 fi
 
 ensure_service "a2apeer" "$A2APEER_PORT" "$A2APEER_URL/health" healthy_status "$LOG_DIR/a2apeer.log" 1 \
@@ -353,6 +395,7 @@ else
     NEXT_PUBLIC_API_URL="$API_URL" NEXT_PUBLIC_GATEWAY_URL="$GATEWAY_URL" \
     NEXT_PUBLIC_AGENTRL_URL="$AGENTRL_URL" \
     NEXT_PUBLIC_AGENTRL_UNSUPPORTED="$AGENTRL_UNSUPPORTED" \
+    NEXT_PUBLIC_AGENTEVAL_URL="$AGENTEVAL_URL" \
     NEXT_PUBLIC_DEEPRESEARCH_URL="$DEEPRESEARCH_URL" \
       pnpm dev -p "$WEB_PORT"
   ) >>"$LOG_DIR/web.log" 2>&1 &
@@ -391,6 +434,11 @@ if [ "$AGENTRL_UP" = "1" ]; then
 else
   echo "  agentrl  (skipped)"
 fi
+if [ "$AGENTEVAL_UP" = "1" ]; then
+  echo "  agenteval  $AGENTEVAL_URL"
+else
+  echo "  agenteval  (skipped)"
+fi
 echo "  a2apeer  $A2APEER_URL"
 if [ "$DEEPRESEARCH_UP" = "1" ]; then
   echo "  deepresearch  $DEEPRESEARCH_URL"
@@ -398,4 +446,4 @@ else
   echo "  deepresearch  (skipped)"
 fi
 echo "  skills   in-process (repo ./skills, no separate service)"
-echo "logs: tail -f $LOG_DIR/{api,gateway,agentrl,a2apeer,deepresearch,web}.log    stop: ./scripts/start.sh stop"
+echo "logs: tail -f $LOG_DIR/{api,gateway,agentrl,agenteval,a2apeer,deepresearch,web}.log    stop: ./scripts/start.sh stop"

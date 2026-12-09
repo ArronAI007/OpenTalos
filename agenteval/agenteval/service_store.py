@@ -12,6 +12,16 @@ from .domain import EvalRun, EvalTask, now
 
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS evaluation_tasks (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  task_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_evaluation_tasks_updated
+  ON evaluation_tasks(updated_at DESC);
+
 CREATE TABLE IF NOT EXISTS evaluation_runs (
   id TEXT PRIMARY KEY,
   task_id TEXT NOT NULL,
@@ -60,6 +70,49 @@ class EvalServiceStore:
         if run is None:
             raise RuntimeError("created evaluation run could not be read")
         return run
+
+    def create_task(self, task: EvalTask) -> dict[str, Any]:
+        created_at = now()
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO evaluation_tasks"
+                " (id, name, task_json, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (
+                    task.id,
+                    task.name,
+                    task.model_dump_json(),
+                    created_at,
+                    created_at,
+                ),
+            )
+        stored = self.get_task(task.id)
+        if stored is None:
+            raise RuntimeError("created evaluation task could not be read")
+        return stored
+
+    def get_task(self, task_id: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM evaluation_tasks WHERE id = ?", (task_id,)
+            ).fetchone()
+        return _task_row(row) if row is not None else None
+
+    def list_tasks(self, *, limit: int = 200) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM evaluation_tasks"
+                " ORDER BY updated_at DESC, rowid DESC LIMIT ?",
+                (max(1, min(limit, 500)),),
+            ).fetchall()
+        return [_task_row(row) for row in rows]
+
+    def delete_task(self, task_id: str) -> bool:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "DELETE FROM evaluation_tasks WHERE id = ?", (task_id,)
+            )
+            return cursor.rowcount > 0
 
     def start_run(self, run_id: str) -> dict[str, Any]:
         with self._connect() as connection:
@@ -136,4 +189,10 @@ def _row(row: sqlite3.Row) -> dict[str, Any]:
     value = dict(row)
     raw = value.pop("result_json", None)
     value["result"] = json.loads(raw) if raw else None
+    return value
+
+
+def _task_row(row: sqlite3.Row) -> dict[str, Any]:
+    value = dict(row)
+    value["task"] = json.loads(value.pop("task_json"))
     return value

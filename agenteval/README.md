@@ -16,6 +16,8 @@ process boundary already used by `agentrl/`.
 - Inspect AI `Task`, `Solver`, and `Scorer` adapters with the same deterministic
   scoring logic.
 - A local FastAPI service with persisted run state and report retrieval.
+- Per-run isolated workspaces with file, SQLite, and loopback-page final-state
+  assertions.
 
 The adapter uses `/api/tasks`, `/api/tasks/{id}/messages`, `/api/sessions`, and
 the task archive endpoint. It does not import OpenTalos runtime internals.
@@ -91,6 +93,10 @@ The service listens on `127.0.0.1:8440` by default:
 ```text
 GET  /health
 GET  /capabilities
+POST /evaluation-tasks
+GET  /evaluation-tasks
+GET  /evaluation-tasks/{task_id}
+DELETE /evaluation-tasks/{task_id}
 POST /evaluation-runs
 GET  /evaluation-runs
 GET  /evaluation-runs/{run_id}
@@ -115,11 +121,55 @@ accepted from each request, preventing arbitrary request-time SSRF targets.
 Queued or running records left behind by a service restart are marked failed
 with an explicit reason.
 
+## Workspace and final-state assertions
+
+Every run gets a disposable temporary workspace. `{workspace}` in a user turn is
+replaced with its absolute path. If fixtures or assertions are present and the
+placeholder is omitted, the path is appended to the final turn.
+
+```json
+{
+  "workspace": {
+    "files": [{"path": "input.txt", "content": "seed"}],
+    "databases": [{
+      "path": "state.db",
+      "setup_sql": ["CREATE TABLE tasks (id TEXT, status TEXT)"]
+    }]
+  },
+  "final_state": {
+    "files": [{
+      "path": "result.txt",
+      "exists": true,
+      "contains": ["DONE"],
+      "not_contains": ["ERROR"]
+    }],
+    "databases": [{
+      "path": "state.db",
+      "query": "SELECT id, status FROM tasks ORDER BY id",
+      "expected_rows": [{"id": "1", "status": "done"}]
+    }],
+    "pages": [{
+      "url": "http://127.0.0.1:5173/",
+      "status": 200,
+      "title_contains": "Task complete",
+      "contains": ["DONE"],
+      "not_contains": ["ERROR"]
+    }]
+  }
+}
+```
+
+Database queries are restricted to one read-only `SELECT` or `WITH` statement
+and execute through SQLite `mode=ro`. Page URLs are restricted to `localhost`,
+`127.0.0.1`, or `::1`. The built-in OpenTalos tools may not expose arbitrary
+workspace paths unless an MCP or external agent with filesystem tools is used.
+
 Evaluation is a headless process. Before importing Inspect AI it installs a
 no-op `readline` compatibility module if no module is loaded yet; this avoids
 interactive console dependencies in desktop and worker environments.
 
 ## Deliberate follow-up
 
-The next slice adds isolated workspace setup/final-state assertions and the
-OpenTalos web UI integration.
+Public benchmark adapters must emit normalized `EvalTask` JSONL as documented
+in `ci/BENCHMARK_ADAPTER.md`. PR smoke and nightly entry points are provided in
+`scripts/ci.sh`.

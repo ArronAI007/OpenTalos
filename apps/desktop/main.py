@@ -222,17 +222,22 @@ def main(argv: list[str] | None = None) -> int:
 
 def _run_internal_service(args: list[str]) -> int:
     parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("service", choices=("api", "gateway"))
+    parser.add_argument("service", choices=("api", "gateway", "agenteval"))
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, required=True)
     parsed = parser.parse_args(args)
     import uvicorn
 
-    service_dir = resource_root() / "apps" / parsed.service
-    if str(service_dir) not in sys.path:
-        sys.path.insert(0, str(service_dir))
+    if parsed.service in {"api", "gateway"}:
+        service_dir = resource_root() / "apps" / parsed.service
+        if str(service_dir) not in sys.path:
+            sys.path.insert(0, str(service_dir))
     module = importlib.import_module(
-        "apps.api.main" if parsed.service == "api" else "apps.gateway.main"
+        {
+            "api": "apps.api.main",
+            "gateway": "apps.gateway.main",
+            "agenteval": "agenteval.service",
+        }[parsed.service]
     )
     uvicorn.run(
         module.app,

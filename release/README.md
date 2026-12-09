@@ -10,7 +10,7 @@ executable.
 macOS:
 
 ```bash
-uv sync --group dev
+uv sync --group dev --extra eval
 pnpm -C apps/web install --frozen-lockfile
 uv run python scripts/build_release.py
 ```
@@ -75,18 +75,20 @@ mkdir -p /tmp/ot-release/data
 
 # Startup smoke: services -> window -> exit, ~20s, expect exit code 0.
 OPENTALOS_DATA_DIR=/tmp/ot-release/data \
-API_PORT=19400 GATEWAY_PORT=14421 WEB_PORT=14010 \
+API_PORT=19400 GATEWAY_PORT=14421 AGENTEVAL_PORT=19440 WEB_PORT=14010 \
   /tmp/ot-release/dist/OpenTalos.app/Contents/MacOS/OpenTalos \
   --smoke-test --no-tray
 echo "exit=$?"
 
 # Live check: keep the window hidden, then probe the bundled services.
 OPENTALOS_DATA_DIR=/tmp/ot-release/data2 \
-API_PORT=19401 GATEWAY_PORT=14422 WEB_PORT=14011 \
+API_PORT=19401 GATEWAY_PORT=14422 AGENTEVAL_PORT=19441 WEB_PORT=14011 \
   /tmp/ot-release/dist/OpenTalos.app/Contents/MacOS/OpenTalos \
   --tray-only --no-tray &
 curl -sf  http://127.0.0.1:19401/health          # {"status": "ok"}
 curl -sf  http://127.0.0.1:14422/health          # {"status": "ok", "service": "gateway"}
+curl -sf  http://127.0.0.1:19441/health          # {"status": "ok"}
+curl -sf  http://127.0.0.1:19441/capabilities    # Inspect agent evaluation
 curl -sf -o /dev/null http://127.0.0.1:14011/usage   # 200 from bundled Next.js
 ```
 
@@ -99,7 +101,7 @@ leave API/gateway/web running):
 ```bash
 pkill -TERM -f "OpenTalos.app/Contents/MacOS/OpenTalos --tray-only"
 sleep 8
-lsof -nP -iTCP:19401 -iTCP:14422 -iTCP:14011 -sTCP:LISTEN   # must be empty
+lsof -nP -iTCP:19401 -iTCP:14422 -iTCP:19441 -iTCP:14011 -sTCP:LISTEN   # must be empty
 ```
 
 Clean up:

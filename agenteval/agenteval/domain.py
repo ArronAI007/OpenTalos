@@ -52,6 +52,93 @@ class ToolExpectation(BaseModel):
         return self
 
 
+def _safe_relative_path(value: str) -> str:
+    path = Path(value)
+    if path.is_absolute() or ".." in path.parts or not path.parts:
+        raise ValueError("workspace paths must be non-empty and relative")
+    return path.as_posix()
+
+
+class WorkspaceFile(BaseModel):
+    path: str = Field(min_length=1)
+    content: str = ""
+
+    @model_validator(mode="after")
+    def validate_path(self) -> "WorkspaceFile":
+        self.path = _safe_relative_path(self.path)
+        return self
+
+
+class DatabaseFixture(BaseModel):
+    path: str = Field(default="state.db", min_length=1)
+    setup_sql: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_path(self) -> "DatabaseFixture":
+        self.path = _safe_relative_path(self.path)
+        return self
+
+
+class WorkspaceConfig(BaseModel):
+    files: list[WorkspaceFile] = Field(default_factory=list)
+    databases: list[DatabaseFixture] = Field(default_factory=list)
+
+
+class FileExpectation(BaseModel):
+    path: str = Field(min_length=1)
+    exists: bool = True
+    contains: list[str] = Field(default_factory=list)
+    not_contains: list[str] = Field(default_factory=list)
+    sha256: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
+
+    @model_validator(mode="after")
+    def validate_path(self) -> "FileExpectation":
+        self.path = _safe_relative_path(self.path)
+        return self
+
+
+class DatabaseExpectation(BaseModel):
+    path: str = Field(default="state.db", min_length=1)
+    query: str = Field(min_length=1)
+    expected_rows: list[dict[str, Any]] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_query(self) -> "DatabaseExpectation":
+        self.path = _safe_relative_path(self.path)
+        query = self.query.strip()
+        if not query.lower().startswith(("select ", "with ")):
+            raise ValueError("database expectations only allow read-only SELECT/WITH queries")
+        if ";" in query:
+            raise ValueError("database expectation queries must contain one statement")
+        self.query = query
+        return self
+
+
+class PageExpectation(BaseModel):
+    url: str = Field(min_length=1)
+    status: int = Field(default=200, ge=100, le=599)
+    title_contains: str | None = None
+    contains: list[str] = Field(default_factory=list)
+    not_contains: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_loopback_url(self) -> "PageExpectation":
+        from urllib.parse import urlparse
+
+        parsed = urlparse(self.url)
+        if parsed.scheme not in {"http", "https"}:
+            raise ValueError("page expectations require an HTTP(S) URL")
+        if parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+            raise ValueError("page expectations are restricted to loopback URLs")
+        return self
+
+
+class FinalStateExpectation(BaseModel):
+    files: list[FileExpectation] = Field(default_factory=list)
+    databases: list[DatabaseExpectation] = Field(default_factory=list)
+    pages: list[PageExpectation] = Field(default_factory=list)
+
+
 class EvalTask(BaseModel):
     """One reproducible, one-or-more-turn evaluation task."""
 
@@ -64,6 +151,8 @@ class EvalTask(BaseModel):
     timeout_seconds: float = Field(default=120.0, gt=0, le=1800)
     expected_reply: ReplyExpectation = Field(default_factory=ReplyExpectation)
     expected_tools: ToolExpectation = Field(default_factory=ToolExpectation)
+    workspace: WorkspaceConfig = Field(default_factory=WorkspaceConfig)
+    final_state: FinalStateExpectation = Field(default_factory=FinalStateExpectation)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -113,6 +202,18 @@ class ToolScore(BaseModel):
     max_failures_exceeded: bool = False
 
 
+class StateCheckResult(BaseModel):
+    kind: Literal["file", "database", "page"]
+    target: str
+    passed: bool
+    detail: str
+
+
+class FinalStateScore(BaseModel):
+    passed: bool = True
+    checks: list[StateCheckResult] = Field(default_factory=list)
+
+
 class EvalRunManifest(BaseModel):
     schema_version: Literal[1] = SCHEMA_VERSION
     run_id: str = Field(default_factory=lambda: uuid4().hex)
@@ -124,6 +225,7 @@ class EvalRunManifest(BaseModel):
     agent_id: str | None = None
     model_name: str | None = None
     turn_count: int = 1
+    workspace_enabled: bool = False
     started_at: str = Field(default_factory=now)
     ended_at: str | None = None
 
@@ -134,10 +236,15 @@ class EvalRun(BaseModel):
     result: AgentTurnResult
     score: ReplyScore
     tool_score: ToolScore = Field(default_factory=lambda: ToolScore(passed=True))
+    final_state_score: FinalStateScore = Field(default_factory=FinalStateScore)
 
     @property
     def passed(self) -> bool:
-        return self.score.passed and self.tool_score.passed
+        return (
+            self.score.passed
+            and self.tool_score.passed
+            and self.final_state_score.passed
+        )
 
 
 def load_task(path: Path | str) -> EvalTask:

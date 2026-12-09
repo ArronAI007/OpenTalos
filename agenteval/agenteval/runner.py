@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 
+import httpx
+
 from .client import OpenTalosClient
 from .domain import (
     AgentTurnResult,
@@ -16,13 +18,27 @@ from .domain import (
     ToolScore,
     now,
 )
+from .workspace import Workspace
 
 
 class EvalRunner:
-    def __init__(self, client: OpenTalosClient) -> None:
+    def __init__(
+        self,
+        client: OpenTalosClient,
+        *,
+        page_client: httpx.AsyncClient | None = None,
+    ) -> None:
         self.client = client
+        self.page_client = page_client
 
     async def run(self, task: EvalTask) -> EvalRun:
+        workspace_enabled = bool(
+            task.workspace.files
+            or task.workspace.databases
+            or task.final_state.files
+            or task.final_state.databases
+            or task.final_state.pages
+        )
         manifest = EvalRunManifest(
             task_id=task.id,
             task_name=task.name,
@@ -31,12 +47,18 @@ class EvalRunner:
             agent_id=task.agent_id,
             model_name=await self.client.model_name(),
             turn_count=len(task.turns),
+            workspace_enabled=workspace_enabled,
         )
-        result = await self.client.run_turns(
-            [turn.content for turn in task.turns],
-            agent_id=task.agent_id,
-            timeout_seconds=task.timeout_seconds,
-        )
+        with Workspace(task) as workspace:
+            result = await self.client.run_turns(
+                workspace.render_turns(),
+                agent_id=task.agent_id,
+                timeout_seconds=task.timeout_seconds,
+            )
+            final_state_score = await workspace.evaluate(
+                task.final_state,
+                page_client=self.page_client,
+            )
         manifest.ended_at = now()
         reply_score, tool_score = score_run(task, result)
         return EvalRun(
@@ -44,6 +66,7 @@ class EvalRunner:
             result=result,
             score=reply_score,
             tool_score=tool_score,
+            final_state_score=final_state_score,
         )
 
 

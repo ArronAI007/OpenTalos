@@ -149,6 +149,60 @@ async def test_capabilities_are_scoped_to_configured_base_url(tmp_path: Path) ->
     await service.aclose()
 
 
+async def test_tasks_are_persisted_and_runs_can_reference_task_id(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+
+    async with httpx.AsyncClient(
+        transport=transport,
+        base_url="http://test",
+    ) as client:
+        created = await client.post("/evaluation-tasks", json=_task())
+        duplicate = await client.post("/evaluation-tasks", json=_task())
+        listed = await client.get("/evaluation-tasks")
+        run = await client.post(
+            "/evaluation-runs",
+            json={"task_id": "service-smoke"},
+        )
+        run_id = run.json()["id"]
+        completed = await service.wait(run_id)
+        deleted = await client.delete("/evaluation-tasks/service-smoke")
+        missing = await client.get("/evaluation-tasks/service-smoke")
+
+    assert created.status_code == 201
+    assert created.json()["task"]["turns"][1]["content"] == "second"
+    assert duplicate.status_code == 409
+    assert listed.json()["tasks"][0]["id"] == "service-smoke"
+    assert run.status_code == 202
+    assert completed["status"] == "completed"
+    assert deleted.status_code == 204
+    assert missing.status_code == 404
+
+    await service.aclose()
+
+
+async def test_run_requires_exactly_one_task_source(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+
+    async with httpx.AsyncClient(
+        transport=transport,
+        base_url="http://test",
+    ) as client:
+        empty = await client.post("/evaluation-runs", json={})
+        both = await client.post(
+            "/evaluation-runs",
+            json={"task": _task(), "task_id": "service-smoke"},
+        )
+
+    assert empty.status_code == 422
+    assert both.status_code == 422
+
+    await service.aclose()
+
+
 def test_store_marks_incomplete_runs_failed_after_restart(tmp_path: Path) -> None:
     path = tmp_path / "service.db"
     task = EvalTask.model_validate(_task())

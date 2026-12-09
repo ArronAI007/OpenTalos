@@ -1,424 +1,694 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+
 import {
-  listEvalCases,
-  createEvalCase,
-  deleteEvalCase,
-  runEval,
-  listEvalRuns,
-  deleteEvalRun,
-  fetchConfig,
-  type EvalCase,
-  type EvalResult,
-  type EvalRun,
-} from "@/lib/api";
-import { TrashIcon } from "@/components/ui/icons";
+  AGENTEVAL_URL,
+  createAgentEvalRun,
+  createAgentEvalTask,
+  deleteAgentEvalTask,
+  getAgentEvalCapabilities,
+  getAgentEvalReport,
+  listAgentEvalRuns,
+  listAgentEvalTasks,
+  type AgentEvalCapabilities,
+  type AgentEvalReport,
+  type AgentEvalRunSummary,
+  type AgentEvalTask,
+  type AgentEvalTaskRecord,
+} from "@/lib/agenteval-api";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
+import { TrashIcon } from "@/components/ui/icons";
 
-// 汇总：均分取三维度总均值，通过率＝均分 >=3.5 的用例占比
-// （沿用参考资料里"数据生成质量评估"章节对 Pass Rate 阈值的约定）。不再按 agent 类型分组——
-// 当前只有单一 ReActAgent，按类型对比无意义。
-function summarizeResults(results: EvalResult[]) {
-  const scored = results
-    .filter((r) => r.score)
-    .map((r) => (r.score!.correctness + r.score!.completeness + r.score!.clarity) / 3);
-  const avg = scored.length ? scored.reduce((a, b) => a + b, 0) / scored.length : null;
-  const passRate = scored.length ? scored.filter((s) => s >= 3.5).length / scored.length : null;
-  return { avg, passRate, scored: scored.length, total: results.length };
+const EMPTY_WORKSPACE = JSON.stringify(
+  {
+    files: [],
+    databases: [],
+  },
+  null,
+  2
+);
+
+const EMPTY_FINAL_STATE = JSON.stringify(
+  {
+    files: [],
+    databases: [],
+    pages: [],
+  },
+  null,
+  2
+);
+
+function terms(value: string): string[] {
+  return value
+    .split(/[\n,，]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
 }
 
-function formatTimestamp(createdAt: string): string {
-  return createdAt.replace("T", " ").slice(0, 19);
+function optionalNumber(value: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new Error("数量必须是非负数字");
+  }
+  return Math.floor(parsed);
 }
 
-function formatLatency(latencyMs: number): string {
-  return `${(latencyMs / 1000).toFixed(1)}s`;
+function parseObject(value: string, label: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(value || "{}");
+    if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") {
+      throw new Error(`${label}必须是 JSON 对象`);
+    }
+    return parsed as Record<string, unknown>;
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("JSON 对象")) throw error;
+    throw new Error(`${label}不是有效 JSON`);
+  }
 }
 
-// 工具列：列出用到的工具（去重），有失败次数时附注；未用工具显示“—”。
-function formatTools(r: EvalResult): string {
-  const tools = r.tools_used ?? [];
-  if (tools.length === 0) return "—";
-  const failures = r.tool_failures ? `（${r.tool_failures} 失败）` : "";
-  return `${tools.join(", ")}${failures}`;
+function formatTime(value: string | null): string {
+  return value ? value.replace("T", " ").slice(0, 19) : "—";
 }
 
-// Token 单元：真实用量 + （有价目时）成本。
-function formatTokens(r: EvalResult): string {
-  return r.cost ? `${r.tokens_used} · $${r.cost.toFixed(4)}` : `${r.tokens_used}`;
+function statusLabel(status: AgentEvalRunSummary["status"]): string {
+  return {
+    queued: "排队中",
+    running: "运行中",
+    completed: "已完成",
+    failed: "失败",
+  }[status];
 }
 
-// 删除确认弹窗，沿用 DeleteTurnDialog 的模态范式（fixed 遮罩点关 + Esc 带 IME guard，
-// 默认焦点落在「取消」）；这里单独写一份而不是复用 DeleteTurnDialog，因为文案是评估记录专属的。
-function ConfirmDeleteRunDialog({
-  open,
-  busy,
-  onCancel,
-  onConfirm,
-}: {
-  open: boolean;
-  busy: boolean;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
-      if (e.key === "Escape") onCancel();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onCancel]);
-
-  if (!open) return null;
-
+function ReportView({ report }: { report: AgentEvalReport }) {
+  const stateChecks = report.final_state_score.checks;
+  const tokens = report.result.usage.total_tokens;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
-      <div className="absolute inset-0 bg-black/50" onClick={onCancel} aria-hidden="true" />
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="delete-eval-run-dialog-title"
-        aria-describedby="delete-eval-run-dialog-desc"
-        className="relative z-10 w-full max-w-sm rounded-2xl bg-surface p-5 shadow-2xl"
-      >
-        <h2 id="delete-eval-run-dialog-title" className="text-sm font-semibold">
-          删除这条评估记录？
-        </h2>
-        <p id="delete-eval-run-dialog-desc" className="mt-1.5 text-sm text-text-secondary">
-          将删除这次评估的全部结果，此操作不可撤销。
-        </p>
-        <div className="mt-4 flex justify-end gap-2">
-          <button
-            type="button"
-            autoFocus
-            onClick={onCancel}
-            className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar"
-          >
-            取消
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={busy}
-            className="rounded-lg bg-red-500 px-3 py-1.5 text-sm text-white hover:bg-red-600 disabled:opacity-40"
-          >
-            删除
-          </button>
+    <div className="space-y-4 border-t border-border p-4 text-sm">
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+        <Metric
+          label="最终回复"
+          value={report.score.passed ? "通过" : "失败"}
+          good={report.score.passed}
+        />
+        <Metric
+          label="工具轨迹"
+          value={report.tool_score.passed ? "通过" : "失败"}
+          detail={`${report.tool_score.call_count} 次 · ${report.tool_score.failure_count} 失败`}
+          good={report.tool_score.passed}
+        />
+        <Metric
+          label="终态断言"
+          value={report.final_state_score.passed ? "通过" : "失败"}
+          detail={`${stateChecks.length} 项`}
+          good={report.final_state_score.passed}
+        />
+        <Metric
+          label="耗时"
+          value={`${(report.result.latency_ms / 1000).toFixed(1)}s`}
+        />
+        <Metric
+          label="Token"
+          value={typeof tokens === "number" ? String(tokens) : "—"}
+        />
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <div className="rounded-lg border border-border p-3">
+          <h4 className="font-medium">执行证据</h4>
+          <dl className="mt-2 grid grid-cols-[120px_1fr] gap-y-1 text-xs">
+            <dt className="text-text-secondary">Session</dt>
+            <dd className="break-all font-mono">{report.result.session_id ?? "—"}</dd>
+            <dt className="text-text-secondary">模型</dt>
+            <dd>{report.manifest.model_name ?? "—"}</dd>
+            <dt className="text-text-secondary">轮次</dt>
+            <dd>{report.manifest.turn_count}</dd>
+            <dt className="text-text-secondary">Workspace</dt>
+            <dd>{report.manifest.workspace_enabled ? "已隔离" : "未启用"}</dd>
+            <dt className="text-text-secondary">OpenTalos</dt>
+            <dd className="truncate">{report.manifest.base_url}</dd>
+          </dl>
+          {report.result.error && (
+            <p className="mt-2 rounded bg-red-50 p-2 text-xs text-red-700">
+              {report.result.error}
+            </p>
+          )}
+        </div>
+        <div className="rounded-lg border border-border p-3">
+          <h4 className="font-medium">最终回复</h4>
+          <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded bg-sidebar p-2 text-xs">
+            {report.result.reply || "无回复"}
+          </pre>
         </div>
       </div>
+
+      {stateChecks.length > 0 && (
+        <div className="rounded-lg border border-border p-3">
+          <h4 className="font-medium">终态检查</h4>
+          <div className="mt-2 divide-y divide-border">
+            {stateChecks.map((check, index) => (
+              <div
+                key={`${check.kind}:${check.target}:${index}`}
+                className="grid gap-1 py-2 text-xs sm:grid-cols-[80px_1fr_auto]"
+              >
+                <span className="text-text-secondary">{check.kind}</span>
+                <span className="break-all font-mono">{check.target}</span>
+                <span className={check.passed ? "text-emerald-700" : "text-red-600"}>
+                  {check.passed ? "通过" : check.detail}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {report.tool_score.missing.length > 0 ||
+      report.tool_score.forbidden.length > 0 ? (
+        <p className="text-xs text-red-600">
+          工具断言失败
+          {report.tool_score.missing.length > 0
+            ? ` · 缺少 ${report.tool_score.missing.join("、")}`
+            : ""}
+          {report.tool_score.forbidden.length > 0
+            ? ` · 禁止 ${report.tool_score.forbidden.join("、")}`
+            : ""}
+        </p>
+      ) : null}
     </div>
   );
 }
 
-function ReportView({ results }: { results: EvalResult[] }) {
-  const summary = summarizeResults(results);
-  // 历史记录可能含多个 agent_type（收敛前 4 类型 × 用例）；多类型时重新显示 Agent 列，
-  // 否则四条同用例行看起来像重复。单一类型的新运行不显示该列。
-  const showAgent = new Set(results.map((r) => r.agent_type)).size > 1;
+function Metric({
+  label,
+  value,
+  detail,
+  good,
+}: {
+  label: string;
+  value: string;
+  detail?: string;
+  good?: boolean;
+}) {
   return (
-    <div>
-      <p className="mb-4 rounded-lg bg-gray-50 px-3 py-2 text-sm">
-        {summary.avg === null
-          ? "无有效评分"
-          : `均分 ${summary.avg.toFixed(1)} · 通过率 ${Math.round((summary.passRate ?? 0) * 100)}%（${summary.scored}/${summary.total} 条有评分）`}
+    <div className="rounded-lg bg-sidebar p-3">
+      <p className="text-xs text-text-secondary">{label}</p>
+      <p
+        className={`mt-1 font-medium ${
+          good === undefined ? "" : good ? "text-emerald-700" : "text-red-600"
+        }`}
+      >
+        {value}
       </p>
-      <table className="w-full text-left text-sm">
-        <thead>
-          <tr className="border-b border-border text-text-secondary">
-            <th className="py-1.5 pr-2">用例</th>
-            {showAgent && <th className="py-1.5 pr-2">Agent</th>}
-            <th className="py-1.5 pr-2">工具</th>
-            <th className="py-1.5 pr-2">正确性</th>
-            <th className="py-1.5 pr-2">完整性</th>
-            <th className="py-1.5 pr-2">清晰度</th>
-            <th className="py-1.5 pr-2">点评</th>
-            <th className="py-1.5 pr-2">耗时</th>
-            <th className="py-1.5 pr-2">Token 数</th>
-          </tr>
-        </thead>
-        <tbody>
-          {results.map((r) => (
-            <tr key={`${r.case_id}-${r.agent_type}`} className="border-b border-border align-top">
-              <td className="py-1.5 pr-2">{r.case_name}</td>
-              {showAgent && <td className="py-1.5 pr-2">{r.agent_type}</td>}
-              <td className="py-1.5 pr-2 text-text-secondary">{formatTools(r)}</td>
-              {r.error ? (
-                <td colSpan={4} className="py-1.5 pr-2 text-red-500">
-                  {r.error}
-                </td>
-              ) : r.score ? (
-                <>
-                  <td className="py-1.5 pr-2">{r.score.correctness}</td>
-                  <td className="py-1.5 pr-2">{r.score.completeness}</td>
-                  <td className="py-1.5 pr-2">{r.score.clarity}</td>
-                  <td className="py-1.5 pr-2">{r.score.comment}</td>
-                </>
-              ) : (
-                <td colSpan={4} className="py-1.5 pr-2 text-text-secondary">
-                  评分失败
-                </td>
-              )}
-              <td className="py-1.5 pr-2">{formatLatency(r.latency_ms)}</td>
-              <td className="py-1.5 pr-2">{formatTokens(r)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {detail && <p className="mt-1 text-xs text-text-secondary">{detail}</p>}
     </div>
   );
 }
 
 export default function EvalPage() {
-  const [cases, setCases] = useState<EvalCase[] | null>(null);
-  const [agentTypes, setAgentTypes] = useState<string[]>([]);
-  const [selectedCaseIds, setSelectedCaseIds] = useState<Set<string>>(new Set());
+  const [capabilities, setCapabilities] = useState<AgentEvalCapabilities | null>(
+    null
+  );
+  const [tasks, setTasks] = useState<AgentEvalTaskRecord[] | null>(null);
+  const [runs, setRuns] = useState<AgentEvalRunSummary[]>([]);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(new Set());
+  const [reports, setReports] = useState<Record<string, AgentEvalReport>>({});
+  const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
   const [name, setName] = useState("");
   const [instruction, setInstruction] = useState("");
-  const [expectedAnswer, setExpectedAnswer] = useState("");
-  const [running, setRunning] = useState(false);
-  const [runs, setRuns] = useState<EvalRun[] | null>(null);
-  const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
-  const [deletingRunId, setDeletingRunId] = useState<string | null>(null);
-  const [pendingDeleteRunId, setPendingDeleteRunId] = useState<string | null>(null);
-  const [historyError, setHistoryError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [contains, setContains] = useState("");
+  const [notContains, setNotContains] = useState("");
+  const [requiredTools, setRequiredTools] = useState("");
+  const [forbiddenTools, setForbiddenTools] = useState("");
+  const [maxCalls, setMaxCalls] = useState("");
+  const [maxFailures, setMaxFailures] = useState("0");
+  const [timeoutSeconds, setTimeoutSeconds] = useState("120");
+  const [workspaceJson, setWorkspaceJson] = useState(EMPTY_WORKSPACE);
+  const [finalStateJson, setFinalStateJson] = useState(EMPTY_FINAL_STATE);
 
-  const reloadRuns = useCallback(() => {
+  const loadAll = useCallback(async () => {
     setHistoryError(null);
-    listEvalRuns()
-      .then(setRuns)
-      .catch(() => setHistoryError("历史记录加载失败，请重试"));
+    try {
+      const [nextCapabilities, nextTasks, nextRuns] = await Promise.all([
+        getAgentEvalCapabilities(),
+        listAgentEvalTasks(),
+        listAgentEvalRuns(),
+      ]);
+      setCapabilities(nextCapabilities);
+      setTasks(nextTasks);
+      setRuns(nextRuns);
+      setSelectedTaskIds((current) =>
+        current.size
+          ? new Set(
+              [...current].filter((id) =>
+                nextTasks.some((item) => item.id === id)
+              )
+            )
+          : new Set(nextTasks.map((item) => item.id))
+      );
+    } catch (reason) {
+      setHistoryError(
+        reason instanceof Error ? reason.message : "评测服务连接失败"
+      );
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    listEvalCases()
-      .then((loaded) => {
-        setCases(loaded);
-        setSelectedCaseIds(new Set(loaded.map((c) => c.id)));
-      })
-      .catch(() => setCases([]));
-    fetchConfig()
-      .then((config) => {
-        setAgentTypes(config.agent_types);
-      })
-      .catch(() => undefined);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 挂载时拉历史记录（含错误态），与既有页面同范式
-    reloadRuns();
-  }, [reloadRuns]);
-
-  if (cases === null) return <PageSkeleton />;
-
-  const handleAddCase = async () => {
-    const trimmedInstruction = instruction.trim();
-    if (!trimmedInstruction) return;
-    const created = await createEvalCase(
-      name.trim() || trimmedInstruction.slice(0, 20),
-      trimmedInstruction,
-      expectedAnswer.trim() || null
-    );
-    setName("");
-    setInstruction("");
-    setExpectedAnswer("");
-    setCases((prev) => [...(prev ?? []), created]);
-    setSelectedCaseIds((prev) => new Set(prev).add(created.id));
-  };
-
-  const handleDeleteCase = async (id: string) => {
-    await deleteEvalCase(id);
-    setCases((prev) => prev?.filter((c) => c.id !== id) ?? null);
-    setSelectedCaseIds((prev) => {
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void loadAll();
     });
-  };
+    return () => {
+      active = false;
+    };
+  }, [loadAll]);
 
-  const toggleCase = (id: string) => {
-    setSelectedCaseIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
+  const activeRunCount = useMemo(
+    () =>
+      runs.filter((run) => run.status === "queued" || run.status === "running")
+        .length,
+    [runs]
+  );
 
-  const handleDeleteRun = async (id: string) => {
-    // deletingRunId 卡住按钮防止双击重复发请求：第二次点击此时已被 disabled 拦下，
-    // 不会对同一条已删记录再发一次 DELETE 而 404。
-    if (deletingRunId) return;
-    setDeletingRunId(id);
-    setHistoryError(null);
+  useEffect(() => {
+    if (!activeRunCount) return;
+    const timer = window.setInterval(() => {
+      void loadAll();
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [activeRunCount, loadAll]);
+
+  const reloadRuns = async () => {
     try {
-      await deleteEvalRun(id);
-      setRuns((prev) => prev?.filter((r) => r.id !== id) ?? null);
-      setExpandedRunId((prev) => (prev === id ? null : prev));
-    } catch (err) {
-      setHistoryError(err instanceof Error ? err.message : "删除失败");
+      setRuns(await listAgentEvalRuns());
+    } catch (reason) {
+      setHistoryError(
+        reason instanceof Error ? reason.message : "评估记录加载失败"
+      );
+    }
+  };
+
+  const handleCreate = async () => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const trimmedInstruction = instruction.trim();
+      if (!trimmedInstruction) throw new Error("任务指令不能为空");
+      const taskName = name.trim() || trimmedInstruction.slice(0, 32);
+      const workspace = parseObject(workspaceJson, "Workspace 配置");
+      const finalState = parseObject(finalStateJson, "终态断言");
+      const task: AgentEvalTask = {
+        schema_version: 1,
+        id: `eval-${Date.now().toString(36)}`,
+        name: taskName,
+        description: "",
+        turns: [{ content: trimmedInstruction }],
+        agent_id: null,
+        timeout_seconds: optionalNumber(timeoutSeconds) ?? 120,
+        expected_reply: {
+          contains: terms(contains),
+          not_contains: terms(notContains),
+          case_sensitive: false,
+        },
+        expected_tools: {
+          required_tools: terms(requiredTools),
+          forbidden_tools: terms(forbiddenTools),
+          max_calls: optionalNumber(maxCalls),
+          max_failures: optionalNumber(maxFailures),
+        },
+        workspace,
+        final_state: finalState,
+        metadata: { source: "web" },
+      };
+      const created = await createAgentEvalTask(task);
+      setTasks((current) => [created, ...(current ?? [])]);
+      setSelectedTaskIds((current) => new Set(current).add(created.id));
+      setName("");
+      setInstruction("");
+      setContains("");
+      setNotContains("");
+      setRequiredTools("");
+      setForbiddenTools("");
+      setNotice(`用例已保存：${created.name}`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "保存用例失败");
     } finally {
-      setDeletingRunId(null);
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async (task: AgentEvalTaskRecord) => {
+    if (!window.confirm("删除这个评测用例？")) return;
+    setBusy(true);
+    try {
+      await deleteAgentEvalTask(task.id);
+      setTasks((current) => current?.filter((item) => item.id !== task.id) ?? []);
+      setSelectedTaskIds((current) => {
+        const next = new Set(current);
+        next.delete(task.id);
+        return next;
+      });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "删除用例失败");
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleRun = async () => {
-    if (selectedCaseIds.size === 0 || agentTypes.length === 0) return;
-    setRunning(true);
+    if (!selectedTaskIds.size) {
+      setError("请至少选择一个用例");
+      return;
+    }
+    setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      const run = await runEval([...selectedCaseIds], agentTypes);
-      setRuns((prev) => [run, ...(prev ?? [])]);
-      setExpandedRunId(run.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "评估失败");
+      await Promise.all(
+        [...selectedTaskIds].map((id) => createAgentEvalRun(id))
+      );
+      await reloadRuns();
+      setNotice(`已提交 ${selectedTaskIds.size} 个评测任务`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "启动评估失败");
     } finally {
-      setRunning(false);
+      setBusy(false);
     }
   };
 
+  const toggleRun = async (run: AgentEvalRunSummary) => {
+    if (expandedRunId === run.id) {
+      setExpandedRunId(null);
+      return;
+    }
+    setExpandedRunId(run.id);
+    if (run.status !== "completed" || reports[run.id]) return;
+    try {
+      const report = await getAgentEvalReport(run.id);
+      setReports((current) => ({ ...current, [run.id]: report }));
+    } catch (reason) {
+      setHistoryError(
+        reason instanceof Error ? reason.message : "评测报告加载失败"
+      );
+    }
+  };
+
+  if (loading) return <PageSkeleton />;
+  if (!tasks) {
+    return (
+      <section className="p-6">
+        <ErrorState
+          message={historyError ?? "评测服务不可用"}
+          onRetry={() => void loadAll()}
+        />
+      </section>
+    );
+  }
+
   return (
-    <section className="p-6">
-
-      <div className="mb-6 rounded-xl border border-border bg-surface p-4">
-        <h2 className="mb-3 text-sm font-medium">测试用例</h2>
-        <div className="mb-3 flex flex-col gap-2 sm:flex-row">
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="名称（可选）"
-            aria-label="用例名称"
-            className="rounded-lg border border-border px-3 py-1.5 text-sm sm:w-40"
-          />
-          <input
-            value={instruction}
-            onChange={(e) => setInstruction(e.target.value)}
-            placeholder="任务指令"
-            aria-label="任务指令"
-            className="flex-1 rounded-lg border border-border px-3 py-1.5 text-sm"
-          />
-          <input
-            value={expectedAnswer}
-            onChange={(e) => setExpectedAnswer(e.target.value)}
-            placeholder="参考答案（可选）"
-            aria-label="参考答案"
-            className="rounded-lg border border-border px-3 py-1.5 text-sm sm:w-48"
-          />
-          <button
-            type="button"
-            onClick={() => void handleAddCase()}
-            className="rounded-lg bg-text px-3 py-1.5 text-sm font-medium text-white"
-          >
-            添加
-          </button>
+    <section className="space-y-5 p-6">
+      <div className="rounded-xl border border-border bg-surface p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-semibold">Agent 评估</h1>
+            <p className="mt-1 text-sm text-text-secondary">
+              通过独立 Inspect AI 评测服务执行真实 OpenTalos 任务。
+            </p>
+          </div>
+          <div className="text-right text-xs text-text-secondary">
+            <p>{AGENTEVAL_URL}</p>
+            <p>
+              Inspect AI {capabilities?.inspect_available ? "可用" : "未安装"} ·
+              并发 {capabilities?.max_concurrency ?? "—"}
+            </p>
+          </div>
         </div>
-
-        {cases.length === 0 ? (
-          <p className="text-sm text-text-secondary">还没有测试用例。</p>
-        ) : (
-          <ul className="space-y-1.5">
-            {cases.map((c) => (
-              <li key={c.id} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={selectedCaseIds.has(c.id)}
-                  onChange={() => toggleCase(c.id)}
-                  aria-label={`选择用例 ${c.name}`}
-                />
-                <span className="flex-1">
-                  <span className="font-medium">{c.name}</span>
-                  <span className="ml-2 text-text-secondary">{c.instruction}</span>
-                  {c.expected_answer && (
-                    <span className="ml-2 text-xs text-text-secondary">参考答案：{c.expected_answer}</span>
-                  )}
-                </span>
-                <button
-                  type="button"
-                  aria-label={`删除 ${c.name}`}
-                  onClick={() => void handleDeleteCase(c.id)}
-                  className="text-text-secondary hover:text-red-500"
-                >
-                  <TrashIcon width={14} height={14} />
-                </button>
-              </li>
-            ))}
-          </ul>
+        {historyError && (
+          <div className="mt-3">
+            <ErrorState message={historyError} onRetry={() => void loadAll()} />
+          </div>
+        )}
+        {notice && (
+          <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+            {notice}
+          </p>
+        )}
+        {error && (
+          <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+            {error}
+          </p>
         )}
       </div>
 
-      <div className="mb-6 rounded-xl border border-border bg-surface p-4">
+      <div className="rounded-xl border border-border bg-surface p-4">
+        <h2 className="text-sm font-medium">新建用例</h2>
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          <Input label="用例名称" value={name} onChange={setName} />
+          <Input
+            label="超时秒数"
+            value={timeoutSeconds}
+            onChange={setTimeoutSeconds}
+          />
+          <label className="text-sm md:col-span-2">
+            任务指令
+            <textarea
+              value={instruction}
+              onChange={(event) => setInstruction(event.target.value)}
+              rows={3}
+              placeholder="使用 {workspace} 表示隔离工作区路径"
+              className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2"
+            />
+          </label>
+          <Input
+            label="回复必须包含（逗号或换行）"
+            value={contains}
+            onChange={setContains}
+          />
+          <Input
+            label="回复禁止包含"
+            value={notContains}
+            onChange={setNotContains}
+          />
+          <Input
+            label="必须调用的工具"
+            value={requiredTools}
+            onChange={setRequiredTools}
+          />
+          <Input
+            label="禁止调用的工具"
+            value={forbiddenTools}
+            onChange={setForbiddenTools}
+          />
+          <Input
+            label="最大工具调用数"
+            value={maxCalls}
+            onChange={setMaxCalls}
+          />
+          <Input
+            label="最大工具失败数"
+            value={maxFailures}
+            onChange={setMaxFailures}
+          />
+        </div>
+        <details className="mt-3 rounded-lg border border-border p-3">
+          <summary className="cursor-pointer text-sm font-medium">
+            Workspace 与终态断言 JSON
+          </summary>
+          <div className="mt-3 grid gap-3 lg:grid-cols-2">
+            <label className="text-sm">
+              Workspace fixtures
+              <textarea
+                value={workspaceJson}
+                onChange={(event) => setWorkspaceJson(event.target.value)}
+                rows={12}
+                className="mt-1 w-full rounded-lg border border-border bg-sidebar p-3 font-mono text-xs"
+              />
+            </label>
+            <label className="text-sm">
+              Final state
+              <textarea
+                value={finalStateJson}
+                onChange={(event) => setFinalStateJson(event.target.value)}
+                rows={12}
+                className="mt-1 w-full rounded-lg border border-border bg-sidebar p-3 font-mono text-xs"
+              />
+            </label>
+          </div>
+          <p className="mt-2 text-xs text-text-secondary">
+            支持文件存在、内容、SHA-256，SQLite 只读查询，以及 loopback HTTP
+            页面标题/正文断言。
+          </p>
+        </details>
         <button
           type="button"
-          onClick={() => void handleRun()}
-          disabled={running || selectedCaseIds.size === 0 || agentTypes.length === 0}
-          className="rounded-lg bg-text px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          disabled={busy}
+          onClick={() => void handleCreate()}
+          className="mt-3 rounded-lg bg-text px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
-          {running ? "评估中…" : "开始评估"}
+          保存用例
         </button>
-        <span className="ml-3 text-xs text-text-secondary">对选中的用例各跑一轮真实对话，再由 LLM 裁判打分</span>
-        {error && <p className="mt-2 text-xs text-red-500">{error}</p>}
       </div>
 
       <div className="rounded-xl border border-border bg-surface p-4">
-        <h2 className="mb-3 text-sm font-medium">历史评估记录</h2>
-        {historyError && <ErrorState message={historyError} onRetry={reloadRuns} />}
-        {!runs || runs.length === 0 ? (
-          <p className="text-sm text-text-secondary">还没有评估记录，运行一次评估后会显示在这里。</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-medium">测试用例</h2>
+          <span className="text-xs text-text-secondary">
+            已选择 {selectedTaskIds.size} / {tasks.length}
+          </span>
+        </div>
+        {tasks.length === 0 ? (
+          <p className="mt-3 text-sm text-text-secondary">还没有测试用例。</p>
         ) : (
-          <ul className="space-y-2">
-            {runs.map((run) => {
-              const expanded = expandedRunId === run.id;
-              // 历史多类型批次：头部标出类型，否则“共 N 条结果”里看不出为何重复。
-              const types = [...new Set(run.results.map((r) => r.agent_type))];
+          <ul className="mt-3 divide-y divide-border">
+            {tasks.map((record) => {
+              const task = record.task;
+              const hasWorkspace =
+                task.workspace &&
+                Object.values(task.workspace).some(
+                  (value) => Array.isArray(value) && value.length > 0
+                );
+              const hasFinalState =
+                task.final_state &&
+                Object.values(task.final_state).some(
+                  (value) => Array.isArray(value) && value.length > 0
+                );
               return (
-                <li key={run.id} className="rounded-lg border border-border">
-                  <div className="flex items-center gap-2 px-3 py-2 text-sm">
-                    <button
-                      type="button"
-                      onClick={() => setExpandedRunId(expanded ? null : run.id)}
-                      className="flex flex-1 items-center justify-between text-left"
-                    >
-                      <span>
-                        <span className="font-medium">{formatTimestamp(run.created_at)}</span>
-                        <span className="ml-2 text-text-secondary">
-                          {types.length > 1 ? `${types.join("、")} · ` : ""}共 {run.results.length} 条结果
-                        </span>
-                      </span>
-                      <span className="text-text-secondary">{expanded ? "收起" : "展开"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`删除 ${formatTimestamp(run.created_at)} 的评估记录`}
-                      onClick={() => setPendingDeleteRunId(run.id)}
-                      disabled={deletingRunId === run.id}
-                      className="text-text-secondary hover:text-red-500 disabled:opacity-50"
-                    >
-                      <TrashIcon width={14} height={14} />
-                    </button>
+                <li
+                  key={record.id}
+                  className="flex items-start gap-3 py-3 text-sm"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedTaskIds.has(record.id)}
+                    onChange={() =>
+                      setSelectedTaskIds((current) => {
+                        const next = new Set(current);
+                        if (next.has(record.id)) next.delete(record.id);
+                        else next.add(record.id);
+                        return next;
+                      })
+                    }
+                    aria-label={`选择用例 ${record.name}`}
+                    className="mt-1"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium">{record.name}</p>
+                    <p className="mt-1 line-clamp-2 text-text-secondary">
+                      {task.turns.map((turn) => turn.content).join(" → ")}
+                    </p>
+                    <p className="mt-1 flex flex-wrap gap-1.5 text-xs text-text-secondary">
+                      <span>{task.turns.length} 轮</span>
+                      {hasWorkspace && <span>Workspace</span>}
+                      {hasFinalState && <span>终态断言</span>}
+                    </p>
                   </div>
-                  {expanded && (
-                    <div className="border-t border-border p-3">
-                      <ReportView results={run.results} />
-                    </div>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete(record)}
+                    disabled={busy}
+                    aria-label={`删除用例 ${record.name}`}
+                    className="text-text-secondary hover:text-red-500"
+                  >
+                    <TrashIcon width={14} height={14} />
+                  </button>
                 </li>
               );
             })}
           </ul>
         )}
+        <button
+          type="button"
+          disabled={busy || selectedTaskIds.size === 0}
+          onClick={() => void handleRun()}
+          className="mt-3 rounded-lg bg-text px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+        >
+          {busy ? "提交中…" : "运行所选用例"}
+        </button>
       </div>
 
-      <ConfirmDeleteRunDialog
-        open={pendingDeleteRunId !== null}
-        busy={deletingRunId !== null}
-        onCancel={() => setPendingDeleteRunId(null)}
-        onConfirm={() => {
-          const id = pendingDeleteRunId;
-          setPendingDeleteRunId(null);
-          if (id) void handleDeleteRun(id);
-        }}
-      />
+      <div className="rounded-xl border border-border bg-surface p-4">
+        <h2 className="text-sm font-medium">评估记录</h2>
+        {runs.length === 0 ? (
+          <p className="mt-3 text-sm text-text-secondary">
+            还没有评估记录，运行一次评估后会显示在这里。
+          </p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {runs.map((run) => (
+              <li key={run.id} className="rounded-lg border border-border">
+                <button
+                  type="button"
+                  onClick={() => void toggleRun(run)}
+                  className="flex w-full flex-wrap items-center gap-2 px-3 py-2 text-left text-sm"
+                >
+                  <span className="min-w-0 flex-1 truncate font-medium">
+                    {run.task_name}
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs ${
+                      run.status === "failed"
+                        ? "bg-red-500/10 text-red-700"
+                        : run.status === "completed"
+                          ? "bg-emerald-500/10 text-emerald-700"
+                          : "bg-amber-500/10 text-amber-700"
+                    }`}
+                  >
+                    {statusLabel(run.status)}
+                  </span>
+                  <span className="text-xs text-text-secondary">
+                    {formatTime(run.created_at)}
+                  </span>
+                </button>
+                {run.error && (
+                  <p className="border-t border-border px-3 py-2 text-xs text-red-600">
+                    {run.error}
+                  </p>
+                )}
+                {expandedRunId === run.id && reports[run.id] && (
+                  <ReportView report={reports[run.id]} />
+                )}
+                {expandedRunId === run.id && !reports[run.id] && (
+                  <p className="border-t border-border px-3 py-3 text-xs text-text-secondary">
+                    正在加载报告或任务尚未完成。
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
+  );
+}
+
+function Input({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="text-sm">
+      {label}
+      <input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2"
+      />
+    </label>
   );
 }

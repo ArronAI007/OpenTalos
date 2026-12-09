@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from .client import OpenTalosClient
-from .domain import AgentTurnResult, EvalTask
-from .runner import score_run
+from .domain import AgentTurnResult, EvalRun, EvalTask, FinalStateScore
+from .runner import EvalRunner, score_run
 
 
 def inspect_available() -> bool:
@@ -74,12 +74,8 @@ def open_talos_solver(*, base_url: str):
     async def solve(state: TaskState, _generate: Generate) -> TaskState:
         task = task_from_state(state)
         async with OpenTalosClient(base_url) as client:
-            result = await client.run_turns(
-                [turn.content for turn in task.turns],
-                agent_id=task.agent_id,
-                timeout_seconds=task.timeout_seconds,
-            )
-        apply_run_to_state(state, task, result)
+            run = await EvalRunner(client).run(task)
+        apply_eval_run_to_state(state, task, run)
         return state
 
     return solve
@@ -104,11 +100,27 @@ def open_talos_scorer():
                 reason="scoring_failed",
                 explanation=f"invalid OpenTalos run metadata: {error}",
             )
+        final_state_score = FinalStateScore()
+        raw_eval_run = state.metadata.get("opentalos_eval_run")
+        if isinstance(raw_eval_run, dict):
+            try:
+                final_state_score = EvalRun.model_validate(raw_eval_run).final_state_score
+            except ValueError as error:
+                return Score(
+                    value=0,
+                    reason="scoring_failed",
+                    explanation=f"invalid OpenTalos evaluation metadata: {error}",
+                )
         reply_score, tool_score = score_run(task, result)
-        passed = reply_score.passed and tool_score.passed
+        passed = (
+            reply_score.passed
+            and tool_score.passed
+            and final_state_score.passed
+        )
         details = {
             "reply": reply_score.model_dump(mode="json"),
             "tools": tool_score.model_dump(mode="json"),
+            "final_state": final_state_score.model_dump(mode="json"),
             "session_id": result.session_id,
             "status": result.status,
             "turns": len(result.turns),
@@ -164,6 +176,15 @@ def apply_run_to_state(
         total_tokens=_int_usage(result.usage.get("total_tokens")),
         total_cost=_float_usage(result.usage.get("cost")),
     )
+
+
+def apply_eval_run_to_state(
+    state: TaskState,
+    task: EvalTask,
+    run: EvalRun,
+) -> None:
+    apply_run_to_state(state, task, run.result)
+    state.metadata["opentalos_eval_run"] = run.model_dump(mode="json")
 
 
 def run_inspect_eval(

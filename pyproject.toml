@@ -25,6 +25,7 @@ dependencies = [
 # Global shortcuts need a native hook; without this extra the settings UI shows
 # the capability as unavailable instead of pretending it works (015 T001).
 desktop = ["pynput>=1.7"]
+eval = ["inspect-ai>=0.3.296,<0.4"]
 
 [dependency-groups]
 dev = [

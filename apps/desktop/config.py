@@ -38,6 +38,7 @@ class DesktopConfig:
     frozen: bool
     api_port: int
     gateway_port: int
+    agent_eval_port: int
     web_port: int
     host: str
     web_mode: str
@@ -70,6 +71,7 @@ class DesktopConfig:
         )
         api_port = _read_int(source, "API_PORT", 8400)
         gateway_port = _read_int(source, "GATEWAY_PORT", 3421)
+        agent_eval_port = _read_int(source, "AGENTEVAL_PORT", 8440)
         web_port = _read_int(source, "WEB_PORT", 3010)
         host = source.get("OPENTALOS_DESKTOP_HOST", "127.0.0.1")
 
@@ -83,7 +85,12 @@ class DesktopConfig:
         # API port therefore requires the dev server so the URL is not stale.
         web_mode = "start" if frozen else (
             "start"
-            if requested_mode == "auto" and has_build and api_port == 8400
+            if (
+                requested_mode == "auto"
+                and has_build
+                and api_port == 8400
+                and agent_eval_port == 8440
+            )
             else "dev"
             if requested_mode == "auto"
             else requested_mode
@@ -96,6 +103,7 @@ class DesktopConfig:
             frozen=frozen,
             api_port=api_port,
             gateway_port=gateway_port,
+            agent_eval_port=agent_eval_port,
             web_port=web_port,
             host=host,
             web_mode=web_mode,
@@ -116,6 +124,10 @@ class DesktopConfig:
     @property
     def gateway_url(self) -> str:
         return f"http://{self.host}:{self.gateway_port}"
+
+    @property
+    def agent_eval_url(self) -> str:
+        return f"http://{self.host}:{self.agent_eval_port}"
 
     @property
     def web_executable(self) -> Path:
@@ -204,6 +216,28 @@ class DesktopConfig:
             str(self.gateway_port),
         )
 
+    def agent_eval_command(self) -> tuple[str, ...]:
+        if self.frozen:
+            return (
+                sys.executable,
+                "--internal-service",
+                "agenteval",
+                "--host",
+                self.host,
+                "--port",
+                str(self.agent_eval_port),
+            )
+        return (
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "agenteval.service:app",
+            "--host",
+            self.host,
+            "--port",
+            str(self.agent_eval_port),
+        )
+
     def api_environment(self) -> dict[str, str]:
         environment = os.environ.copy()
         pythonpath = str(self.root / "packages")
@@ -231,6 +265,7 @@ class DesktopConfig:
         environment["OPENTALOS_DATA_DIR"] = str(self.data_dir)
         environment["OPENTALOS_RESOURCE_ROOT"] = str(self.resource_root)
         environment.setdefault("NEXT_PUBLIC_AGENTRL_URL", "http://localhost:8420")
+        environment["NEXT_PUBLIC_AGENTEVAL_URL"] = self.agent_eval_url
         environment.setdefault("NEXT_PUBLIC_DEEPRESEARCH_URL", "http://localhost:8441")
         return environment
 
@@ -248,7 +283,24 @@ class DesktopConfig:
         environment["OPENTALOS_RESOURCE_ROOT"] = str(self.resource_root)
         return environment
 
-    def services(self) -> tuple[ServiceSpec, ServiceSpec, ServiceSpec]:
+    def agent_eval_environment(self) -> dict[str, str]:
+        environment = os.environ.copy()
+        if not self.frozen:
+            project_path = str(self.root / "agenteval")
+            current = environment.get("PYTHONPATH")
+            environment["PYTHONPATH"] = (
+                f"{project_path}{os.pathsep}{current}" if current else project_path
+            )
+        environment["OPENTALOS_BASE_URL"] = self.api_url
+        environment["OPENTALOS_EVAL_DATA_DIR"] = str(self.data_dir / "agent-eval")
+        environment["OPENTALOS_EVAL_HOST"] = self.host
+        environment["OPENTALOS_EVAL_PORT"] = str(self.agent_eval_port)
+        environment["CORS_ORIGINS"] = ",".join(
+            (self.web_url, f"http://localhost:{self.web_port}")
+        )
+        return environment
+
+    def services(self) -> tuple[ServiceSpec, ...]:
         return (
             ServiceSpec(
                 name="api",
@@ -265,6 +317,15 @@ class DesktopConfig:
                 cwd=self.root,
                 environment=self.gateway_environment(),
                 health_url=f"{self.gateway_url}/health",
+                expect_json=True,
+                startup_timeout=self.startup_timeout,
+            ),
+            ServiceSpec(
+                name="agenteval",
+                command=self.agent_eval_command(),
+                cwd=self.root,
+                environment=self.agent_eval_environment(),
+                health_url=f"{self.agent_eval_url}/health",
                 expect_json=True,
                 startup_timeout=self.startup_timeout,
             ),

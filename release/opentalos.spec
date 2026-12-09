@@ -1,16 +1,18 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 from pathlib import Path
+import importlib.util
 import os
 import sys
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 repo_root = Path(os.environ.get("OPENTALOS_REPO_ROOT", ".")).resolve()
 resources = Path(os.environ["OPENTALOS_RELEASE_RESOURCES"]).resolve()
 icon_dir = repo_root / "assets" / "icon"
-sys.path.insert(0, str(repo_root / "packages"))
 sys.path.insert(0, str(repo_root))
+sys.path.insert(0, str(repo_root / "packages"))
+sys.path.insert(0, str(repo_root / "agenteval"))
 
 hiddenimports = []
 for package in (
@@ -35,8 +37,14 @@ for package in (
     "observability",
     "sandbox",
     "context",
+    "agenteval",
 ):
     hiddenimports += collect_submodules(package)
+if importlib.util.find_spec("inspect_ai") is not None:
+    hiddenimports += collect_submodules("inspect_ai")
+    inspect_datas = collect_data_files("inspect_ai")
+else:
+    inspect_datas = []
 hiddenimports += [
     "zstandard",
     "zstandard.backend_c",
@@ -52,6 +60,8 @@ hiddenimports += [
     "model_control",
     "agent_platform_routes",
     "m7_routes",
+    "agenteval.service",
+    "agenteval.service_runner",
     "uvicorn.logging",
     "uvicorn.loops.auto",
     "uvicorn.protocols.http.auto",
@@ -66,10 +76,12 @@ datas = [
     (str(resources / "LICENSE"), "."),
     (str(resources / "THIRD_PARTY_NOTICES.md"), "."),
 ]
+datas += inspect_datas
 
 a = Analysis(
     [str(repo_root / "apps" / "desktop" / "main.py")],
     pathex=[
+        str(repo_root / "agenteval"),
         str(repo_root),
         str(repo_root / "packages"),
         str(repo_root / "apps" / "api"),

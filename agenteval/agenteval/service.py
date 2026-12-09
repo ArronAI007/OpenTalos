@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import os
+import sqlite3
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -13,7 +14,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from .client import OpenTalosClient
 from .domain import EvalRun, EvalTask
@@ -42,7 +43,14 @@ class ServiceSettings:
 
 
 class CreateEvaluationRunRequest(BaseModel):
-    task: EvalTask
+    task: EvalTask | None = None
+    task_id: str | None = None
+
+    @model_validator(mode="after")
+    def exactly_one_task_source(self) -> "CreateEvaluationRunRequest":
+        if (self.task is None) == (self.task_id is None):
+            raise ValueError("provide exactly one of task or task_id")
+        return self
 
 
 class CapabilitiesResponse(BaseModel):
@@ -154,7 +162,36 @@ def create_app(
 
     @app.post("/evaluation-runs", status_code=202)
     async def create_run(request: CreateEvaluationRunRequest) -> dict[str, Any]:
-        return evaluation.create_run(request.task)
+        task = request.task
+        if task is None:
+            stored = evaluation.store.get_task(str(request.task_id))
+            if stored is None:
+                raise HTTPException(404, "evaluation task not found")
+            task = EvalTask.model_validate(stored["task"])
+        return evaluation.create_run(task)
+
+    @app.post("/evaluation-tasks", status_code=201)
+    async def create_task(task: EvalTask) -> dict[str, Any]:
+        try:
+            return evaluation.store.create_task(task)
+        except sqlite3.IntegrityError as error:
+            raise HTTPException(409, "evaluation task already exists") from error
+
+    @app.get("/evaluation-tasks")
+    async def list_tasks() -> dict[str, Any]:
+        return {"tasks": evaluation.store.list_tasks()}
+
+    @app.get("/evaluation-tasks/{task_id}")
+    async def get_task(task_id: str) -> dict[str, Any]:
+        task = evaluation.store.get_task(task_id)
+        if task is None:
+            raise HTTPException(404, "evaluation task not found")
+        return task
+
+    @app.delete("/evaluation-tasks/{task_id}", status_code=204)
+    async def delete_task(task_id: str) -> None:
+        if not evaluation.store.delete_task(task_id):
+            raise HTTPException(404, "evaluation task not found")
 
     @app.get("/evaluation-runs")
     async def list_runs(

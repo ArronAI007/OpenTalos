@@ -1,0 +1,99 @@
+name: Agent Evaluation
+
+on:
+  pull_request:
+    paths:
+      - "agenteval/**"
+      - "apps/web/app/eval/**"
+      - "apps/web/lib/agenteval-api.ts"
+      - "apps/desktop/config.py"
+      - "apps/desktop/main.py"
+      - "release/opentalos.spec"
+      - "scripts/build_release.py"
+      - "scripts/start.sh"
+      - "pyproject.toml"
+      - "uv.lock"
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Public benchmark suite name
+        required: false
+        default: public
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pr-smoke:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.3.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - run: uv sync
+      - run: uv sync --directory agenteval --extra inspect
+      - run: pnpm -C apps/web install --frozen-lockfile
+      - run: bash agenteval/scripts/ci.sh pr
+      - run: apps/web/node_modules/.bin/tsc --noEmit -p apps/web/tsconfig.json
+
+  nightly:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.3.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - run: uv sync
+      - run: uv sync --directory agenteval --extra inspect
+      - run: uv sync --directory agentrl
+      - run: pnpm -C apps/web install --frozen-lockfile
+      - run: bash agenteval/scripts/ci.sh nightly
+
+  public-benchmark:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      vars.AGENTEVAL_BENCHMARK_COMMAND != '' &&
+      vars.OPENTALOS_EVAL_BASE_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --directory agenteval --extra inspect
+      - name: Run normalized public benchmark adapter
+        env:
+          AGENTEVAL_BENCHMARK_COMMAND: ${{ vars.AGENTEVAL_BENCHMARK_COMMAND }}
+          AGENTEVAL_BENCHMARK_DATA: ${{ vars.AGENTEVAL_BENCHMARK_DATA }}
+          AGENTEVAL_BENCHMARK_SUITE: ${{ inputs.suite }}
+          AGENTEVAL_BENCHMARK_LIMIT: ${{ vars.AGENTEVAL_BENCHMARK_LIMIT || '20' }}
+          OPENTALOS_EVAL_BASE_URL: ${{ vars.OPENTALOS_EVAL_BASE_URL }}
+        run: bash agenteval/scripts/ci.sh benchmark

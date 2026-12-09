@@ -16,11 +16,18 @@ from agenteval.client import OpenTalosClient  # noqa: E402
 from agenteval.cli import _inspect_passed  # noqa: E402
 from agenteval.domain import (  # noqa: E402
     AgentTurnResult,
+    EvalRun,
+    EvalRunManifest,
     EvalTask,
+    FinalStateScore,
+    ReplyScore,
+    StateCheckResult,
     ToolCallSummary,
+    ToolScore,
     TurnResult,
 )
 from agenteval.inspect_adapter import (  # noqa: E402
+    apply_eval_run_to_state,
     apply_run_to_state,
     build_inspect_task,
     open_talos_scorer,
@@ -145,3 +152,37 @@ def test_inspect_cli_requires_a_passing_sample_score() -> None:
     assert _inspect_passed([passing]) is True
     assert _inspect_passed([failing]) is False
     assert _inspect_passed([]) is False
+
+
+async def test_inspect_scorer_fails_on_failed_final_state() -> None:
+    task = _task()
+    state = _state(task)
+    result = _result()
+    run = EvalRun(
+        manifest=EvalRunManifest(
+            task_id=task.id,
+            task_name=task.name,
+            task_schema_version=1,
+            base_url="http://opentalos.test",
+        ),
+        result=result,
+        score=ReplyScore(passed=True),
+        tool_score=ToolScore(passed=True, call_count=1),
+        final_state_score=FinalStateScore(
+            passed=False,
+            checks=[
+                StateCheckResult(
+                    kind="file",
+                    target="result.txt",
+                    passed=False,
+                    detail="missing",
+                )
+            ],
+        ),
+    )
+    apply_eval_run_to_state(state, task, run)
+
+    score = await open_talos_scorer()(state, Target(""))
+
+    assert score.value == 0
+    assert score.metadata["final_state"]["passed"] is False
