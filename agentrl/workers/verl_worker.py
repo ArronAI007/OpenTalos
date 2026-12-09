@@ -27,6 +27,7 @@ from domain import Episode
 
 
 TERMINAL_STATUSES = {"completed", "failed", "cancelled"}
+BACKEND_LABELS = {"verl": "verl", "areal": "AReaL"}
 
 
 def _env(name: str, default: str | None = None) -> str | None:
@@ -41,18 +42,25 @@ class WorkerConfig:
     allow_simulation: bool = False
     token: str | None = None
     max_dataset_bytes: int = 2 * 1024 * 1024 * 1024
+    backend_id: str = "verl"
 
     @classmethod
-    def from_env(cls) -> "WorkerConfig":
-        raw_command = _env("AGENTRL_VERL_COMMAND")
+    def from_env(cls, backend_id: str = "verl") -> "WorkerConfig":
+        prefix = backend_id.upper()
+        raw_command = _env(f"AGENTRL_{prefix}_COMMAND")
         return cls(
-            data_dir=Path(_env("AGENTRL_VERL_WORKER_DATA_DIR") or ".data/verl-worker"),
-            command=tuple(shlex.split(raw_command)) if raw_command else (),
-            allow_simulation=_env("AGENTRL_VERL_ALLOW_SIMULATION") == "1",
-            token=_env("AGENTRL_VERL_WORKER_TOKEN"),
-            max_dataset_bytes=int(
-                _env("AGENTRL_VERL_MAX_DATASET_BYTES") or str(2 * 1024 * 1024 * 1024)
+            data_dir=Path(
+                _env(f"AGENTRL_{prefix}_WORKER_DATA_DIR")
+                or f".data/{backend_id}-worker"
             ),
+            command=tuple(shlex.split(raw_command)) if raw_command else (),
+            allow_simulation=_env(f"AGENTRL_{prefix}_ALLOW_SIMULATION") == "1",
+            token=_env(f"AGENTRL_{prefix}_WORKER_TOKEN"),
+            max_dataset_bytes=int(
+                _env(f"AGENTRL_{prefix}_MAX_DATASET_BYTES")
+                or str(2 * 1024 * 1024 * 1024)
+            ),
+            backend_id=backend_id,
         )
 
 
@@ -98,10 +106,12 @@ class VerlWorker:
         *,
         runner: Callable[[WorkerJob], dict[str, Any]] | None = None,
     ) -> None:
+        if config.backend_id not in BACKEND_LABELS:
+            raise ValueError(f"unsupported training backend: {config.backend_id}")
         if not config.command and not config.allow_simulation and runner is None:
             raise ValueError(
-                "set AGENTRL_VERL_COMMAND or explicitly enable "
-                "AGENTRL_VERL_ALLOW_SIMULATION=1"
+                f"set AGENTRL_{config.backend_id.upper()}_COMMAND or explicitly "
+                f"enable AGENTRL_{config.backend_id.upper()}_ALLOW_SIMULATION=1"
             )
         self.config = config
         self.config.data_dir.mkdir(parents=True, exist_ok=True)
@@ -122,16 +132,20 @@ class VerlWorker:
             )
         return {
             "status": "ok",
-            "backend": "verl",
+            "backend": self.config.backend_id,
             "mode": self.mode,
             "active_jobs": active,
+            "artifact_contract": "content-addressed-sha256",
+            "cancel": True,
         }
 
     def submit(self, request: WorkerJobRequest) -> dict[str, Any]:
         if request.job_schema != "opentalos-agentrl-job-v1":
             raise ValueError("unsupported job schema")
-        if request.backend != "verl":
-            raise ValueError("this worker only accepts verl jobs")
+        if request.backend != self.config.backend_id:
+            raise ValueError(
+                f"this worker only accepts {self.config.backend_id} jobs"
+            )
         dataset_path = Path(request.dataset_path)
         if not dataset_path.is_file():
             raise ValueError("dataset_path is not a readable file")
@@ -145,7 +159,7 @@ class VerlWorker:
             dataset_path, expected_digest=digest
         )
 
-        worker_id = f"verl-{uuid.uuid4().hex}"
+        worker_id = f"{self.config.backend_id}-{uuid.uuid4().hex}"
         work_dir = self.config.data_dir / "jobs" / worker_id
         output_dir = work_dir / "output"
         work_dir.mkdir(parents=True, exist_ok=False)
@@ -170,7 +184,7 @@ class VerlWorker:
             target=self._run,
             args=(job, episode_count, step_count, mean_reward),
             daemon=True,
-            name=f"agentrl-verl-{worker_id}",
+            name=f"agentrl-{self.config.backend_id}-{worker_id}",
         )
         thread.start()
         return job.public()
@@ -217,6 +231,15 @@ class VerlWorker:
                 "dataset_step_count": step_count,
                 "dataset_mean_reward": mean_reward,
             }
+            if self.config.backend_id == "areal":
+                job.metrics.update(
+                    {
+                        "policy_lag": 0.0,
+                        "stale_rollout_ratio": 0.0,
+                        "queue_depth": 0,
+                        "environment_failures": 0,
+                    }
+                )
         try:
             if self._runner is not None:
                 result = self._runner(job)
@@ -296,6 +319,7 @@ class VerlWorker:
             artifact_path,
             {
                 "simulated": True,
+                "backend": self.config.backend_id,
                 "model": job.request.model,
                 "algorithm": job.request.algorithm,
                 "dataset_episode_count": episode_count,
@@ -355,7 +379,8 @@ def create_app(
     worker: VerlWorker | None = None,
 ) -> FastAPI:
     worker = worker or VerlWorker(config or WorkerConfig.from_env())
-    app = FastAPI(title="OpenTalos verl Worker")
+    label = BACKEND_LABELS.get(worker.config.backend_id, worker.config.backend_id)
+    app = FastAPI(title=f"OpenTalos {label} Worker")
     app.state.worker = worker
 
     def authorize(authorization: str | None) -> None:
@@ -441,7 +466,7 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
 def main() -> None:
     import uvicorn
 
-    config = WorkerConfig.from_env()
+    config = WorkerConfig.from_env("verl")
     uvicorn.run(
         create_app(config=config),
         host=_env("AGENTRL_VERL_WORKER_HOST") or "127.0.0.1",

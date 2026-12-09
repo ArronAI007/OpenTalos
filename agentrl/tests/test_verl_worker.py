@@ -1,12 +1,14 @@
 import asyncio
 import hashlib
 import json
+import sys
 import time
 from pathlib import Path
 
 import httpx
 
 from domain import Episode, TraceStep
+from workers.areal_worker import ArealWorker, create_app as create_areal_app
 from workers.verl_worker import VerlWorker, WorkerConfig, create_app
 
 
@@ -128,3 +130,68 @@ async def test_worker_cancel_marks_job_cancelled(tmp_path: Path) -> None:
         time.sleep(0.05)
         final = await client.get(f"/jobs/{job_id}", headers=headers)
         assert final.json()["status"] == "cancelled"
+
+
+async def test_areal_worker_reports_async_metrics(tmp_path: Path) -> None:
+    dataset, digest = _dataset(tmp_path)
+    worker = ArealWorker(
+        WorkerConfig(
+            data_dir=tmp_path / "areal-worker",
+            allow_simulation=True,
+            backend_id="areal",
+        )
+    )
+    app = create_areal_app(worker=worker)
+    transport = httpx.ASGITransport(app=app)
+    request = _request(dataset, digest)
+    request["backend"] = "areal"
+    async with httpx.AsyncClient(transport=transport, base_url="http://areal") as client:
+        submitted = await client.post("/jobs", json=request)
+        assert submitted.status_code == 202
+        job_id = submitted.json()["id"]
+        for _ in range(100):
+            status = await client.get(f"/jobs/{job_id}")
+            if status.json()["status"] in {"completed", "failed"}:
+                break
+            await asyncio.sleep(0.01)
+        body = status.json()
+        assert body["status"] == "completed"
+        assert body["metrics"]["simulated"] is True
+        assert body["metrics"]["policy_lag"] == 0.0
+        assert body["metrics"]["queue_depth"] == 0
+
+
+async def test_areal_worker_command_runner_writes_artifact(tmp_path: Path) -> None:
+    dataset, digest = _dataset(tmp_path)
+    script = (
+        "import hashlib,json,pathlib,sys;"
+        "args=sys.argv;"
+        "out=pathlib.Path(args[args.index('--output-dir')+1]);"
+        "artifact=out/'policy.bin';artifact.write_bytes(b'policy');"
+        "sha=hashlib.sha256(b'policy').hexdigest();"
+        "(out/'result.json').write_text(json.dumps({'metrics':{'policy_lag':0.03},"
+        "'artifacts':[{'name':'policy','path':str(artifact),'sha256':sha}]}))"
+    )
+    worker = ArealWorker(
+        WorkerConfig(
+            data_dir=tmp_path / "areal-command-worker",
+            command=(sys.executable, "-c", script),
+            backend_id="areal",
+        )
+    )
+    app = create_areal_app(worker=worker)
+    transport = httpx.ASGITransport(app=app)
+    request = _request(dataset, digest)
+    request["backend"] = "areal"
+    async with httpx.AsyncClient(transport=transport, base_url="http://areal") as client:
+        submitted = await client.post("/jobs", json=request)
+        job_id = submitted.json()["id"]
+        for _ in range(200):
+            status = await client.get(f"/jobs/{job_id}")
+            if status.json()["status"] in {"completed", "failed"}:
+                break
+            await asyncio.sleep(0.01)
+        body = status.json()
+        assert body["status"] == "completed"
+        assert body["metrics"]["policy_lag"] == 0.03
+        assert body["artifacts"][0]["name"] == "policy"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 from typing import Any
@@ -24,7 +25,14 @@ from domain import (
     EvaluationJobRequest,
     EvaluationReleaseRequest,
     HarnessId,
+    RegressionGate,
     TrainingJobRequest,
+)
+from registry import (
+    ModelArtifactRegistry,
+    RegistryConflict,
+    RegistryError,
+    build_artifact_registry,
 )
 from security import redact_value, serialized_episode
 
@@ -45,6 +53,7 @@ class AgentRLControlPlane:
         harnesses: dict[str, Any] | None = None,
         backends: dict[str, Any] | None = None,
         evaluator: Any | None = None,
+        registry: ModelArtifactRegistry | None = None,
     ) -> None:
         self.store = store
         self.data_dir = Path(data_dir)
@@ -62,6 +71,7 @@ class AgentRLControlPlane:
             "areal": RemoteTrainingBackend("areal"),
         }
         self.evaluator = evaluator or RemoteEvaluationWorker()
+        self.registry = registry or build_artifact_registry(self.data_dir)
 
     def capabilities(self) -> CapabilitiesResponse:
         harnesses = [adapter.capability for adapter in self.harnesses.values()]
@@ -78,6 +88,7 @@ class AgentRLControlPlane:
             backends=backends,
             supported_pairs=supported_pairs,
             evaluation_worker=self.evaluator.capability,
+            model_registry=self.registry.capability,
         )
 
     def create_capture_run(self, request: CaptureRunRequest) -> dict[str, Any]:
@@ -194,6 +205,11 @@ class AgentRLControlPlane:
             "dataset_id": dataset["id"],
             "dataset_digest": dataset["digest"],
             "hyperparameters": redact_value(request.hyperparameters),
+            "auto_regression": (
+                redact_value(request.auto_regression.model_dump(mode="json"))
+                if request.auto_regression
+                else None
+            ),
         }
         job = self.store.create_training_job(
             dataset_id=dataset["id"],
@@ -230,7 +246,7 @@ class AgentRLControlPlane:
         if job is None:
             raise AgentRLControlError("training job not found", 404)
         if job["status"] in {"completed", "failed", "cancelled"}:
-            return job
+            return self._maybe_start_auto_regression(job)
         if not job.get("external_id"):
             return job
         backend = self.backends[job["backend"]]
@@ -243,7 +259,7 @@ class AgentRLControlPlane:
         status = response.get("status", job["status"])
         if status not in {"queued", "running", "completed", "failed", "cancelled"}:
             status = job["status"]
-        return self.store.update_training_job(
+        updated = self.store.update_training_job(
             job_id,
             status=status,
             metrics=response.get("metrics")
@@ -254,6 +270,7 @@ class AgentRLControlPlane:
             else job["artifacts"],
             error=str(response["error"]) if response.get("error") else None,
         ) or job
+        return self._maybe_start_auto_regression(updated)
 
     def list_training_jobs(self) -> list[dict[str, Any]]:
         jobs = self.store.list_training_jobs()
@@ -311,6 +328,7 @@ class AgentRLControlPlane:
             "candidate_model": request.candidate_model,
             "artifacts": artifacts,
             "hyperparameters": redact_value(request.hyperparameters),
+            "gate": request.gate.model_dump(mode="json"),
         }
         evaluation = self.store.create_evaluation(
             training_job_id=training_job["id"],
@@ -336,7 +354,7 @@ class AgentRLControlPlane:
         external_id = str(
             response.get("id") or response.get("evaluation_id") or evaluation["id"]
         )
-        return self.store.update_evaluation(
+        updated = self.store.update_evaluation(
             evaluation["id"],
             status=_worker_status(response.get("status"), "queued"),
             external_id=external_id,
@@ -350,13 +368,14 @@ class AgentRLControlPlane:
             if isinstance(response.get("artifacts"), list)
             else None,
         ) or evaluation
+        return self._apply_regression_gate(updated)
 
     def refresh_evaluation(self, evaluation_id: str) -> dict[str, Any]:
         evaluation = self.store.get_evaluation(evaluation_id)
         if evaluation is None:
             raise AgentRLControlError("evaluation not found", 404)
         if evaluation["status"] in {"completed", "failed", "cancelled"}:
-            return evaluation
+            return self._apply_regression_gate(evaluation)
         if not evaluation.get("external_id"):
             return evaluation
         try:
@@ -368,7 +387,7 @@ class AgentRLControlPlane:
         status = response.get("status", evaluation["status"])
         if status not in {"queued", "running", "completed", "failed", "cancelled"}:
             status = evaluation["status"]
-        return self.store.update_evaluation(
+        updated = self.store.update_evaluation(
             evaluation_id,
             status=status,
             metrics=response.get("metrics")
@@ -382,13 +401,18 @@ class AgentRLControlPlane:
             else evaluation["artifacts"],
             error=str(response["error"]) if response.get("error") else None,
         ) or evaluation
+        return self._apply_regression_gate(updated)
 
     def list_evaluations(self) -> list[dict[str, Any]]:
         evaluations = self.store.list_evaluations()
         return [
             self.refresh_evaluation(item["id"])
             if item["status"] in {"queued", "running"} and item.get("external_id")
-            else item
+            else (
+                self._apply_regression_gate(item)
+                if item["status"] == "completed"
+                else item
+            )
             for item in evaluations
         ]
 
@@ -412,7 +436,7 @@ class AgentRLControlPlane:
         evaluation_id: str,
         request: EvaluationReleaseRequest,
     ) -> dict[str, Any]:
-        evaluation = self.store.get_evaluation(evaluation_id)
+        evaluation = self.refresh_evaluation(evaluation_id)
         if evaluation is None:
             raise AgentRLControlError("evaluation not found", 404)
         if evaluation["status"] != "completed":
@@ -420,15 +444,183 @@ class AgentRLControlPlane:
                 "only a completed evaluation can change release status", 409
             )
         label = request.label.strip() if request.label else None
+        if request.status in {"approved", "released"}:
+            gate = evaluation.get("gates") or {}
+            if gate.get("passed") is not True:
+                raise AgentRLControlError(
+                    "regression gate has not passed: "
+                    + "; ".join(gate.get("reasons") or ["unknown gate failure"]),
+                    409,
+                )
         if request.status == "released" and not label:
             raise AgentRLControlError(
                 "release label is required when publishing an artifact", 400
             )
-        return self.store.update_evaluation_release(
+        if request.status != "released":
+            return self.store.update_evaluation_release(
+                evaluation_id,
+                status=request.status,
+                label=label,
+            ) or evaluation
+
+        existing = self.store.get_model_release(label or "")
+        if existing is not None:
+            if existing["evaluation_id"] != evaluation_id:
+                raise AgentRLControlError(
+                    f"release label already belongs to evaluation "
+                    f"{existing['evaluation_id']}",
+                    409,
+                )
+            updated = self.store.update_evaluation_release(
+                evaluation_id,
+                status="released",
+                label=label,
+            ) or evaluation
+            return {**updated, "model_release": existing}
+
+        training_job = self.store.get_training_job(evaluation["training_job_id"])
+        if training_job is None:
+            raise AgentRLControlError("training job not found", 404)
+        artifact = _publishable_artifact(training_job.get("artifacts"))
+        try:
+            published = self.registry.publish(
+                evaluation_id=evaluation_id,
+                label=label or "",
+                channel=request.channel,
+                artifact=artifact,
+                metadata={
+                    "training_job_id": evaluation["training_job_id"],
+                    "dataset_id": evaluation["dataset_id"],
+                    "harness": evaluation["harness"],
+                    "baseline_model": evaluation["baseline_model"],
+                    "candidate_model": evaluation["candidate_model"],
+                    "metrics": evaluation["metrics"],
+                    "gate": evaluation["gates"],
+                },
+            )
+        except RegistryConflict as error:
+            raise AgentRLControlError(str(error), 409) from error
+        except RegistryError as error:
+            raise AgentRLControlError(str(error), 409) from error
+
+        release = self.store.create_model_release(
+            evaluation_id=evaluation_id,
+            label=label or "",
+            registry=str(published.get("registry") or "unknown"),
+            revision=str(published.get("revision") or ""),
+            digest=str(
+                published.get("digest")
+                or (published.get("manifest") or {}).get("artifact", {}).get("sha256")
+                or ""
+            ),
+            artifact_name=str(artifact.get("name") or "artifact"),
+            channel=request.channel,
+            manifest=published,
+        )
+        updated = self.store.update_evaluation_release(
             evaluation_id,
-            status=request.status,
+            status="released",
             label=label,
         ) or evaluation
+        return {**updated, "model_release": release}
+
+    def list_model_releases(self) -> list[dict[str, Any]]:
+        return self.store.list_model_releases()
+
+    def activate_model_release(
+        self, label: str, channel: str
+    ) -> dict[str, Any]:
+        existing = self.store.get_model_release(label)
+        if existing is None:
+            raise AgentRLControlError("model release not found", 404)
+        try:
+            pointer = self.registry.activate(label, channel)
+        except RegistryError as error:
+            raise AgentRLControlError(str(error), 409) from error
+        released = self.store.activate_model_release(label, channel)
+        if released is None:
+            raise AgentRLControlError("model release activation failed", 500)
+        return {**released, "channel_pointer": pointer}
+
+    def verify_model_release(self, label: str) -> dict[str, Any]:
+        existing = self.store.get_model_release(label)
+        if existing is None:
+            raise AgentRLControlError("model release not found", 404)
+        try:
+            manifest = self.registry.verify(label)
+        except RegistryError as error:
+            raise AgentRLControlError(str(error), 409) from error
+        return {
+            "label": label,
+            "verified": True,
+            "digest": manifest.get("artifact", {}).get("sha256"),
+            "manifest": manifest,
+        }
+
+    def _apply_regression_gate(
+        self, evaluation: dict[str, Any]
+    ) -> dict[str, Any]:
+        if evaluation.get("status") != "completed":
+            return evaluation
+        raw_gate = evaluation.get("manifest", {}).get("gate") or {}
+        gate = RegressionGate.model_validate(raw_gate)
+        result = _regression_gate_result(
+            metrics=evaluation.get("metrics") or {},
+            cases=evaluation.get("cases") or [],
+            gate=gate,
+        )
+        return self.store.update_evaluation(
+            evaluation["id"], gates=result
+        ) or evaluation
+
+    def _maybe_start_auto_regression(
+        self, job: dict[str, Any]
+    ) -> dict[str, Any]:
+        if job.get("status") != "completed":
+            return job
+        config = job.get("manifest", {}).get("auto_regression")
+        if not isinstance(config, dict):
+            return job
+        if self.store.list_evaluations_for_training_job(job["id"]):
+            return job
+        request = EvaluationJobRequest(
+            name=f"auto-regression-{job['id'][:8]}",
+            training_job_id=job["id"],
+            baseline_model=str(config["baseline_model"]),
+            candidate_model=config.get("candidate_model"),
+            hyperparameters=config.get("hyperparameters") or {},
+            gate=RegressionGate.model_validate(config.get("gate") or {}),
+        )
+        try:
+            self.create_evaluation(request)
+        except AgentRLControlError as error:
+            if self.store.list_evaluations_for_training_job(job["id"]):
+                return self.store.get_training_job(job["id"]) or job
+            dataset_id = job["dataset_id"]
+            manifest = {
+                "schema": "opentalos-agentrl-eval-v1",
+                "harness": job["harness"],
+                "training_job_id": job["id"],
+                "baseline_model": request.baseline_model,
+                "candidate_model": request.candidate_model,
+                "gate": request.gate.model_dump(mode="json"),
+                "auto_regression": True,
+            }
+            evaluation = self.store.create_evaluation(
+                training_job_id=job["id"],
+                dataset_id=dataset_id,
+                harness=job["harness"],
+                name=request.name,
+                baseline_model=request.baseline_model,
+                candidate_model=request.candidate_model,
+                manifest=manifest,
+            )
+            self.store.update_evaluation(
+                evaluation["id"],
+                status="failed",
+                error=f"automatic regression failed: {error}",
+            )
+        return self.store.get_training_job(job["id"]) or job
 
     def _harness(self, harness: HarnessId):
         adapter = self.harnesses.get(harness)
@@ -449,6 +641,125 @@ def _worker_status(value: Any, fallback: str) -> str:
         if status in {"queued", "running", "completed", "failed", "cancelled"}
         else fallback
     )
+
+
+def _publishable_artifact(artifacts: Any) -> dict[str, Any]:
+    if not isinstance(artifacts, list):
+        raise AgentRLControlError("training job has no artifact inventory", 409)
+    rejected_simulated = False
+    for item in artifacts:
+        if not isinstance(item, dict):
+            continue
+        if item.get("simulated") is True:
+            rejected_simulated = True
+            continue
+        path = str(item.get("path") or "").strip()
+        digest = str(item.get("sha256") or "").strip()
+        if path and (len(digest) == 64 or Path(path).is_dir()):
+            return item
+    reason = (
+        "simulated training artifacts cannot be published"
+        if rejected_simulated
+        else "training job has no immutable artifact with path and sha256"
+    )
+    raise AgentRLControlError(reason, 409)
+
+
+def _regression_gate_result(
+    *,
+    metrics: dict[str, Any],
+    cases: list[Any],
+    gate: RegressionGate,
+) -> dict[str, Any]:
+    numeric_cases = [item for item in cases if isinstance(item, dict)]
+
+    def metric(name: str) -> float | None:
+        return _finite_number(metrics.get(name))
+
+    baseline = metric("baseline_reward")
+    candidate = metric("candidate_reward")
+    if baseline is None and numeric_cases:
+        values = [
+            value
+            for item in numeric_cases
+            if (value := _finite_number(item.get("baseline_reward"))) is not None
+        ]
+        baseline = sum(values) / len(values) if values else None
+    if candidate is None and numeric_cases:
+        values = [
+            value
+            for item in numeric_cases
+            if (value := _finite_number(item.get("candidate_reward"))) is not None
+        ]
+        candidate = sum(values) / len(values) if values else None
+    delta = metric("delta")
+    if delta is None and baseline is not None and candidate is not None:
+        delta = candidate - baseline
+    pass_rate = metric("pass_rate")
+    regressions = sum(
+        1
+        for item in numeric_cases
+        if (base := _finite_number(item.get("baseline_reward"))) is not None
+        and (cand := _finite_number(item.get("candidate_reward"))) is not None
+        and cand + 1e-12 < base
+    )
+    if pass_rate is None and numeric_cases:
+        comparable = [
+            (base, cand)
+            for item in numeric_cases
+            if (base := _finite_number(item.get("baseline_reward"))) is not None
+            and (cand := _finite_number(item.get("candidate_reward"))) is not None
+        ]
+        pass_rate = (
+            sum(candidate > baseline for baseline, candidate in comparable)
+            / len(comparable)
+            if comparable
+            else None
+        )
+    reasons: list[str] = []
+    if len(numeric_cases) < gate.minimum_cases:
+        reasons.append(
+            f"case count {len(numeric_cases)} is below {gate.minimum_cases}"
+        )
+    if delta is None:
+        reasons.append("candidate delta is unavailable")
+    elif delta + 1e-12 < gate.minimum_delta:
+        reasons.append(
+            f"delta {delta:.6f} is below {gate.minimum_delta:.6f}"
+        )
+    if pass_rate is None:
+        reasons.append("pass rate is unavailable")
+    elif not 0.0 <= pass_rate <= 1.0:
+        reasons.append("pass rate must be between 0 and 1")
+    elif pass_rate + 1e-12 < gate.minimum_pass_rate:
+        reasons.append(
+            f"pass rate {pass_rate:.6f} is below {gate.minimum_pass_rate:.6f}"
+        )
+    if regressions > gate.maximum_regressions:
+        reasons.append(
+            f"{regressions} regressions exceed {gate.maximum_regressions}"
+        )
+    if metrics.get("simulated") is True and not gate.allow_simulated:
+        reasons.append("simulated evaluation results cannot satisfy a release gate")
+    return {
+        "passed": not reasons,
+        "reasons": reasons,
+        "baseline_reward": baseline,
+        "candidate_reward": candidate,
+        "delta": delta,
+        "pass_rate": pass_rate,
+        "regressions": regressions,
+        "case_count": len(numeric_cases),
+        "config": gate.model_dump(mode="json"),
+    }
+
+
+def _finite_number(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
 
 
 def _atomic_write_lines(path: Path, values: list[dict[str, Any]]) -> None:

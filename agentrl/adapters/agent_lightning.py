@@ -2,24 +2,62 @@
 
 from __future__ import annotations
 
+import importlib.metadata
+import importlib.util
 import os
+from pathlib import Path
 from typing import Any
 
 from domain import HarnessCapability
 
 
+_INTEGRATIONS_DIR = Path(__file__).resolve().parents[1] / "integrations"
+
+
+def _installed(module: str) -> bool:
+    try:
+        return importlib.util.find_spec(module) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def _version(distribution: str) -> str | None:
+    try:
+        return importlib.metadata.version(distribution)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
 class AgentLightningAdapter:
-    capability = HarnessCapability(
-        id="agent_lightning",
-        name="Agent Lightning",
-        available=True,
-        capabilities=[
+    def __init__(self, *, native_available: bool | None = None) -> None:
+        self.native_available = (
+            (
+                _installed("agentlightning")
+                or os.environ.get("AGENTRL_AGENTLIGHTNING_NATIVE") == "1"
+            )
+            if native_available is None
+            else native_available
+        )
+        capabilities = [
             "transparent_proxy",
             "existing_harness",
             "local_rollout",
             "kubernetes_rollout",
-        ],
-    )
+            "event_ingestion",
+        ]
+        if self.native_available:
+            capabilities.insert(0, "native_sdk")
+        self.capability = HarnessCapability(
+            id="agent_lightning",
+            name="Agent Lightning",
+            available=True,
+            reason=(
+                None
+                if self.native_available
+                else "Install the agent-lightning extra for native RolloutHooks"
+            ),
+            capabilities=capabilities,
+        )
 
     def capture_manifest(
         self,
@@ -43,6 +81,10 @@ class AgentLightningAdapter:
             f"AGENTRL_UPSTREAM_BASE_URL={request.get('upstream_base_url') or '<model-api>/v1'} "
             "python -m capture_proxy"
         )
+        native_hook = _INTEGRATIONS_DIR / "agentlightning_hooks.py"
+        native_server = (
+            os.environ.get("AGENTRL_AGENTLIGHTNING_SERVER_URL") or ""
+        ).rstrip("/") or None
         return {
             "adapter": "agent_lightning",
             "capture_run_id": capture_run_id,
@@ -68,6 +110,22 @@ class AgentLightningAdapter:
                     "observation": "X-AgentRL-Observation",
                 },
             },
+            "native": {
+                "available": self.native_available,
+                "package_version": _version("agentlightning"),
+                "server_url": native_server,
+                "hook_path": str(native_hook),
+                "trainer_config": {
+                    "agentlightning.hooks": str(native_hook),
+                    "agentlightning.agl_base_url": native_server,
+                },
+                "environment": {
+                    "AGENTRL_EPISODE_ENDPOINT": episode_endpoint,
+                    "AGENTRL_CAPTURE_RUN_ID": capture_run_id,
+                    "AGENTRL_CONTROL_PLANE_URL": control_plane_url.rstrip("/"),
+                    "AGENTRL_AGENT_ID": request.get("agent_id"),
+                },
+            },
             "environment": {
                 "AGENTRL_CAPTURE_RUN_ID": capture_run_id,
                 "AGENTRL_EPISODE_ENDPOINT": episode_endpoint,
@@ -78,13 +136,32 @@ class AgentLightningAdapter:
 
 
 class RLLMHarnessAdapter:
-    capability = HarnessCapability(
-        id="rllm",
-        name="rLLM",
-        available=False,
-        reason="rLLM Harness adapter is scheduled for the next milestone",
-        capabilities=["sdk_rollout", "cli_harness", "benchmarks"],
-    )
+    def __init__(self, *, native_available: bool | None = None) -> None:
+        self.native_available = (
+            (
+                _installed("rllm")
+                or os.environ.get("AGENTRL_RLLM_NATIVE") == "1"
+            )
+            if native_available is None
+            else native_available
+        )
+        self.capability = HarnessCapability(
+            id="rllm",
+            name="rLLM",
+            available=self.native_available,
+            reason=(
+                None
+                if self.native_available
+                else "Install the rLLM SDK and add AgentRL to PYTHONPATH"
+            ),
+            capabilities=[
+                "native_sdk",
+                "agent_flow",
+                "sdk_rollout",
+                "cli_harness",
+                "benchmarks",
+            ],
+        )
 
     def capture_manifest(
         self,
@@ -93,9 +170,27 @@ class RLLMHarnessAdapter:
         control_plane_url: str,
         request: dict[str, Any],
     ) -> dict[str, Any]:
+        episode_endpoint = (
+            f"{control_plane_url.rstrip('/')}/capture-runs/{capture_run_id}/episodes"
+        )
         return {
             "adapter": "rllm",
             "capture_run_id": capture_run_id,
             "control_plane_url": control_plane_url,
+            "episode_endpoint": episode_endpoint,
+            "native": {
+                "available": self.native_available,
+                "package_version": _version("rllm"),
+                "bridge_path": str(_INTEGRATIONS_DIR / "rllm_bridge.py"),
+                "wrapper_class": "OpenTalosRLLMFlow",
+                "usage": (
+                    "from integrations.rllm_bridge import OpenTalosRLLMFlow; "
+                    "agent_flow = OpenTalosRLLMFlow(agent_flow)"
+                ),
+                "environment": {
+                    "AGENTRL_EPISODE_ENDPOINT": episode_endpoint,
+                    "AGENTRL_AGENT_ID": request.get("agent_id"),
+                },
+            },
             "request": request,
         }

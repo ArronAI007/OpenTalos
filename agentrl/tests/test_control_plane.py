@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -5,6 +6,7 @@ import pytest
 from control_plane import AgentRLControlError, AgentRLControlPlane
 from control_store import AgentRLControlStore
 from domain import (
+    AutoRegressionConfig,
     BackendCapability,
     CaptureRunRequest,
     DatasetBuildRequest,
@@ -13,9 +15,12 @@ from domain import (
     EvaluationJobRequest,
     EvaluationReleaseRequest,
     HarnessCapability,
+    RegistryCapability,
+    RegressionGate,
     TrainingJobRequest,
     TraceStep,
 )
+from registry import LocalArtifactRegistry
 
 
 class FakeHarness:
@@ -61,7 +66,17 @@ class FakeBackend:
             "id": external_id,
             "status": self.status_value,
             "metrics": {"reward": 0.75},
-            "artifacts": [{"name": "policy", "path": "/tmp/policy"}] if self.status_value == "completed" else [],
+            "artifacts": (
+                [
+                    {
+                        "name": "policy",
+                        "path": "/tmp/policy",
+                        "sha256": "0" * 64,
+                    }
+                ]
+                if self.status_value == "completed"
+                else []
+            ),
         }
 
     def cancel(self, external_id):
@@ -77,6 +92,8 @@ class FakeEvaluator:
 
     def __init__(self) -> None:
         self.status_value = "running"
+        self.metrics_override: dict | None = None
+        self.cases_override: list[dict] | None = None
         self.submitted: list[dict] = []
         self.cancelled: list[str] = []
 
@@ -102,13 +119,15 @@ class FakeEvaluator:
         return {
             "id": external_id,
             "status": self.status_value,
-            "metrics": {
+            "metrics": self.metrics_override
+            or {
                 "baseline_reward": 0.4,
                 "candidate_reward": 0.7,
                 "delta": 0.3,
                 "pass_rate": 0.8,
             },
-            "cases": [
+            "cases": self.cases_override
+            or [
                 {
                     "task_id": "task-1",
                     "baseline_reward": 0.4,
@@ -122,10 +141,44 @@ class FakeEvaluator:
         return {"status": "cancelled"}
 
 
+class FakeRegistry:
+    capability = RegistryCapability(
+        backend="fake",
+        available=True,
+        capabilities=["immutable", "ed25519", "rollback"],
+    )
+
+    def __init__(self) -> None:
+        self.published: list[dict] = []
+        self.activated: list[tuple[str, str]] = []
+
+    def publish(self, **kwargs):
+        self.published.append(kwargs)
+        return {
+            "registry": "fake",
+            "label": kwargs["label"],
+            "revision": f"fake:{kwargs['label']}",
+            "digest": "a" * 64,
+            "manifest": {"artifact": {"sha256": "a" * 64}},
+        }
+
+    def activate(self, label, channel):
+        self.activated.append((label, channel))
+        return {
+            "label": label,
+            "channel": channel,
+            "digest": "a" * 64,
+        }
+
+    def verify(self, label):
+        return {"label": label}
+
+
 @pytest.fixture
 def control(tmp_path: Path):
     backend = FakeBackend()
     evaluator = FakeEvaluator()
+    registry = FakeRegistry()
     plane = AgentRLControlPlane(
         AgentRLControlStore(tmp_path / "control.db"),
         data_dir=tmp_path / "data",
@@ -133,8 +186,9 @@ def control(tmp_path: Path):
         harnesses={"agent_lightning": FakeHarness()},
         backends={"verl": backend},
         evaluator=evaluator,
+        registry=registry,
     )
-    return plane, backend, evaluator
+    return plane, backend, evaluator, registry
 
 
 def _episode(task_id: str = "task-1") -> Episode:
@@ -156,7 +210,7 @@ def _episode(task_id: str = "task-1") -> Episode:
 
 
 def test_capture_episode_dataset_and_training_job_flow(control) -> None:
-    plane, backend, evaluator = control
+    plane, backend, evaluator, registry = control
     capture = plane.create_capture_run(
         CaptureRunRequest(harness="agent_lightning", name="capture")
     )
@@ -219,6 +273,15 @@ def test_capture_episode_dataset_and_training_job_flow(control) -> None:
     )
     assert released["release_status"] == "released"
     assert released["release_label"] == "rl-v1"
+    assert released["model_release"]["registry"] == "fake"
+    assert registry.published[0]["artifact"]["sha256"] == (
+        "0" * 64
+    )
+    releases = plane.list_model_releases()
+    assert releases[0]["label"] == "rl-v1"
+    activated = plane.activate_model_release("rl-v1", "production")
+    assert activated["active"] is True
+    assert plane.verify_model_release("rl-v1")["verified"] is True
 
 
 def test_rejects_missing_token_alignment() -> None:
@@ -238,7 +301,7 @@ def test_rejects_missing_token_alignment() -> None:
 
 
 def test_unavailable_backend_is_rejected(control) -> None:
-    plane, _, _ = control
+    plane, _, _, _ = control
     capture = plane.create_capture_run(
         CaptureRunRequest(harness="agent_lightning", name="capture")
     )
@@ -254,3 +317,158 @@ def test_unavailable_backend_is_rejected(control) -> None:
                 backend="areal",
             )
         )
+
+
+def test_auto_regression_gate_blocks_regressions(control) -> None:
+    plane, backend, evaluator, _ = control
+    capture = plane.create_capture_run(
+        CaptureRunRequest(harness="agent_lightning", name="capture")
+    )
+    plane.ingest_episodes(capture["id"], [_episode("task-gate")])
+    dataset = plane.build_dataset(
+        DatasetBuildRequest(name="data", capture_run_id=capture["id"])
+    )
+    job = plane.create_training_job(
+        TrainingJobRequest(
+            dataset_id=dataset["id"],
+            harness="agent_lightning",
+            backend="verl",
+            auto_regression=AutoRegressionConfig(
+                baseline_model="base",
+                gate=RegressionGate(maximum_regressions=0),
+            ),
+        )
+    )
+    backend.status_value = "completed"
+    plane.refresh_job(job["id"])
+    evaluations = plane.store.list_evaluations_for_training_job(job["id"])
+    assert len(evaluations) == 1
+    assert evaluations[0]["name"].startswith("auto-regression")
+
+    evaluator.status_value = "completed"
+    evaluator.metrics_override = {
+        "baseline_reward": 0.8,
+        "candidate_reward": 0.7,
+        "delta": -0.1,
+        "pass_rate": 0.0,
+    }
+    evaluator.cases_override = [
+        {
+            "task_id": "task-gate",
+            "baseline_reward": 0.8,
+            "candidate_reward": 0.7,
+        }
+    ]
+    failed_gate = plane.refresh_evaluation(evaluations[0]["id"])
+    assert failed_gate["gates"]["passed"] is False
+    with pytest.raises(AgentRLControlError, match="regression gate"):
+        plane.release_evaluation(
+            failed_gate["id"],
+            EvaluationReleaseRequest(status="approved"),
+        )
+
+
+def test_simulated_evaluation_cannot_pass_default_release_gate(control) -> None:
+    plane, backend, evaluator, _ = control
+    capture = plane.create_capture_run(
+        CaptureRunRequest(harness="agent_lightning", name="capture")
+    )
+    plane.ingest_episodes(capture["id"], [_episode("task-sim")])
+    dataset = plane.build_dataset(
+        DatasetBuildRequest(name="data", capture_run_id=capture["id"])
+    )
+    job = plane.create_training_job(
+        TrainingJobRequest(
+            dataset_id=dataset["id"],
+            harness="agent_lightning",
+            backend="verl",
+        )
+    )
+    backend.status_value = "completed"
+    plane.refresh_job(job["id"])
+    evaluation = plane.create_evaluation(
+        EvaluationJobRequest(
+            name="simulated",
+            training_job_id=job["id"],
+            baseline_model="base",
+        )
+    )
+    evaluator.status_value = "completed"
+    evaluator.metrics_override = {
+        "simulated": True,
+        "baseline_reward": 0.2,
+        "candidate_reward": 0.8,
+        "delta": 0.6,
+        "pass_rate": 1.0,
+    }
+    completed = plane.refresh_evaluation(evaluation["id"])
+    assert completed["gates"]["passed"] is False
+    assert any("simulated" in reason for reason in completed["gates"]["reasons"])
+
+
+def test_release_publishes_actual_signed_local_artifact(tmp_path: Path) -> None:
+    class FileBackend(FakeBackend):
+        def __init__(self, artifact_path: Path) -> None:
+            super().__init__()
+            self.artifact_path = artifact_path
+
+        def status(self, external_id):
+            artifact = self.artifact_path.read_bytes()
+            return {
+                "id": external_id,
+                "status": "completed",
+                "metrics": {"reward": 0.8},
+                "artifacts": [
+                    {
+                        "name": "policy",
+                        "path": str(self.artifact_path),
+                        "sha256": hashlib.sha256(artifact).hexdigest(),
+                    }
+                ],
+            }
+
+    artifact_path = tmp_path / "policy.bin"
+    artifact_path.write_bytes(b"real-policy")
+    backend = FileBackend(artifact_path)
+    evaluator = FakeEvaluator()
+    plane = AgentRLControlPlane(
+        AgentRLControlStore(tmp_path / "control.db"),
+        data_dir=tmp_path / "data",
+        control_plane_url="http://control.test",
+        harnesses={"agent_lightning": FakeHarness()},
+        backends={"verl": backend},
+        evaluator=evaluator,
+        registry=LocalArtifactRegistry(tmp_path / "registry"),
+    )
+    capture = plane.create_capture_run(
+        CaptureRunRequest(harness="agent_lightning", name="capture")
+    )
+    plane.ingest_episodes(capture["id"], [_episode("release-task")])
+    dataset = plane.build_dataset(
+        DatasetBuildRequest(name="data", capture_run_id=capture["id"])
+    )
+    job = plane.create_training_job(
+        TrainingJobRequest(
+            dataset_id=dataset["id"],
+            harness="agent_lightning",
+            backend="verl",
+        )
+    )
+    job = plane.refresh_job(job["id"])
+    evaluation = plane.create_evaluation(
+        EvaluationJobRequest(
+            name="release-eval",
+            training_job_id=job["id"],
+            baseline_model="base",
+        )
+    )
+    evaluator.status_value = "completed"
+    plane.refresh_evaluation(evaluation["id"])
+    released = plane.release_evaluation(
+        evaluation["id"],
+        EvaluationReleaseRequest(status="released", label="signed-v1"),
+    )
+    assert released["model_release"]["registry"] == "local"
+    verified = plane.verify_model_release("signed-v1")
+    assert verified["verified"] is True
+    assert verified["digest"] == hashlib.sha256(b"real-policy").hexdigest()

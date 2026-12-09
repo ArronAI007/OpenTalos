@@ -36,6 +36,7 @@ WEB_HEALTH_TIMEOUT="${WEB_HEALTH_TIMEOUT:-240}" # web 首次编译可能较慢�
 SYNC_TIMEOUT="${SYNC_TIMEOUT:-1800}"            # 依赖/前端安装兜底超时（秒），0 表示不限时
 AUTO_SYNC="${AUTO_SYNC:-1}"                     # 启动前是否自动 `uv sync`（0 关闭）
 AUTO_SYNC_AGENTRL="${AUTO_SYNC_AGENTRL:-1}"     # 默认同步轻量控制面依赖
+AGENTRL_EXTRAS="${AGENTRL_EXTRAS:-registry native-harness capture-proxy}" # 空格分隔
 SKIP_AGENTRL="${SKIP_AGENTRL:-0}"               # 设为 1 时完全跳过 agentrl（不 sync、不启动）
 AUTO_SYNC_DEEPRESEARCH="${AUTO_SYNC_DEEPRESEARCH:-1}"  # 和 agentrl 同款约定，deepresearch 依赖较轻但仍默认自动 sync
 SKIP_DEEPRESEARCH="${SKIP_DEEPRESEARCH:-0}"     # 设为 1 时完全跳过 deepresearch（不 sync、不启动）
@@ -262,8 +263,12 @@ elif [ ! -f agentrl/pyproject.toml ]; then
   echo "warning: agentrl project not found at agentrl/ — skipping agentrl" >&2
   AGENTRL_ENABLED=0
 elif [ "$AUTO_SYNC_AGENTRL" = "1" ]; then
-  echo "syncing agentrl control-plane dependencies (uv sync --directory agentrl) ..."
-  if ! run_with_timeout "$SYNC_TIMEOUT" uv sync --directory agentrl; then
+  agentrl_sync=(uv sync --directory agentrl)
+  for extra in $AGENTRL_EXTRAS; do
+    agentrl_sync+=(--extra "$extra")
+  done
+  echo "syncing agentrl control-plane dependencies (${agentrl_sync[*]}) ..."
+  if ! run_with_timeout "$SYNC_TIMEOUT" "${agentrl_sync[@]}"; then
     echo "warning: agentrl control-plane dependencies failed to install — skipping agentrl." >&2
     echo "         GPU Harness/Backend workers are remote services; set SKIP_AGENTRL=1 to silence." >&2
     AGENTRL_ENABLED=0

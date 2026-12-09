@@ -33,6 +33,7 @@ async def test_capabilities_and_capture_routes() -> None:
         assert capabilities.status_code == 200
         assert capabilities.json()["harnesses"][0]["id"] == "agent_lightning"
         assert capabilities.json()["evaluation_worker"]["available"] is True
+        assert "model_registry" in capabilities.json()
 
         created = await client.post(
             "/capture-runs",
@@ -57,3 +58,13 @@ async def test_capabilities_and_capture_routes() -> None:
             json={"status": "approved"},
         )
         assert missing_evaluation.status_code == 404
+
+        releases = await client.get("/model-releases")
+        assert releases.status_code == 200
+        assert releases.json()["releases"] == []
+
+        missing_release = await client.post(
+            "/model-releases/missing/activate",
+            params={"channel": "production"},
+        )
+        assert missing_release.status_code == 404

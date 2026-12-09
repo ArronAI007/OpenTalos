@@ -3,6 +3,35 @@
 The AgentRL control plane is deliberately lightweight. GPU training runs in a separate
 `verl` or AReaL worker and is selected per job.
 
+## Native Agent Lightning SDK
+
+Agent Lightning v1 uses a Gateway, Rollout Controller and verl Trainer. Install the native
+package into the harness/control-plane environment:
+
+```bash
+uv sync --directory agentrl --extra native-harness
+```
+
+The adapter ships `integrations/agentlightning_hooks.py`, a real
+`agentlightning.hooks.RolloutHooks` implementation. Configure its path in the native Trainer:
+
+```yaml
+agentlightning:
+  hooks: /absolute/path/to/agentrl/integrations/agentlightning_hooks.py
+  agl_base_url: http://127.0.0.1:8080
+```
+
+Set these variables where the native trainer/controller runs:
+
+```text
+AGENTRL_EPISODE_ENDPOINT=http://control-plane:8420/capture-runs/<id>/episodes
+AGENTRL_AGENT_ID=opentalos
+```
+
+`on_succeeded` converts native `model_request` and `reward` events into canonical token-aligned
+episodes. No re-tokenization is performed. `AGENTRL_AGENTLIGHTNING_NATIVE=1` tells a lightweight
+desktop control plane that the native SDK is available on a remote harness host.
+
 ## Agent Lightning capture proxy
 
 The built-in Agent Lightning adapter uses an OpenAI-compatible transparent proxy. Existing
@@ -55,6 +84,31 @@ curl -X POST http://127.0.0.1:8423/agentrl/sessions/finish \
 
 The control-plane adapter exposes the redacted start command and headers in each capture
 run's manifest, so the desktop UI never needs provider credentials.
+
+## Native rLLM SDK
+
+rLLM exposes `AgentFlow -> Episode/Trajectory/Step`. The shipped
+`OpenTalosRLLMFlow` wraps an existing AgentFlow and reports its native Episode without
+changing the flow's model gateway or tool behavior:
+
+```python
+from integrations.rllm_bridge import OpenTalosRLLMFlow
+
+agent_flow = OpenTalosRLLMFlow(MyProductionFlow())
+```
+
+Install rLLM using its official repository and put `agentrl/` on `PYTHONPATH`:
+
+```bash
+uv pip install "rllm[verl] @ git+https://github.com/rllm-org/rllm.git"
+export PYTHONPATH=/path/to/OpenTalos/agentrl:$PYTHONPATH
+export AGENTRL_EPISODE_ENDPOINT=http://control-plane:8420/capture-runs/<id>/episodes
+export AGENTRL_AGENT_ID=opentalos
+```
+
+The wrapper supports both `run` and `arun`, delegates `needs_env`/sandbox setup, and converts
+rLLM `prompt_ids`, `response_ids`, logprobs, rewards, trajectories and termination metadata.
+Use `AGENTRL_RLLM_NATIVE=1` when the SDK is installed only on a remote harness host.
 
 Configure workers in the control-plane environment:
 
@@ -162,6 +216,16 @@ workers can run on Linux CUDA hosts, Kubernetes, or a remote GPU service.
 
 The repository includes the HTTP worker skeletons used by the control plane:
 
+Before launching GPU work, run the backend preflight:
+
+```bash
+uv run --directory agentrl python -m workers.preflight --backend verl
+uv run --directory agentrl python -m workers.preflight --backend areal
+```
+
+The command exits non-zero unless an accelerator, PyTorch CUDA support and the selected backend
+package are present.
+
 ```bash
 # Real verl command: the worker appends --dataset-path, --output-dir and
 # --job-manifest, then reads <output-dir>/result.json.
@@ -180,6 +244,18 @@ uv run --directory agentrl python -m workers.eval_worker
 # Explicit evaluation simulation.
 AGENTRL_EVAL_ALLOW_SIMULATION=1 \
 uv run --directory agentrl python -m workers.eval_worker
+
+# AReaL: use the shipped canonical-dataset entrypoint with an operator-supplied
+# AReaL GRPO config. It converts task messages/answers, launches PPOTrainer,
+# writes result.json and exposes a checkpoint directory as an artifact.
+AGENTRL_AREAL_CONFIG=/shared/areal/grpo.yaml \
+AGENTRL_AREAL_WORKER_TOKEN=change-me \
+uv run --directory agentrl python -m workers.areal_worker
+
+# Or launch any existing AReaL experiment script through the same worker API.
+AGENTRL_AREAL_COMMAND="/opt/opentalos/run-areal" \
+AGENTRL_AREAL_WORKER_TOKEN=change-me \
+uv run --directory agentrl python -m workers.areal_worker
 ```
 
 The verl worker validates the JSONL digest and every canonical Episode before launch. A real
@@ -187,5 +263,22 @@ training command must copy policy/model artifacts to its output directory or rep
 `result.json`. The evaluation worker follows the same contract with `--evaluation-manifest`
 and accepts `result.json` containing `metrics`, `cases`, and `artifacts`.
 
+The AReaL worker uses the same contract. Its built-in entrypoint requires canonical episodes
+to retain task messages and answer/ground-truth metadata, which the native Agent Lightning and
+rLLM bridges preserve. It reports `policy_lag`, stale rollout ratio, queue depth and
+environment failures alongside the policy checkpoint.
+
 Simulation artifacts are explicitly marked with `"simulated": true`; they are never presented
 as trained policy weights.
+
+## Quality gates and model publication
+
+Release policy is implemented after regression evaluation: minimum delta, minimum pass rate,
+maximum regression cases, minimum case count and an explicit simulated-result opt-in. A
+completed evaluation receives a persisted gate result. Approval/publication is refused unless
+that gate passes.
+
+Successful publication requires a non-simulated training artifact with a path and SHA-256, or a
+checkpoint directory that the registry can package deterministically. See
+[`RELEASES.md`](RELEASES.md) for the local/Hugging Face registry, Ed25519 signatures, immutable
+release directories, channel pointers and rollback behavior.

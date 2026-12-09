@@ -433,7 +433,7 @@ def main() -> None:
     uvicorn.run(
         create_app(config=EvalWorkerConfig.from_env()),
         host=_env("AGENTRL_EVAL_WORKER_HOST") or "127.0.0.1",
-        port=int(_env("AGENTRL_EVAL_WORKER_PORT") or "8422"),
+        port=int(_env("AGENTRL_EVAL_WORKER_PORT") or "8424"),
     )
 
 

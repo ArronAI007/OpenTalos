@@ -123,9 +123,10 @@ type, so it still shows several agent types side by side.)
   they never clutter your task history.
 - **AgentRL** (`/agentrl`) — a lightweight control plane for capturing real Harness episodes,
   freezing token-aligned datasets, dispatching jobs to interchangeable verl/AReaL workers,
-  and comparing/releasing the resulting artifacts. Agent Lightning capture uses a transparent
-  OpenAI-compatible proxy; the included worker skeletons accept real GPU commands or an
-  explicitly marked simulation mode.
+  running regression gates, and publishing signed immutable artifacts. Agent Lightning
+  supports native RolloutHooks as well as a transparent OpenAI-compatible capture proxy; rLLM
+  uses its native AgentFlow/Episode types. The included verl/AReaL workers accept real GPU
+  commands or an explicitly marked simulation mode.
   The legacy local SFT→GRPO demo remains available through the optional `local-demo` extra.
   AgentRL has its own service, SQLite indexes and immutable dataset files; GPU dependencies do
   not ship in the desktop bundle.
@@ -330,11 +331,18 @@ Intel Mac. Harness and training workers are separate services:
 - The Agent Lightning adapter ships an OpenAI-compatible transparent capture proxy
   (`agentrl/capture_proxy.py`). Install its extra with
   `uv sync --directory agentrl --extra capture-proxy`.
+- Native Agent Lightning v1 RolloutHooks and rLLM AgentFlow bridges are in
+  `agentrl/integrations/`.
 - `AGENTRL_CAPTURE_PROXY_URL` lets the generated capture manifest display the proxy's
   OpenAI base URL and finish endpoint.
 - `AGENTRL_VERL_WORKER_URL` selects a remote verl worker.
 - `AGENTRL_AREAL_WORKER_URL` selects a remote AReaL worker.
 - `AGENTRL_EVAL_WORKER_URL` enables before/after evaluation and artifact release.
+- `AGENTRL_AREAL_CONFIG` uses the shipped AReaL canonical-dataset entrypoint; alternatively
+  `AGENTRL_AREAL_COMMAND` launches an existing AReaL experiment.
+- Model publication supports a signed local content-addressed registry and Hugging Face model
+  repositories. Regression gates block approval or publication when configured quality limits
+  fail. See [`agentrl/RELEASES.md`](agentrl/RELEASES.md).
 - Optional bearer tokens use `AGENTRL_VERL_WORKER_TOKEN` and `AGENTRL_AREAL_WORKER_TOKEN`.
 - The included `workers.verl_worker` and `workers.eval_worker` skeletons validate the immutable
   dataset, launch a configured GPU/evaluation command, and explicitly mark local simulation

@@ -117,6 +117,22 @@ class TrainingJobRequest(BaseModel):
     algorithm: str = "grpo"
     model: str = "Qwen/Qwen3-0.6B"
     hyperparameters: dict[str, Any] = Field(default_factory=dict)
+    auto_regression: "AutoRegressionConfig | None" = None
+
+
+class RegressionGate(BaseModel):
+    minimum_delta: float = 0.0
+    minimum_pass_rate: float = Field(default=0.0, ge=0.0, le=1.0)
+    maximum_regressions: int = Field(default=0, ge=0)
+    minimum_cases: int = Field(default=1, ge=1)
+    allow_simulated: bool = False
+
+
+class AutoRegressionConfig(BaseModel):
+    baseline_model: str = Field(min_length=1)
+    candidate_model: str | None = None
+    gate: RegressionGate = Field(default_factory=RegressionGate)
+    hyperparameters: dict[str, Any] = Field(default_factory=dict)
 
 
 class EvaluationJobRequest(BaseModel):
@@ -125,11 +141,13 @@ class EvaluationJobRequest(BaseModel):
     baseline_model: str = Field(min_length=1)
     candidate_model: str | None = None
     hyperparameters: dict[str, Any] = Field(default_factory=dict)
+    gate: RegressionGate = Field(default_factory=RegressionGate)
 
 
 class EvaluationReleaseRequest(BaseModel):
     status: ReleaseStatus
     label: str | None = Field(default=None, max_length=120)
+    channel: str = Field(default="production", min_length=1, max_length=64)
 
 
 class HarnessCapability(BaseModel):
@@ -154,8 +172,16 @@ class EvaluationCapability(BaseModel):
     capabilities: list[str] = Field(default_factory=list)
 
 
+class RegistryCapability(BaseModel):
+    backend: str
+    available: bool
+    reason: str | None = None
+    capabilities: list[str] = Field(default_factory=list)
+
+
 class CapabilitiesResponse(BaseModel):
     harnesses: list[HarnessCapability]
     backends: list[BackendCapability]
     supported_pairs: list[dict[str, str]]
     evaluation_worker: EvaluationCapability
+    model_registry: RegistryCapability

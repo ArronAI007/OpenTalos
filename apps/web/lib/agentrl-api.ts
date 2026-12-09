@@ -36,6 +36,12 @@ export interface AgentRLCapabilities {
     reason: string | null;
     capabilities: string[];
   };
+  model_registry: {
+    backend: string;
+    available: boolean;
+    reason: string | null;
+    capabilities: string[];
+  };
 }
 
 export interface AgentRLCaptureRun {
@@ -111,6 +117,17 @@ export type AgentRLReleaseStatus =
   | "released"
   | "rejected";
 
+export interface AgentRLGateResult {
+  passed?: boolean;
+  reasons?: string[];
+  baseline_reward?: number | null;
+  candidate_reward?: number | null;
+  delta?: number | null;
+  pass_rate?: number | null;
+  regressions?: number;
+  case_count?: number;
+}
+
 export interface AgentRLEvaluation {
   id: string;
   created_at: string;
@@ -127,9 +144,24 @@ export interface AgentRLEvaluation {
   metrics: Record<string, unknown>;
   cases: Array<Record<string, unknown>>;
   artifacts: Array<Record<string, unknown>>;
+  gates: AgentRLGateResult;
   release_status: AgentRLReleaseStatus;
   release_label: string | null;
   error: string | null;
+}
+
+export interface AgentRLModelRelease {
+  id: string;
+  created_at: string;
+  evaluation_id: string;
+  label: string;
+  registry: string;
+  revision: string;
+  digest: string;
+  artifact_name: string;
+  channel: string;
+  active: boolean;
+  manifest: Record<string, unknown>;
 }
 
 export interface AgentRLRun {
@@ -247,6 +279,18 @@ export async function createAgentRLTrainingJob(input: {
   backend: AgentRLBackend;
   algorithm: string;
   model: string;
+  auto_regression?: {
+    baseline_model: string;
+    candidate_model?: string;
+    gate: {
+      minimum_delta: number;
+      minimum_pass_rate: number;
+      maximum_regressions: number;
+      minimum_cases: number;
+      allow_simulated: boolean;
+    };
+    hyperparameters?: Record<string, unknown>;
+  };
 }): Promise<AgentRLTrainingJob> {
   return fetchJson<AgentRLTrainingJob>(`${AGENTRL_URL}/training-jobs`, {
     method: "POST",
@@ -276,6 +320,13 @@ export async function createAgentRLEvaluation(input: {
   training_job_id: string;
   baseline_model: string;
   candidate_model?: string;
+  gate?: {
+    minimum_delta: number;
+    minimum_pass_rate: number;
+    maximum_regressions: number;
+    minimum_cases: number;
+    allow_simulated: boolean;
+  };
 }): Promise<AgentRLEvaluation> {
   return fetchJson<AgentRLEvaluation>(`${AGENTRL_URL}/evaluations`, {
     method: "POST",
@@ -297,8 +348,9 @@ export async function releaseAgentRLEvaluation(input: {
   id: string;
   status: AgentRLReleaseStatus;
   label?: string;
-}): Promise<AgentRLEvaluation> {
-  return fetchJson<AgentRLEvaluation>(
+  channel?: string;
+}): Promise<AgentRLEvaluation & { model_release?: AgentRLModelRelease }> {
+  return fetchJson<AgentRLEvaluation & { model_release?: AgentRLModelRelease }>(
     `${AGENTRL_URL}/evaluations/${encodeURIComponent(input.id)}/release`,
     {
       method: "PATCH",
@@ -306,7 +358,38 @@ export async function releaseAgentRLEvaluation(input: {
       body: JSON.stringify({
         status: input.status,
         label: input.label,
+        channel: input.channel || "production",
       }),
     }
+  );
+}
+
+export async function listAgentRLModelReleases(): Promise<AgentRLModelRelease[]> {
+  return fetchJson<{ releases: AgentRLModelRelease[] }>(
+    `${AGENTRL_URL}/model-releases`,
+    { cache: "no-store" }
+  ).then((data) => data.releases);
+}
+
+export async function activateAgentRLModelRelease(input: {
+  label: string;
+  channel: string;
+}): Promise<AgentRLModelRelease> {
+  const query = `?channel=${encodeURIComponent(input.channel)}`;
+  return fetchJson<AgentRLModelRelease>(
+    `${AGENTRL_URL}/model-releases/${encodeURIComponent(input.label)}/activate${query}`,
+    { method: "POST" }
+  );
+}
+
+export async function verifyAgentRLModelRelease(label: string): Promise<{
+  label: string;
+  verified: boolean;
+  digest: string;
+  manifest: Record<string, unknown>;
+}> {
+  return fetchJson(
+    `${AGENTRL_URL}/model-releases/${encodeURIComponent(label)}/verify`,
+    { cache: "no-store" }
   );
 }

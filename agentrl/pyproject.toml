@@ -12,6 +12,13 @@ dependencies = [
 capture-proxy = [
     "httpx>=0.27",
 ]
+native-harness = [
+    "agentlightning>=1.0.4,<2",
+]
+registry = [
+    "cryptography>=42,<49",
+    "huggingface_hub>=0.24",
+]
 local-demo = [
     "torch>=2.4",
     "transformers>=4.56.2",

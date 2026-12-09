@@ -255,3 +255,27 @@ async def release_evaluation(
         return control_plane.release_evaluation(evaluation_id, request)
     except AgentRLControlError as error:
         raise _control_error(error) from error
+
+
+@app.get("/model-releases")
+async def list_model_releases() -> dict:
+    return {"releases": control_plane.list_model_releases()}
+
+
+@app.post("/model-releases/{label}/activate")
+async def activate_model_release(
+    label: str,
+    channel: str = "production",
+) -> dict:
+    try:
+        return control_plane.activate_model_release(label, channel)
+    except AgentRLControlError as error:
+        raise _control_error(error) from error
+
+
+@app.get("/model-releases/{label}/verify")
+async def verify_model_release(label: str) -> dict:
+    try:
+        return control_plane.verify_model_release(label)
+    except AgentRLControlError as error:
+        raise _control_error(error) from error

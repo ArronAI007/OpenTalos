@@ -78,12 +78,29 @@ CREATE TABLE IF NOT EXISTS evaluations (
   metrics TEXT NOT NULL DEFAULT '{}',
   cases TEXT NOT NULL DEFAULT '[]',
   artifacts TEXT NOT NULL DEFAULT '[]',
+  gates TEXT NOT NULL DEFAULT '{}',
   release_status TEXT NOT NULL DEFAULT 'candidate',
   release_label TEXT,
   error TEXT,
   FOREIGN KEY(training_job_id) REFERENCES training_jobs(id) ON DELETE RESTRICT,
   FOREIGN KEY(dataset_id) REFERENCES datasets(id) ON DELETE RESTRICT
 );
+CREATE TABLE IF NOT EXISTS model_releases (
+  id TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  evaluation_id TEXT NOT NULL,
+  label TEXT NOT NULL UNIQUE,
+  registry TEXT NOT NULL,
+  revision TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  artifact_name TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  manifest TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY(evaluation_id) REFERENCES evaluations(id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS model_releases_channel_idx
+  ON model_releases(channel, active);
 """
 
 
@@ -93,6 +110,12 @@ class AgentRLControlStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.executescript(_SCHEMA)
+            _ensure_column(
+                connection,
+                table="evaluations",
+                column="gates",
+                declaration="TEXT NOT NULL DEFAULT '{}'",
+            )
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path)
@@ -364,9 +387,9 @@ class AgentRLControlStore:
                 " (id, created_at, updated_at, training_job_id, dataset_id,"
                 " harness, name, status, external_id, baseline_model,"
                 " candidate_model, manifest, metrics, cases, artifacts,"
-                " release_status, release_label, error)"
+                " gates, release_status, release_label, error)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', NULL, ?, ?, ?,"
-                " '{}', '[]', '[]', 'candidate', NULL, NULL)",
+                " '{}', '[]', '[]', '{}', 'candidate', NULL, NULL)",
                 (
                     evaluation_id,
                     timestamp,
@@ -405,6 +428,7 @@ class AgentRLControlStore:
         metrics: dict[str, Any] | None = None,
         cases: list[dict[str, Any]] | None = None,
         artifacts: list[dict[str, Any]] | None = None,
+        gates: dict[str, Any] | None = None,
         error: str | None = None,
     ) -> dict[str, Any] | None:
         updates: dict[str, Any] = {"updated_at": now()}
@@ -418,6 +442,8 @@ class AgentRLControlStore:
             updates["cases"] = _json(cases)
         if artifacts is not None:
             updates["artifacts"] = _json(artifacts)
+        if gates is not None:
+            updates["gates"] = _json(gates)
         if error is not None:
             updates["error"] = error
         assignments = ", ".join(f"{key} = ?" for key in updates)
@@ -429,6 +455,17 @@ class AgentRLControlStore:
             if cursor.rowcount == 0:
                 return None
         return self.get_evaluation(evaluation_id)
+
+    def list_evaluations_for_training_job(
+        self, training_job_id: str
+    ) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM evaluations WHERE training_job_id = ?"
+                " ORDER BY created_at DESC, rowid DESC",
+                (training_job_id,),
+            ).fetchall()
+        return [_evaluation_row(row) for row in rows]
 
     def update_evaluation_release(
         self,
@@ -446,6 +483,71 @@ class AgentRLControlStore:
             if cursor.rowcount == 0:
                 return None
         return self.get_evaluation(evaluation_id)
+
+    def create_model_release(
+        self,
+        *,
+        evaluation_id: str,
+        label: str,
+        registry: str,
+        revision: str,
+        digest: str,
+        artifact_name: str,
+        channel: str,
+        manifest: dict[str, Any],
+    ) -> dict[str, Any]:
+        release_id = uuid.uuid4().hex
+        with self._connect() as connection:
+            connection.execute("UPDATE model_releases SET active = 0")
+            connection.execute(
+                "INSERT INTO model_releases"
+                " (id, created_at, evaluation_id, label, registry, revision,"
+                " digest, artifact_name, channel, manifest, active)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                (
+                    release_id,
+                    now(),
+                    evaluation_id,
+                    label,
+                    registry,
+                    revision,
+                    digest,
+                    artifact_name,
+                    channel,
+                    _json(manifest),
+                ),
+            )
+        return self.get_model_release(label)
+
+    def get_model_release(self, label: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM model_releases WHERE label = ?", (label,)
+            ).fetchone()
+        return _release_row(row) if row else None
+
+    def list_model_releases(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM model_releases ORDER BY created_at DESC, rowid DESC"
+            ).fetchall()
+        return [_release_row(row) for row in rows]
+
+    def activate_model_release(
+        self, label: str, channel: str
+    ) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            release = connection.execute(
+                "SELECT id FROM model_releases WHERE label = ?", (label,)
+            ).fetchone()
+            if release is None:
+                return None
+            connection.execute("UPDATE model_releases SET active = 0")
+            connection.execute(
+                "UPDATE model_releases SET channel = ?, active = 1 WHERE label = ?",
+                (channel, label),
+            )
+        return self.get_model_release(label)
 
 
 def _json(value: Any) -> str:
@@ -479,4 +581,29 @@ def _evaluation_row(row: sqlite3.Row) -> dict[str, Any]:
     value["metrics"] = json.loads(value["metrics"])
     value["cases"] = json.loads(value["cases"])
     value["artifacts"] = json.loads(value["artifacts"])
+    value["gates"] = json.loads(value.get("gates") or "{}")
     return value
+
+
+def _release_row(row: sqlite3.Row) -> dict[str, Any]:
+    value = dict(row)
+    value["active"] = bool(value["active"])
+    value["manifest"] = json.loads(value["manifest"])
+    return value
+
+
+def _ensure_column(
+    connection: sqlite3.Connection,
+    *,
+    table: str,
+    column: str,
+    declaration: str,
+) -> None:
+    columns = {
+        row["name"]
+        for row in connection.execute(f"PRAGMA table_info({table})").fetchall()
+    }
+    if column not in columns:
+        connection.execute(
+            f"ALTER TABLE {table} ADD COLUMN {column} {declaration}"
+        )

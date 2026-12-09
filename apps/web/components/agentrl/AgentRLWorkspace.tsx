@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AGENTRL_UNSUPPORTED,
   AGENTRL_URL,
+  activateAgentRLModelRelease,
   buildAgentRLDataset,
   cancelAgentRLEvaluation,
   cancelAgentRLTrainingJob,
@@ -18,8 +19,10 @@ import {
   listAgentRLDatasets,
   listAgentRLEpisodes,
   listAgentRLEvaluations,
+  listAgentRLModelReleases,
   listAgentRLTrainingJobs,
   releaseAgentRLEvaluation,
+  verifyAgentRLModelRelease,
   type AgentRLBackend,
   type AgentRLCapability,
   type AgentRLCapabilities,
@@ -28,6 +31,7 @@ import {
   type AgentRLEpisode,
   type AgentRLEvaluation,
   type AgentRLHarness,
+  type AgentRLModelRelease,
   type AgentRLReleaseStatus,
   type AgentRLTrainingJob,
 } from "@/lib/agentrl-api";
@@ -87,6 +91,7 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
   const [datasets, setDatasets] = useState<AgentRLDataset[]>([]);
   const [jobs, setJobs] = useState<AgentRLTrainingJob[]>([]);
   const [evaluations, setEvaluations] = useState<AgentRLEvaluation[]>([]);
+  const [modelReleases, setModelReleases] = useState<AgentRLModelRelease[]>([]);
   const [episodes, setEpisodes] = useState<AgentRLEpisode[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -106,6 +111,10 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
   const [evaluationName, setEvaluationName] = useState("训练前后对比");
   const [baselineModel, setBaselineModel] = useState("Qwen/Qwen3-0.6B");
   const [candidateModel, setCandidateModel] = useState("");
+  const [autoRegression, setAutoRegression] = useState(true);
+  const [minimumDelta, setMinimumDelta] = useState("0");
+  const [minimumPassRate, setMinimumPassRate] = useState("0");
+  const [maximumRegressions, setMaximumRegressions] = useState("0");
 
   const refresh = useCallback(async () => {
     const [
@@ -115,6 +124,7 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
       nextJobs,
       nextEpisodes,
       nextEvaluations,
+      nextModelReleases,
     ] =
       await Promise.all([
         getAgentRLCapabilities(),
@@ -123,6 +133,7 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
         listAgentRLTrainingJobs(),
         listAgentRLEpisodes(),
         listAgentRLEvaluations(),
+        listAgentRLModelReleases(),
       ]);
     setCapabilities(nextCapabilities);
     setCaptures(nextCaptures);
@@ -130,6 +141,7 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
     setJobs(nextJobs);
     setEpisodes(nextEpisodes);
     setEvaluations(nextEvaluations);
+    setModelReleases(nextModelReleases);
     const firstDataset = nextDatasets[0];
     if (firstDataset) {
       setDatasetId((current) => current || firstDataset.id);
@@ -349,6 +361,8 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
           onAlgorithm={setAlgorithm}
           model={model}
           onModel={setModel}
+          autoRegression={autoRegression}
+          onAutoRegression={setAutoRegression}
           harnesses={availableHarnesses}
           backends={availableBackends}
           supported={supported}
@@ -360,6 +374,17 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
                 backend: selectedBackend,
                 algorithm,
                 model,
+                auto_regression: autoRegression
+                  ? {
+                      baseline_model: baselineModel.trim(),
+                      candidate_model: candidateModel.trim() || undefined,
+                      gate: gateValues(
+                        minimumDelta,
+                        minimumPassRate,
+                        maximumRegressions
+                      ),
+                    }
+                  : undefined,
               });
               setJobs((current) => [job, ...current]);
               setNotice(`训练任务已提交：${job.id}`);
@@ -380,6 +405,7 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
         <EvaluationPanel
           jobs={jobs}
           evaluations={evaluations}
+          releases={modelReleases}
           capabilities={capabilities}
           busy={busy}
           name={evaluationName}
@@ -388,6 +414,12 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
           onBaselineModel={setBaselineModel}
           candidateModel={candidateModel}
           onCandidateModel={setCandidateModel}
+          minimumDelta={minimumDelta}
+          onMinimumDelta={setMinimumDelta}
+          minimumPassRate={minimumPassRate}
+          onMinimumPassRate={setMinimumPassRate}
+          maximumRegressions={maximumRegressions}
+          onMaximumRegressions={setMaximumRegressions}
           onCreate={(jobId) =>
             runAction(async () => {
               const evaluation = await createAgentRLEvaluation({
@@ -395,6 +427,11 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
                 training_job_id: jobId,
                 baseline_model: baselineModel.trim(),
                 candidate_model: candidateModel.trim() || undefined,
+                gate: gateValues(
+                  minimumDelta,
+                  minimumPassRate,
+                  maximumRegressions
+                ),
               });
               setEvaluations((current) => [evaluation, ...current]);
               setNotice(`评估任务已提交：${evaluation.id}`);
@@ -422,6 +459,36 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
               });
               setEvaluations((items) =>
                 items.map((item) => (item.id === id ? evaluation : item))
+              );
+              if (evaluation.model_release) {
+                setModelReleases((items) => [
+                  evaluation.model_release as AgentRLModelRelease,
+                  ...items.filter(
+                    (item) => item.label !== evaluation.model_release?.label
+                  ),
+                ]);
+              }
+            })
+          }
+          onActivate={(label) =>
+            runAction(async () => {
+              const release = await activateAgentRLModelRelease({
+                label,
+                channel: "production",
+              });
+              setModelReleases((items) =>
+                items.map((item) => ({
+                  ...item,
+                  active: item.label === release.label,
+                }))
+              );
+            })
+          }
+          onVerify={(label) =>
+            runAction(async () => {
+              const result = await verifyAgentRLModelRelease(label);
+              setNotice(
+                `${label} 签名校验通过：${result.digest.slice(0, 12)}`
               );
             })
           }
@@ -722,6 +789,8 @@ function RunsPanel({
   onAlgorithm,
   model,
   onModel,
+  autoRegression,
+  onAutoRegression,
   harnesses,
   backends,
   supported,
@@ -741,6 +810,8 @@ function RunsPanel({
   onAlgorithm: (value: string) => void;
   model: string;
   onModel: (value: string) => void;
+  autoRegression: boolean;
+  onAutoRegression: (value: boolean) => void;
   harnesses: AgentRLCapability[];
   backends: AgentRLCapability[];
   supported: (harness: AgentRLHarness, backend: AgentRLBackend) => boolean;
@@ -769,6 +840,14 @@ function RunsPanel({
           <Select label="训练后端" value={backend} options={backends} onChange={(value) => onBackend(value as AgentRLBackend)} />
           <Input label="算法" value={algorithm} onChange={onAlgorithm} />
           <Input label="基础模型" value={model} onChange={onModel} />
+          <label className="flex items-center gap-2 self-end text-sm">
+            <input
+              type="checkbox"
+              checked={autoRegression}
+              onChange={(event) => onAutoRegression(event.target.checked)}
+            />
+            训练完成后自动回归
+          </label>
           <div className="self-end text-xs text-text-secondary">
             {supported(harness, backend)
               ? "当前组合已启用"
@@ -810,6 +889,7 @@ function RunsPanel({
 function EvaluationPanel({
   jobs,
   evaluations,
+  releases,
   capabilities,
   busy,
   name,
@@ -818,12 +898,21 @@ function EvaluationPanel({
   onBaselineModel,
   candidateModel,
   onCandidateModel,
+  minimumDelta,
+  onMinimumDelta,
+  minimumPassRate,
+  onMinimumPassRate,
+  maximumRegressions,
+  onMaximumRegressions,
   onCreate,
   onCancel,
   onRelease,
+  onActivate,
+  onVerify,
 }: {
   jobs: AgentRLTrainingJob[];
   evaluations: AgentRLEvaluation[];
+  releases: AgentRLModelRelease[];
   capabilities: AgentRLCapabilities | null;
   busy: boolean;
   name: string;
@@ -832,9 +921,17 @@ function EvaluationPanel({
   onBaselineModel: (value: string) => void;
   candidateModel: string;
   onCandidateModel: (value: string) => void;
+  minimumDelta: string;
+  onMinimumDelta: (value: string) => void;
+  minimumPassRate: string;
+  onMinimumPassRate: (value: string) => void;
+  maximumRegressions: string;
+  onMaximumRegressions: (value: string) => void;
   onCreate: (jobId: string) => Promise<void>;
   onCancel: (id: string) => Promise<void>;
   onRelease: (id: string, status: AgentRLReleaseStatus) => Promise<void>;
+  onActivate: (label: string) => Promise<void>;
+  onVerify: (label: string) => Promise<void>;
 }) {
   const completed = jobs.filter((job) => job.status === "completed");
   const [selectedJobId, setSelectedJobId] = useState("");
@@ -846,6 +943,11 @@ function EvaluationPanel({
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
           评估 Worker 尚未配置。设置 `AGENTRL_EVAL_WORKER_URL` 后可对完成训练的
           Artifact 运行同一 Harness 的训练前后对比。
+        </div>
+      )}
+      {!capabilities?.model_registry.available && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+          模型仓库尚未就绪：{capabilities?.model_registry.reason}
         </div>
       )}
       <div className="rounded-xl border border-border bg-surface p-4">
@@ -876,6 +978,21 @@ function EvaluationPanel({
             label="候选模型（可选，默认使用训练 Artifact）"
             value={candidateModel}
             onChange={onCandidateModel}
+          />
+          <Input
+            label="最小提升 Δ"
+            value={minimumDelta}
+            onChange={onMinimumDelta}
+          />
+          <Input
+            label="最低通过率（0-1）"
+            value={minimumPassRate}
+            onChange={onMinimumPassRate}
+          />
+          <Input
+            label="最大回归案例数"
+            value={maximumRegressions}
+            onChange={onMaximumRegressions}
           />
         </div>
         <button
@@ -931,6 +1048,21 @@ function EvaluationPanel({
                     {evaluation.status} · {evaluation.cases.length} cases ·
                     发布状态 {evaluation.release_status}
                   </p>
+                  {evaluation.status === "completed" && (
+                    <div
+                      className={`mt-2 rounded-lg px-2 py-1.5 text-xs ${
+                        evaluation.gates.passed
+                          ? "bg-emerald-500/10 text-emerald-700"
+                          : "bg-red-500/10 text-red-700"
+                      }`}
+                    >
+                      回归门禁：{evaluation.gates.passed ? "通过" : "未通过"}
+                      {!evaluation.gates.passed &&
+                        evaluation.gates.reasons?.length
+                        ? ` · ${evaluation.gates.reasons.join("；")}`
+                        : ""}
+                    </div>
+                  )}
                   {evaluation.cases.length > 0 && (
                     <div className="mt-2 grid gap-1 sm:grid-cols-2 xl:grid-cols-3">
                       {evaluation.cases.slice(0, 6).map((item, index) => (
@@ -965,7 +1097,7 @@ function EvaluationPanel({
                       <>
                         <button
                           type="button"
-                          disabled={busy}
+                          disabled={busy || !evaluation.gates.passed}
                           onClick={() => void onRelease(evaluation.id, "approved")}
                           className="rounded border border-border px-2 py-1 text-xs"
                         >
@@ -973,7 +1105,11 @@ function EvaluationPanel({
                         </button>
                         <button
                           type="button"
-                          disabled={busy}
+                          disabled={
+                            busy ||
+                            !evaluation.gates.passed ||
+                            !capabilities?.model_registry.available
+                          }
                           onClick={() => void onRelease(evaluation.id, "released")}
                           className="rounded border border-border px-2 py-1 text-xs"
                         >
@@ -993,6 +1129,60 @@ function EvaluationPanel({
                 </div>
               );
             })}
+          </div>
+        )}
+      </div>
+      <div className="rounded-xl border border-border bg-surface p-4">
+        <h2 className="text-sm font-medium">模型仓库版本</h2>
+        {releases.length === 0 ? (
+          <p className="mt-3 text-sm text-text-secondary">
+            通过回归门禁并发布后，不可变 Artifact 会出现在这里。
+          </p>
+        ) : (
+          <div className="mt-3 divide-y divide-border">
+            {releases.map((release) => (
+              <div
+                key={release.id}
+                className="flex flex-wrap items-center gap-2 py-3 text-sm"
+              >
+                <span className="min-w-0 flex-1 truncate font-medium">
+                  {release.label}
+                </span>
+                <span className="text-xs text-text-secondary">
+                  {release.registry} · {release.channel}
+                </span>
+                <span className="font-mono text-[11px] text-text-secondary">
+                  {release.digest.slice(0, 12)}
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs ${
+                    release.active
+                      ? "bg-emerald-500/10 text-emerald-700"
+                      : "bg-sidebar text-text-secondary"
+                  }`}
+                >
+                  {release.active ? "当前版本" : "历史版本"}
+                </span>
+                {!release.active && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void onActivate(release.label)}
+                    className="rounded border border-border px-2 py-1 text-xs"
+                  >
+                    回滚到此版本
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void onVerify(release.label)}
+                  className="rounded border border-border px-2 py-1 text-xs"
+                >
+                  校验签名
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -1026,6 +1216,17 @@ function BackendsPanel({
             available: capabilities.evaluation_worker.available,
             reason: capabilities.evaluation_worker.reason,
             capabilities: capabilities.evaluation_worker.capabilities,
+          },
+        ]
+      : []),
+    ...(capabilities?.model_registry
+      ? [
+          {
+            id: `registry:${capabilities.model_registry.backend}`,
+            name: `模型仓库（${capabilities.model_registry.backend}）`,
+            available: capabilities.model_registry.available,
+            reason: capabilities.model_registry.reason,
+            capabilities: capabilities.model_registry.capabilities,
           },
         ]
       : []),
@@ -1098,6 +1299,27 @@ function EntityList({
       </div>
     </div>
   );
+}
+
+function gateValues(
+  delta: string,
+  passRate: string,
+  regressions: string
+) {
+  const parse = (value: string, fallback: number) => {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  };
+  return {
+    minimum_delta: parse(delta, 0),
+    minimum_pass_rate: Math.max(0, Math.min(1, parse(passRate, 0))),
+    maximum_regressions: Math.max(
+      0,
+      Math.trunc(parse(regressions, 0))
+    ),
+    minimum_cases: 1,
+    allow_simulated: false,
+  };
 }
 
 function Metric({

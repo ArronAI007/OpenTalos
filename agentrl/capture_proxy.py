@@ -346,6 +346,8 @@ class CaptureProxyCore:
                 "finish_reason": _finish_reason(response_payload),
                 "usage": response_payload.get("usage"),
                 "request_id": tracking.get("request_id"),
+                "request_messages": request_payload.get("messages"),
+                "tools": request_payload.get("tools"),
             },
         )
 
