@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
   applyAgentConfiguration,
@@ -202,6 +203,15 @@ export function AgentPlatformPanel({
       ? shortlist.filter((item) => item !== model)
       : [...shortlist, model];
     await bind(selected.binding?.model || model, next);
+  };
+
+  const refreshModels = () => {
+    if (!selected) return;
+    const agentId = selected.id;
+    setModelAgentId(agentId);
+    listAgentModels(agentId)
+      .then(setModels)
+      .catch(() => setModels([]));
   };
 
   const previewConfiguration = async () => {
@@ -521,17 +531,43 @@ export function AgentPlatformPanel({
               )}
 
               <div>
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="text-sm font-medium">模型与短名单</h4>
-                  <label className="flex items-center gap-2 rounded-lg border border-border px-2.5 py-1.5">
-                    <SearchIcon width={14} height={14} className="text-text-secondary" />
-                    <input
-                      value={modelQuery}
-                      onChange={(event) => setModelQuery(event.target.value)}
-                      placeholder="筛选模型"
-                      className="w-36 bg-transparent text-xs outline-none"
-                    />
-                  </label>
+                <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-medium">模型与短名单</h4>
+                    <p className="mt-0.5 text-xs text-text-secondary">
+                      主模型写入 Agent；备用模型用于失败回退。
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <label className="flex items-center gap-2 rounded-lg border border-border px-2.5 py-1.5">
+                      <SearchIcon width={14} height={14} className="text-text-secondary" />
+                      <input
+                        value={modelQuery}
+                        onChange={(event) => setModelQuery(event.target.value)}
+                        placeholder="筛选模型"
+                        className="w-32 bg-transparent text-xs outline-none"
+                      />
+                    </label>
+                    <Link
+                      href="/providers"
+                      className="rounded-lg border border-border px-2.5 py-1.5 text-xs hover:bg-sidebar"
+                    >
+                      添加 Provider
+                    </Link>
+                    <Link
+                      href="/routing-groups"
+                      className="rounded-lg border border-border px-2.5 py-1.5 text-xs hover:bg-sidebar"
+                    >
+                      路由组
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={refreshModels}
+                      className="rounded-lg border border-border px-2.5 py-1.5 text-xs hover:bg-sidebar"
+                    >
+                      刷新
+                    </button>
+                  </div>
                 </div>
                 <div className="grid max-h-64 gap-1 overflow-y-auto border-y border-border py-2">
                   {visibleModels.map((model) => {
@@ -547,11 +583,24 @@ export function AgentPlatformPanel({
                         <button
                           type="button"
                           disabled={busy || !model.eligible}
-                          title={model.reason ?? model.value}
+                          title={primary ? "当前主模型" : "设为主模型"}
+                          aria-pressed={primary}
                           onClick={() => void bind(model.value)}
                           className="min-w-0 flex-1 text-left disabled:cursor-not-allowed disabled:opacity-40"
                         >
-                          <span className="block truncate text-sm">{model.label}</span>
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            {primary && (
+                              <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
+                                主模型
+                              </span>
+                            )}
+                            {!primary && shortlisted && (
+                              <span className="rounded bg-sidebar px-1.5 py-0.5 text-[10px] text-text-secondary">
+                                备用
+                              </span>
+                            )}
+                            <span className="truncate text-sm">{model.label}</span>
+                          </span>
                           <span className="block truncate font-mono text-xs text-text-secondary">
                             {model.value}
                           </span>
@@ -560,23 +609,29 @@ export function AgentPlatformPanel({
                           type="button"
                           disabled={busy || !model.eligible}
                           title={shortlisted ? "从短名单移除" : "加入短名单"}
-                          aria-label={shortlisted ? "从短名单移除" : "加入短名单"}
+                          aria-label={`${shortlisted ? "从短名单移除" : "加入短名单"}：${model.label}`}
                           onClick={() => void toggleShortlist(model.value)}
-                          className={`rounded-md p-1.5 disabled:opacity-30 ${
-                            shortlisted ? "text-emerald-600" : "text-text-secondary hover:bg-sidebar"
+                          className={`flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-1 text-[11px] disabled:opacity-30 ${
+                            shortlisted
+                              ? "border-emerald-500/40 text-emerald-700"
+                              : "border-border text-text-secondary hover:bg-sidebar"
                           }`}
                         >
-                          <CheckIcon width={14} height={14} />
+                          <CheckIcon width={12} height={12} />
+                          {shortlisted ? "已备用" : "备用"}
                         </button>
                       </div>
                     );
                   })}
                   {visibleModels.length === 0 && (
                     <p className="py-4 text-sm text-text-secondary">
-                      当前没有可用模型，请先在 Provider 页面发现模型。
+                      没有可用模型；请先添加 Provider 并发现模型。
                     </p>
                   )}
                 </div>
+                <p className="mt-2 text-xs text-text-secondary">
+                  当前只列出已配置 Provider 的模型。添加其他供应商后，点「刷新」即可在这里切换。
+                </p>
               </div>
 
               <div>
