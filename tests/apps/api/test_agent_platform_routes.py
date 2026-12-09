@@ -354,3 +354,78 @@ async def test_agent_platform_moves_library_items(agent_platform_api) -> None:
     ]
     names = [item["name"] for item in items if item["kind"] == "instructions"]
     assert names == ["Second", "First"]
+
+
+async def test_agent_platform_applies_library_item_to_multiple_agents(
+    agent_platform_api,
+) -> None:
+    created = await agent_platform_api.post(
+        "/api/agent-platform/library",
+        json={
+            "kind": "instructions",
+            "name": "Batch rules",
+            "content": "Test batch.",
+        },
+    )
+    assert created.status_code == 201
+    item = created.json()
+
+    applied = await agent_platform_api.post(
+        f"/api/agent-platform/library/{item['id']}/apply-batch",
+        json={"agent_ids": ["codex", "missing-agent", "codex"]},
+    )
+
+    assert applied.status_code == 200
+    payload = applied.json()
+    assert payload["item_id"] == item["id"]
+    assert payload["applied"] == 1
+    assert [result["agent_id"] for result in payload["results"]] == [
+        "codex",
+        "missing-agent",
+    ]
+    assert payload["errors"] == [
+        {
+            "agent_id": "missing-agent",
+            "status": "error",
+            "error": "agent not found",
+        }
+    ]
+
+
+async def test_agent_platform_masks_environment_secrets_by_default(
+    agent_platform_api,
+) -> None:
+    created = await agent_platform_api.post(
+        "/api/agent-platform/library",
+        json={
+            "kind": "env",
+            "name": "Runtime secrets",
+            "content": "OPENAI_API_KEY=sk-secret\nTOKEN=other-secret",
+        },
+    )
+    assert created.status_code == 201
+    item = created.json()
+    assert item["content"] == "OPENAI_API_KEY=••••\nTOKEN=••••"
+    assert item["content_encrypted"] is True
+
+    listed = await agent_platform_api.get("/api/agent-platform/library")
+    assert listed.status_code == 200
+    listed_item = next(
+        entry for entry in listed.json()["items"] if entry["id"] == item["id"]
+    )
+    assert "sk-secret" not in listed_item["content"]
+
+    updated = await agent_platform_api.patch(
+        f"/api/agent-platform/library/{item['id']}",
+        json={"content": "OPENAI_API_KEY=sk-new\nTOKEN=next-secret"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["content"] == "OPENAI_API_KEY=••••\nTOKEN=••••"
+
+    revealed = await agent_platform_api.get(
+        f"/api/agent-platform/library/{item['id']}?reveal_secret=true"
+    )
+    assert revealed.status_code == 200
+    assert revealed.json()["content"] == (
+        "OPENAI_API_KEY=sk-new\nTOKEN=next-secret"
+    )

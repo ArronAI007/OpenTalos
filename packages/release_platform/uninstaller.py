@@ -10,6 +10,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from agent_platform.store import AgentPlatformStore
+
 
 SnapshotRestorer = Callable[[], list[dict[str, Any]]]
 
@@ -52,18 +54,13 @@ def restore_agent_snapshots(database: Path) -> list[dict[str, Any]]:
     if not Path(database).is_file():
         return []
     with sqlite3.connect(database) as connection:
-        connection.row_factory = sqlite3.Row
         table = connection.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table'"
             " AND name='agent_platform_snapshots'"
         ).fetchone()
-        if table is None:
-            return []
-        rows = connection.execute(
-            "SELECT path, existed, content, mode FROM agent_platform_snapshots"
-            " ORDER BY created_at"
-        ).fetchall()
-    return [dict(row) for row in rows]
+    if table is None:
+        return []
+    return AgentPlatformStore(Path(database)).list_all_snapshots()
 
 
 def _restore_snapshot(snapshot: dict[str, Any]) -> None:

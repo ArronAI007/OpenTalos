@@ -10,6 +10,7 @@ import { fetchReleaseInfo } from "@/lib/release-api";
 import { isTaskSearchShortcut } from "@/lib/keyboard";
 import { OPEN_TASK_SEARCH_EVENT } from "@/lib/task-search-events";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { useLocalizedDom } from "@/lib/use-localized-dom";
 import {
   ActivityIcon,
@@ -119,7 +120,7 @@ export function Sidebar({
     return () => window.removeEventListener("opentalos-settings-changed", read);
   }, []);
 
-  // Cmd/Ctrl+K 与首页“全部”按钮都打开同一个任务搜索弹窗。
+  // Cmd/Ctrl+K 与“搜索全部”按钮都打开同一个任务搜索弹窗。
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isTaskSearchShortcut(event)) return;
@@ -149,11 +150,12 @@ export function Sidebar({
   const newChat = useGroup?.items.find((item) => item.href === "/");
   const useRest = useGroup?.items.filter((item) => item.href !== "/") ?? [];
   const usageItems = observability?.items ?? [];
+  const workbenchItems = [...(workbench?.items ?? []), ...usageItems];
   const workbenchActive =
-    workbench?.items.some((item) => isNavigationItemActive(pathname, item.href)) ?? false;
-  const showWorkbench = workbenchOpen || workbenchActive;
+    workbenchItems.some((item) => isNavigationItemActive(pathname, item.href));
+  const showWorkbench = workbenchOpen;
   const agentsActive = useRest.some((item) => isNavigationItemActive(pathname, item.href));
-  const showAgents = agentsOpen || agentsActive;
+  const showAgents = agentsOpen;
 
   const toggleWorkbench = () => {
     const next = !workbenchOpen;
@@ -179,7 +181,9 @@ export function Sidebar({
         className={`${navLinkCls} ${
           active
             ? "bg-surface font-medium text-text shadow-sm"
-            : "text-text-secondary hover:bg-surface hover:text-text"
+            : item.href === "/"
+              ? "font-medium text-text hover:bg-surface"
+              : "text-text-secondary hover:bg-surface hover:text-text"
         }`}
       >
         <Icon width={16} height={16} />
@@ -231,21 +235,16 @@ export function Sidebar({
         <SidebarHeader onOpenSearch={openSearch} onToggleCollapse={onToggleCollapse} />
 
         <div className="shrink-0 px-0.5">
-          {useGroup?.label && (
-            <p className="mb-1 flex items-center gap-1.5 px-2 text-sm font-normal text-text-secondary">
-              <LayoutGridIcon width={14} height={14} />
-              {useGroup.label}
-            </p>
-          )}
           <div className="space-y-0.5">{newChat && renderNavItem(newChat)}</div>
         </div>
         <TaskList />
-        <div className="shrink-0 border-t border-border/70 px-0.5 pt-2">
+        <div className="max-h-[45vh] shrink-0 overflow-y-auto border-t border-border/70 px-0.5 pt-2">
           <button
             type="button"
             onClick={toggleAgents}
             aria-expanded={showAgents}
-            className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm font-normal ${
+            aria-controls="sidebar-agents"
+            className={`flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs font-medium ${
               agentsActive ? "text-text" : "text-text-secondary"
             } hover:bg-surface`}
           >
@@ -258,60 +257,69 @@ export function Sidebar({
             Agent 与资源
           </button>
           {showAgents && (
-            <div className="space-y-0.5 pb-1">{useRest.map(renderNavItem)}</div>
+            <div
+              id="sidebar-agents"
+              className="ml-3 space-y-0.5 border-l border-border/70 pb-1 pl-1"
+            >
+              {useRest.map(renderNavItem)}
+            </div>
+          )}
+          {workbenchItems.length > 0 && (
+            <div className="mt-1">
+              <button
+                type="button"
+                onClick={toggleWorkbench}
+                aria-expanded={showWorkbench}
+                aria-controls="sidebar-workbench"
+                className={`flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs font-medium ${
+                  workbenchActive ? "text-text" : "text-text-secondary"
+                } hover:bg-surface`}
+              >
+                {showWorkbench ? (
+                  <ChevronDownIcon width={13} height={13} />
+                ) : (
+                  <ChevronRightIcon width={13} height={13} />
+                )}
+                <SparklesIcon width={14} height={14} />
+                工作台与观测
+              </button>
+              {showWorkbench && (
+                <div
+                  id="sidebar-workbench"
+                  className="ml-3 space-y-0.5 border-l border-border/70 pb-1 pl-1"
+                >
+                  {workbenchItems.map(renderNavItem)}
+                </div>
+              )}
+            </div>
           )}
         </div>
-        {workbench && (
-          <div className="shrink-0 border-t border-border/70 px-0.5 pt-2">
+
+        <div className="mt-1 shrink-0 border-t border-border/70 px-0.5 pt-2">
+          <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={toggleWorkbench}
-              aria-expanded={showWorkbench}
-              className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm font-normal ${
-                workbenchActive ? "text-text" : "text-text-secondary"
-              } hover:bg-surface`}
+              onClick={() => {
+                onCloseMobile();
+                setSettingsOpen(true);
+              }}
+              className={`${navLinkCls} flex-1 ${
+                settingsActive
+                  ? "bg-surface font-medium text-text"
+                  : "text-text-secondary hover:bg-surface hover:text-text"
+              }`}
             >
-              {showWorkbench ? (
-                <ChevronDownIcon width={13} height={13} />
-              ) : (
-                <ChevronRightIcon width={13} height={13} />
-              )}
-              <SparklesIcon width={14} height={14} />
-              {workbench.label}
+              <SettingsIcon width={16} height={16} />
+              <span className="flex min-w-0 flex-col items-start leading-tight">
+                <span>{SETTINGS_NAV_ITEM.label}</span>
+                {version && (
+                  <span className="text-[10px] font-normal text-text-secondary">v{version}</span>
+                )}
+              </span>
             </button>
-            {showWorkbench && (
-              <div className="space-y-0.5 pb-1">
-                {workbench.items.map(renderNavItem)}
-              </div>
-            )}
+            <ThemeToggle />
           </div>
-        )}
-        {usageItems.length > 0 && (
-          <div className="mt-auto shrink-0 border-t border-border/70 px-0.5 pt-2">
-            <div className="space-y-0.5">{usageItems.map(renderNavItem)}</div>
-          </div>
-        )}
-
-        <button
-          type="button"
-          onClick={() => {
-            onCloseMobile();
-            setSettingsOpen(true);
-          }}
-          className={`${navLinkCls} mb-2 border-t border-border pt-3 ${
-            settingsActive
-              ? "bg-surface font-medium text-text"
-              : "text-text-secondary hover:bg-surface hover:text-text"
-          }`}
-        >
-          <SettingsIcon width={16} height={16} />
-          <span className="flex min-w-0 flex-col items-start leading-tight">
-            <span>{SETTINGS_NAV_ITEM.label}</span>
-            {version && (
-              <span className="text-[10px] font-normal text-text-secondary">v{version}</span>
-            )}
-          </span>
-        </button>
+        </div>
       </nav>
       <SearchModal open={searchOpen} onClose={closeSearch} />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />

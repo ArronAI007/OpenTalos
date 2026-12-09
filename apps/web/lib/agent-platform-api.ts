@@ -83,6 +83,7 @@ export interface AgentLibraryItem {
   kind: AgentLibraryKind;
   name: string;
   content: string;
+  content_encrypted?: boolean;
   metadata: Record<string, unknown>;
   created_at: string;
   updated_at: string;
@@ -103,6 +104,16 @@ export interface AgentUpdatePlan {
 export interface AgentLibrarySyncResult {
   synced: number;
   errors: Array<{ item_id: string; agent_id: string; error: string }>;
+}
+
+export interface AgentLibraryBatchApplyResult {
+  item_id: string;
+  applied: number;
+  errors: Array<{ agent_id: string; status: "error"; error: string }>;
+  results: Array<
+    | { agent_id: string; status: "ok"; path: string }
+    | { agent_id: string; status: "error"; error: string }
+  >;
 }
 
 export interface AgentBackup {
@@ -290,6 +301,19 @@ export async function listAgentLibrary(): Promise<AgentLibraryItem[]> {
   ).then((data) => data.items);
 }
 
+export async function getAgentLibraryItem(
+  itemId: string,
+  options?: { revealSecret?: boolean }
+): Promise<AgentLibraryItem> {
+  const params = new URLSearchParams();
+  if (options?.revealSecret) params.set("reveal_secret", "true");
+  const suffix = params.size ? `?${params.toString()}` : "";
+  return fetchJson<AgentLibraryItem>(
+    `${AGENT_PLATFORM_API_URL}/api/agent-platform/library/${encodeURIComponent(itemId)}${suffix}`,
+    { cache: "no-store" }
+  );
+}
+
 export async function createAgentLibraryItem(input: {
   kind: AgentLibraryKind;
   name: string;
@@ -394,6 +418,20 @@ export async function applyAgentLibraryItem(
   await fetchJson(
     `${AGENT_PLATFORM_API_URL}/api/agent-platform/agents/${encodeURIComponent(agentId)}/library/${encodeURIComponent(itemId)}/apply`,
     { method: "POST" }
+  );
+}
+
+export async function applyAgentLibraryItemToAgents(
+  itemId: string,
+  agentIds: string[]
+): Promise<AgentLibraryBatchApplyResult> {
+  return fetchJson<AgentLibraryBatchApplyResult>(
+    `${AGENT_PLATFORM_API_URL}/api/agent-platform/library/${encodeURIComponent(itemId)}/apply-batch`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agent_ids: agentIds }),
+    }
   );
 }
 

@@ -361,7 +361,7 @@ export function TaskList() {
                 {task.starred && (
                   <StarIcon width={12} height={12} className="shrink-0 text-text-secondary" />
                 )}
-                <span className="truncate text-xs font-normal" data-no-i18n={task.title ? true : undefined}>
+                <span className="truncate text-[13px] font-normal" data-no-i18n={task.title ? true : undefined}>
                   {task.title || "（未命名任务）"}
                 </span>
               </span>
@@ -375,7 +375,7 @@ export function TaskList() {
               aria-haspopup="menu"
               aria-expanded={openMenuId === task.id}
               onClick={() => setOpenMenuId(openMenuId === task.id ? null : task.id)}
-              className="absolute right-2 top-2 hidden rounded px-1.5 text-text-secondary hover:bg-sidebar hover:text-text group-hover:block"
+              className="absolute right-2 top-2 hidden rounded px-1.5 text-text-secondary hover:bg-sidebar hover:text-text group-hover:block group-focus-within:block focus-visible:block"
             >
               ⋯
             </button>
@@ -428,8 +428,8 @@ export function TaskList() {
   };
 
   return (
-    <section aria-label="任务历史" className="flex min-h-0 flex-none flex-col border-t border-border pt-2">
-      <div className="flex items-center justify-between px-3 py-2">
+    <section aria-label="任务历史" className="flex min-h-0 flex-1 flex-col border-t border-border pt-2">
+      <div className="flex shrink-0 items-center justify-between px-3 py-2">
         <button
           type="button"
           onClick={toggleRecent}
@@ -443,13 +443,13 @@ export function TaskList() {
         <button
           type="button"
           onClick={requestTaskSearch}
-          className="rounded px-1.5 py-0.5 text-xs text-text-secondary hover:bg-surface hover:text-text"
+          className="rounded px-2 py-1 text-xs text-text-secondary hover:bg-surface hover:text-text"
         >
-          全部
+          搜索全部
         </button>
       </div>
       {showRecent && (
-      <div className="max-h-[40vh] min-h-0 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {visible.length === 0 && projects.length === 0 && (
           <p className="px-3 py-2 text-xs text-text-secondary">还没有对话。</p>
         )}

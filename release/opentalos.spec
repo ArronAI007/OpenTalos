@@ -123,7 +123,7 @@ if sys.platform == "darwin":
         info_plist={
             "CFBundleName": "OpenTalos",
             "CFBundleDisplayName": "OpenTalos",
-            "CFBundleShortVersionString": os.environ.get("OPENTALOS_VERSION", "0.1.0"),
+            "CFBundleShortVersionString": os.environ.get("OPENTALOS_VERSION", "0.1.1"),
             "CFBundleVersion": os.environ.get("OPENTALOS_BUILD_NUMBER", "1"),
             "LSMinimumSystemVersion": "11.0",
             "NSHighResolutionCapable": True,

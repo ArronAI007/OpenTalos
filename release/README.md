@@ -15,7 +15,7 @@ pnpm -C apps/web install --frozen-lockfile
 uv run python scripts/build_release.py
 ```
 
-The default output is `dist/releases/OpenTalos-0.1.0-macos-<arch>.dmg`.
+The default output is `dist/releases/OpenTalos-0.1.1-macos-<arch>.dmg`.
 Each build also writes a version-independent `latest/download` alias, such as
 `OpenTalos-macos-<arch>.dmg`, with its own `.sha256` file.
 
@@ -40,7 +40,7 @@ with PyInstaller 6.22 and Node 24.
 ```bash
 # 1. Full build (web -> PyInstaller -> dmg), ~6 minutes on a laptop.
 uv run python scripts/build_release.py \
-  --version 0.1.0-smoke --build-number 99 \
+  --version 0.1.1-smoke --build-number 99 \
   --dist-dir /tmp/ot-release/dist --work-dir /tmp/ot-release/work
 
 # Rebuilding after a Python-only change can reuse the Next.js output (~3 min):
@@ -52,16 +52,16 @@ Check the artifacts:
 ```bash
 cd /tmp/ot-release/dist
 ls -lh releases/                      # dmg, .sha256, version-independent alias
-shasum -a 256 -c releases/OpenTalos-0.1.0-smoke-macos-$(uname -m | sed 's/x86_64/x86_64/').dmg.sha256
+shasum -a 256 -c releases/OpenTalos-0.1.1-smoke-macos-$(uname -m | sed 's/x86_64/x86_64/').dmg.sha256
 codesign --verify --deep --strict OpenTalos.app        # adhoc signature is fine
-cat OpenTalos.app/Contents/Resources/version.json      # 0.1.0-smoke
+cat OpenTalos.app/Contents/Resources/version.json      # 0.1.1-smoke
 ```
 
 Mount the DMG and confirm the installer payload:
 
 ```bash
 hdiutil attach -nobrowse -readonly -mountpoint /tmp/ot-release/mnt \
-  releases/OpenTalos-0.1.0-smoke-macos-x86_64.dmg
+  releases/OpenTalos-0.1.1-smoke-macos-x86_64.dmg
 ls /tmp/ot-release/mnt                 # OpenTalos.app, Applications, Uninstall command
 sh -n "/tmp/ot-release/mnt/Uninstall OpenTalos.command"
 hdiutil detach /tmp/ot-release/mnt
@@ -135,11 +135,11 @@ Create a signed manifest:
 
 ```bash
 uv run python scripts/sign_release_manifest.py \
-  --artifact dist/releases/OpenTalos-0.1.0-macos-x86_64.dmg \
-  --version 0.1.0 \
+  --artifact dist/releases/OpenTalos-0.1.1-macos-x86_64.dmg \
+  --version 0.1.1 \
   --platform darwin \
   --arch x86_64 \
-  --url https://example.com/OpenTalos-0.1.0-macos-x86_64.dmg \
+  --url https://example.com/OpenTalos-0.1.1-macos-x86_64.dmg \
   --private-key /secure/path/update-private-key.pem \
   --output dist/releases/OpenTalos-update-darwin-x86_64.json
 ```

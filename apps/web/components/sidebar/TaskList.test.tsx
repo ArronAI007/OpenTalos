@@ -55,7 +55,7 @@ test("renders recent conversations with a new-task entry", async () => {
 
   expect(await screen.findByText("最近对话")).toBeInTheDocument();
   expect(await screen.findByText("任务一")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "全部" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "搜索全部" })).toBeInTheDocument();
   // “对话”导航本身就是新对话入口，历史区不再重复放“新建任务”按钮。
   expect(screen.queryByRole("button", { name: /新建任务/ })).not.toBeInTheDocument();
 

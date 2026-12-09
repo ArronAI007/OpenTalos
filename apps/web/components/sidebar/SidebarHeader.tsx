@@ -2,7 +2,6 @@
 
 import { Logo } from "./Logo";
 import { PanelLeftCloseIcon, SearchIcon } from "@/components/ui/icons";
-import { ThemeToggle } from "@/components/ThemeToggle";
 
 interface SidebarHeaderProps {
   onOpenSearch: () => void;
@@ -14,7 +13,6 @@ export function SidebarHeader({ onOpenSearch, onToggleCollapse }: SidebarHeaderP
     <div className="flex items-center justify-between px-1 pb-2">
       <Logo />
       <div className="flex items-center gap-1">
-        <ThemeToggle />
         <button
           type="button"
           aria-label="搜索任务"

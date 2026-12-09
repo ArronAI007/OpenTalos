@@ -36,6 +36,7 @@ import {
   SearchIcon,
   TrashIcon,
 } from "@/components/ui/icons";
+import { ConfirmActionDialog } from "@/components/ui/ConfirmActionDialog";
 
 const BADGE_CLASSES = [
   "bg-rose-500/10 text-rose-600",
@@ -81,6 +82,11 @@ export function AgentPlatformPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [restoreRequested, setRestoreRequested] = useState(false);
+  const [pendingProfileDelete, setPendingProfileDelete] =
+    useState<AgentPlatformProfile | null>(null);
+  const [pendingLibraryDelete, setPendingLibraryDelete] =
+    useState<AgentLibraryItem | null>(null);
 
   const selected = agents.find((agent) => agent.id === selectedId) ?? null;
   const visibleAgents = useMemo(() => {
@@ -357,8 +363,18 @@ export function AgentPlatformPanel({
   };
 
   const removeProfile = async (profileId: string) => {
-    await deleteAgentProfile(profileId);
-    setProfiles((current) => current.filter((item) => item.id !== profileId));
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteAgentProfile(profileId);
+      setProfiles((current) => current.filter((item) => item.id !== profileId));
+      return true;
+    } catch (err) {
+      setError(messageOf(err, "删除 Profile 失败"));
+      return false;
+    } finally {
+      setBusy(false);
+    }
   };
 
   const createLibraryItem = async () => {
@@ -397,8 +413,18 @@ export function AgentPlatformPanel({
   };
 
   const removeLibraryItem = async (itemId: string) => {
-    await deleteAgentLibraryItem(itemId);
-    setLibrary((current) => current.filter((item) => item.id !== itemId));
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteAgentLibraryItem(itemId);
+      setLibrary((current) => current.filter((item) => item.id !== itemId));
+      return true;
+    } catch (err) {
+      setError(messageOf(err, "删除 Library 项目失败"));
+      return false;
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -720,7 +746,7 @@ export function AgentPlatformPanel({
                     </button>
                     <button
                       type="button"
-                      onClick={() => void restoreConfiguration()}
+                      onClick={() => setRestoreRequested(true)}
                       disabled={busy || !selected.configuration_ready}
                       title="恢复首次托管前配置"
                       aria-label="恢复首次托管前配置"
@@ -777,7 +803,7 @@ export function AgentPlatformPanel({
                 </button>
                 <button
                   type="button"
-                  onClick={() => void removeProfile(profile.id)}
+                  onClick={() => setPendingProfileDelete(profile)}
                   aria-label={`删除 Profile ${profile.name}`}
                   className="p-1 text-text-secondary hover:text-red-500"
                 >
@@ -848,6 +874,7 @@ export function AgentPlatformPanel({
                   <span className="min-w-0 flex-1 truncate text-sm">{item.name}</span>
                   <button
                     type="button"
+                    aria-pressed={applied}
                     onClick={() => void toggleLibraryItem(item)}
                     disabled={busy || !selected?.configuration_ready}
                     className={`rounded-md px-2 py-1 text-xs disabled:opacity-30 ${
@@ -856,11 +883,11 @@ export function AgentPlatformPanel({
                         : "border border-border hover:bg-sidebar"
                     }`}
                   >
-                    {applied ? "已应用" : "应用"}
+                    {applied ? "移除" : "应用"}
                   </button>
                   <button
                     type="button"
-                    onClick={() => void removeLibraryItem(item.id)}
+                    onClick={() => setPendingLibraryDelete(item)}
                     aria-label={`删除资源 ${item.name}`}
                     className="p-1 text-text-secondary hover:text-red-500"
                   >
@@ -876,6 +903,61 @@ export function AgentPlatformPanel({
       <p className="mt-6 text-xs text-text-secondary">
         固定 Agent 目录由 OpenTalos 内置维护。
       </p>
+
+      <ConfirmActionDialog
+        open={restoreRequested}
+        title="恢复托管前配置？"
+        description="当前受管配置会被覆盖。恢复前仍会生成备份，但请先确认没有未保存的手工修改。"
+        confirmLabel={busy ? "恢复中…" : "恢复"}
+        busy={busy}
+        destructive
+        onCancel={() => setRestoreRequested(false)}
+        onConfirm={() => {
+          void restoreConfiguration().finally(() => setRestoreRequested(false));
+        }}
+      />
+
+      <ConfirmActionDialog
+        open={pendingProfileDelete !== null}
+        title="删除 Agent Profile？"
+        description="将删除这组已保存的模型绑定，不会删除 Agent 本身。"
+        confirmLabel={busy ? "删除中…" : "删除"}
+        busy={busy}
+        destructive
+        onCancel={() => setPendingProfileDelete(null)}
+        onConfirm={() => {
+          const profile = pendingProfileDelete;
+          if (!profile) return;
+          void removeProfile(profile.id).then((deleted) => {
+            if (deleted) setPendingProfileDelete(null);
+          });
+        }}
+      >
+        {pendingProfileDelete && <p>{pendingProfileDelete.name}</p>}
+      </ConfirmActionDialog>
+
+      <ConfirmActionDialog
+        open={pendingLibraryDelete !== null}
+        title="删除 Library 项目？"
+        description={
+          pendingLibraryDelete?.bindings.length
+            ? `将从 ${pendingLibraryDelete.bindings.length} 个已应用 Agent 的配置中移除该项目。`
+            : "该项目尚未应用到 Agent，但仍会从 Library 永久删除。"
+        }
+        confirmLabel={busy ? "删除中…" : "删除"}
+        busy={busy}
+        destructive
+        onCancel={() => setPendingLibraryDelete(null)}
+        onConfirm={() => {
+          const item = pendingLibraryDelete;
+          if (!item) return;
+          void removeLibraryItem(item.id).then((deleted) => {
+            if (deleted) setPendingLibraryDelete(null);
+          });
+        }}
+      >
+        {pendingLibraryDelete && <p>{pendingLibraryDelete.name}</p>}
+      </ConfirmActionDialog>
     </section>
   );
 }

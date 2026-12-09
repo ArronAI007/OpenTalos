@@ -100,7 +100,9 @@ type, so it still shows several agent types side by side.)
   output) are reported to you instead of saving an empty agent.
 - **Unified resource library** (`/resources`) — manage Agents, instructions, memory, MCP,
   skills, hooks, environment entries, subagents, commands, Claude plugins, Pi packages, and
-  Agent-specific resources discovered from local configuration directories.
+  Agent-specific resources discovered from local configuration directories. Environment
+  resources and database copies of Agent configs are encrypted with a local AES-GCM key stored
+  beside the database; keep that key together with the data directory when relocating the app.
 - **Skills marketplace** (`/skills`) — browse built-in skills, add/remove them to your own
   toolbox (only added skills are ever advertised to the agent), import skills from any public
   GitHub repository, or upload a `.zip`/`.skill` package with a YAML-frontmatter `SKILL.md`.

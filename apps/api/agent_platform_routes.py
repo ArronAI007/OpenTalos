@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agent_platform.catalog import AgentCatalogError
 from agent_platform.config import AgentConfigError
+from agent_platform.secrets import AgentSecretError
 from agent_platform.service import AgentNotFoundError, AgentPlatformService
 from agent_platform.store import AgentPlatformValidationError
 
@@ -42,6 +43,12 @@ class MoveLibraryItemBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     direction: Literal["up", "down"]
+
+
+class ApplyLibraryItemBatchBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    agent_ids: list[str] = Field(min_length=1)
 
 
 class UpdateLibraryItemBody(BaseModel):
@@ -189,7 +196,28 @@ def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
 
     @router.get("/library")
     async def library(kind: str | None = None) -> dict:
-        return {"items": service.store.list_library_items(kind)}
+        try:
+            return {
+                "items": service.store.list_library_items(
+                    kind,
+                    include_secret_content=False,
+                )
+            }
+        except AgentSecretError as error:
+            raise HTTPException(409, str(error)) from error
+
+    @router.get("/library/{item_id}")
+    async def library_item(item_id: str, reveal_secret: bool = False) -> dict:
+        try:
+            item = service.store.get_library_item(
+                item_id,
+                include_secret_content=reveal_secret,
+            )
+        except AgentSecretError as error:
+            raise HTTPException(409, str(error)) from error
+        if item is None:
+            raise HTTPException(404, "library item not found")
+        return item
 
     @router.post("/library/sync-all")
     async def sync_library() -> dict:
@@ -220,16 +248,17 @@ def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
         except AgentConfigError as error:
             raise HTTPException(400, str(error)) from error
 
-    @router.get("/backups")
-    async def backups() -> dict:
-        return {"backups": await asyncio.to_thread(service.list_backups)}
-
     @router.post("/library", status_code=201)
     async def create_library_item(body: LibraryItemBody) -> dict:
         try:
-            return service.store.create_library_item(**body.model_dump())
+            item = service.store.create_library_item(**body.model_dump())
+            return service.store.get_library_item(
+                item["id"], include_secret_content=False
+            )
         except AgentPlatformValidationError as error:
             raise HTTPException(400, str(error)) from error
+        except AgentSecretError as error:
+            raise HTTPException(409, str(error)) from error
 
     @router.post("/library/{item_id}/move")
     async def move_library_item(item_id: str, body: MoveLibraryItemBody) -> dict:
@@ -241,7 +270,9 @@ def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
             raise HTTPException(400, str(error)) from error
         if item is None:
             raise HTTPException(404, "library item not found")
-        return item
+        return service.store.get_library_item(
+            item_id, include_secret_content=False
+        )
 
     @router.patch("/library/{item_id}")
     async def update_library_item(item_id: str, body: UpdateLibraryItemBody) -> dict:
@@ -254,9 +285,13 @@ def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
             )
         except AgentPlatformValidationError as error:
             raise HTTPException(400, str(error)) from error
+        except AgentSecretError as error:
+            raise HTTPException(409, str(error)) from error
         if updated is None:
             raise HTTPException(404, "library item not found")
-        return updated
+        return service.store.get_library_item(
+            item_id, include_secret_content=False
+        )
 
     @router.delete("/library/{item_id}", status_code=204)
     async def delete_library_item(item_id: str) -> None:
@@ -275,6 +310,19 @@ def create_agent_platform_router(service: AgentPlatformService) -> APIRouter:
             raise HTTPException(404, "Agent not found") from error
         except AgentConfigError as error:
             raise HTTPException(400, str(error)) from error
+        except AgentPlatformValidationError as error:
+            raise HTTPException(404, str(error)) from error
+
+    @router.post("/library/{item_id}/apply-batch")
+    async def apply_library_item_batch(
+        item_id: str, body: ApplyLibraryItemBatchBody
+    ) -> dict:
+        try:
+            return await asyncio.to_thread(
+                service.apply_library_item_to_agents,
+                item_id,
+                body.agent_ids,
+            )
         except AgentPlatformValidationError as error:
             raise HTTPException(404, str(error)) from error
 

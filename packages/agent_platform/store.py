@@ -6,10 +6,13 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import uuid
 from pathlib import Path
 from typing import Any
+
+from .secrets import AgentSecretError, AgentSecretVault
 
 
 _SCHEMA = """
@@ -47,6 +50,7 @@ CREATE TABLE IF NOT EXISTS agent_platform_backups (
   path TEXT NOT NULL,
   existed INTEGER NOT NULL,
   content BLOB,
+  content_encrypted INTEGER NOT NULL DEFAULT 0,
   mode INTEGER,
   created_at TEXT NOT NULL
 );
@@ -56,6 +60,7 @@ CREATE TABLE IF NOT EXISTS agent_platform_snapshots (
   path TEXT NOT NULL,
   existed INTEGER NOT NULL,
   content BLOB,
+  content_encrypted INTEGER NOT NULL DEFAULT 0,
   mode INTEGER,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
@@ -77,6 +82,7 @@ CREATE TABLE IF NOT EXISTS agent_platform_library_items (
   kind TEXT NOT NULL,
   name TEXT NOT NULL,
   content TEXT NOT NULL,
+  content_encrypted INTEGER NOT NULL DEFAULT 0,
   metadata TEXT NOT NULL DEFAULT '{}',
   position INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
@@ -110,26 +116,88 @@ class AgentPlatformValidationError(ValueError):
 
 
 class AgentPlatformStore:
-    def __init__(self, path: Path) -> None:
+    def __init__(
+        self,
+        path: Path,
+        *,
+        secret_key_path: Path | None = None,
+    ) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.secret_vault = AgentSecretVault(
+            Path(secret_key_path)
+            if secret_key_path is not None
+            else self.path.with_name(f"{self.path.name}.agent-secrets.key")
+        )
         with self._connect() as connection:
             connection.executescript(_SCHEMA)
-            columns = {
-                row["name"]
-                for row in connection.execute(
-                    "PRAGMA table_info(agent_platform_library_items)"
-                )
-            }
-            if "position" not in columns:
+            library_columns = self._columns(
+                connection, "agent_platform_library_items"
+            )
+            if "position" not in library_columns:
                 connection.execute(
                     "ALTER TABLE agent_platform_library_items"
                     " ADD COLUMN position INTEGER NOT NULL DEFAULT 0"
                 )
+            if "content_encrypted" not in library_columns:
+                connection.execute(
+                    "ALTER TABLE agent_platform_library_items"
+                    " ADD COLUMN content_encrypted INTEGER NOT NULL DEFAULT 0"
+                )
+            for table in ("agent_platform_backups", "agent_platform_snapshots"):
+                if "content_encrypted" not in self._columns(connection, table):
+                    connection.execute(
+                        f"ALTER TABLE {table}"
+                        " ADD COLUMN content_encrypted INTEGER NOT NULL DEFAULT 0"
+                    )
             connection.execute(
                 "UPDATE agent_platform_library_items SET position = rowid"
                 " WHERE position = 0"
             )
+            self._migrate_secrets(connection)
+
+    @staticmethod
+    def _columns(connection: sqlite3.Connection, table: str) -> set[str]:
+        return {
+            row["name"]
+            for row in connection.execute(f"PRAGMA table_info({table})")
+        }
+
+    def _migrate_secrets(self, connection: sqlite3.Connection) -> None:
+        rows = connection.execute(
+            "SELECT id, content, metadata FROM agent_platform_library_items"
+            " WHERE kind = 'env' AND content_encrypted = 0"
+        ).fetchall()
+        for row in rows:
+            encrypted, metadata = self._prepare_library_content(
+                row["id"],
+                str(row["content"]),
+                json.loads(row["metadata"] or "{}"),
+            )
+            connection.execute(
+                "UPDATE agent_platform_library_items"
+                " SET content = ?, metadata = ?, content_encrypted = 1"
+                " WHERE id = ?",
+                (encrypted, metadata, row["id"]),
+            )
+
+        for table, scope in (
+            ("agent_platform_backups", "backup"),
+            ("agent_platform_snapshots", "snapshot"),
+        ):
+            rows = connection.execute(
+                f"SELECT id, content FROM {table}"
+                " WHERE content IS NOT NULL AND content_encrypted = 0"
+            ).fetchall()
+            for row in rows:
+                encrypted = self.secret_vault.encrypt_bytes(
+                    f"{scope}:{row['id']}", bytes(row["content"])
+                )
+                connection.execute(
+                    f"UPDATE {table} SET content = ?, content_encrypted = 1"
+                    " WHERE id = ?",
+                    (encrypted, row["id"]),
+                )
 
     def save_installations(self, installations: list[dict[str, Any]]) -> list[dict[str, Any]]:
         now = _now()
@@ -346,18 +414,25 @@ class AgentPlatformStore:
         content = Path(path).read_bytes() if existed else None
         mode = os.stat(path).st_mode if existed else None
         snapshot_id = uuid.uuid4().hex
+        encrypted = (
+            self.secret_vault.encrypt_bytes(f"snapshot:{snapshot_id}", content)
+            if content is not None
+            else None
+        )
         now = _now()
         with self._connect() as connection:
             connection.execute(
                 "INSERT OR IGNORE INTO agent_platform_snapshots"
-                " (id, agent_id, path, existed, content, mode, created_at, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                " (id, agent_id, path, existed, content, content_encrypted,"
+                " mode, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     snapshot_id,
                     agent_id,
                     clean_path,
                     int(existed),
-                    content,
+                    encrypted,
+                    int(encrypted is not None),
                     mode,
                     now,
                     now,
@@ -368,7 +443,7 @@ class AgentPlatformStore:
                 " WHERE agent_id = ? AND path = ?",
                 (agent_id, clean_path),
             ).fetchone()
-        return _snapshot_row(row)
+        return self._snapshot_row(row)
 
     def get_snapshot(self, agent_id: str, path: str) -> dict[str, Any] | None:
         with self._connect() as connection:
@@ -377,7 +452,7 @@ class AgentPlatformStore:
                 " WHERE agent_id = ? AND path = ?",
                 (agent_id, str(Path(path))),
             ).fetchone()
-        return _snapshot_row(row) if row else None
+        return self._snapshot_row(row) if row else None
 
     def list_snapshots(self, agent_id: str) -> list[dict[str, Any]]:
         with self._connect() as connection:
@@ -386,7 +461,7 @@ class AgentPlatformStore:
                 " WHERE agent_id = ? ORDER BY path",
                 (agent_id,),
             ).fetchall()
-        return [_snapshot_row(row) for row in rows]
+        return [self._snapshot_row(row) for row in rows]
 
     def record_backup(
         self,
@@ -399,12 +474,27 @@ class AgentPlatformStore:
     ) -> dict[str, Any]:
         backup_id = uuid.uuid4().hex
         clean_path = str(Path(path))
+        encrypted = (
+            self.secret_vault.encrypt_bytes(f"backup:{backup_id}", before)
+            if before is not None
+            else None
+        )
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO agent_platform_backups"
-                " (id, agent_id, path, existed, content, mode, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (backup_id, agent_id, clean_path, int(before is not None), before, mode, _now()),
+                " (id, agent_id, path, existed, content, content_encrypted,"
+                " mode, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    backup_id,
+                    agent_id,
+                    clean_path,
+                    int(before is not None),
+                    encrypted,
+                    int(encrypted is not None),
+                    mode,
+                    _now(),
+                ),
             )
             rows = connection.execute(
                 "SELECT id FROM agent_platform_backups"
@@ -420,14 +510,14 @@ class AgentPlatformStore:
             row = connection.execute(
                 "SELECT * FROM agent_platform_backups WHERE id = ?", (backup_id,)
             ).fetchone()
-        return _backup_row(row)
+        return self._backup_row(row)
 
     def list_backups(self) -> list[dict[str, Any]]:
         with self._connect() as connection:
             rows = connection.execute(
                 "SELECT * FROM agent_platform_backups ORDER BY created_at DESC, rowid DESC"
             ).fetchall()
-        return [_backup_row(row) for row in rows]
+        return [self._backup_row(row) for row in rows]
 
     def import_backup(
         self,
@@ -440,17 +530,24 @@ class AgentPlatformStore:
         created_at: str | None = None,
     ) -> dict[str, Any]:
         backup_id = uuid.uuid4().hex
+        encrypted = (
+            self.secret_vault.encrypt_bytes(f"backup:{backup_id}", content)
+            if content is not None
+            else None
+        )
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO agent_platform_backups"
-                " (id, agent_id, path, existed, content, mode, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                " (id, agent_id, path, existed, content, content_encrypted,"
+                " mode, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     backup_id,
                     agent_id,
                     path,
                     int(bool(existed)),
-                    content,
+                    encrypted,
+                    int(encrypted is not None),
                     mode,
                     created_at or _now(),
                 ),
@@ -458,14 +555,14 @@ class AgentPlatformStore:
             row = connection.execute(
                 "SELECT * FROM agent_platform_backups WHERE id = ?", (backup_id,)
             ).fetchone()
-        return _backup_row(row)
+        return self._backup_row(row)
 
     def get_backup(self, backup_id: str) -> dict[str, Any] | None:
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT * FROM agent_platform_backups WHERE id = ?", (backup_id,)
             ).fetchone()
-        return _backup_row(row) if row else None
+        return self._backup_row(row) if row else None
 
     def list_all_snapshots(self) -> list[dict[str, Any]]:
         with self._connect() as connection:
@@ -473,7 +570,7 @@ class AgentPlatformStore:
                 "SELECT * FROM agent_platform_snapshots"
                 " ORDER BY agent_id, path, created_at DESC"
             ).fetchall()
-        return [_snapshot_row(row) for row in rows]
+        return [self._snapshot_row(row) for row in rows]
 
     def add_transaction(
         self,
@@ -536,6 +633,14 @@ class AgentPlatformStore:
         if not clean_name:
             raise AgentPlatformValidationError("library item name is required")
         item_id = uuid.uuid4().hex
+        stored_content = content
+        encrypted = 0
+        stored_metadata = json.dumps(metadata or {}, ensure_ascii=False)
+        if clean_kind == "env":
+            stored_content, stored_metadata = self._prepare_library_content(
+                item_id, content, metadata or {}
+            )
+            encrypted = 1
         now = _now()
         try:
             with self._connect() as connection:
@@ -548,14 +653,16 @@ class AgentPlatformStore:
                 )
                 connection.execute(
                     "INSERT INTO agent_platform_library_items"
-                    " (id, kind, name, content, metadata, position, created_at, updated_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    " (id, kind, name, content, content_encrypted, metadata,"
+                    " position, created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         item_id,
                         clean_kind,
                         clean_name,
-                        content,
-                        json.dumps(metadata or {}, ensure_ascii=False),
+                        stored_content,
+                        encrypted,
+                        stored_metadata,
                         position,
                         now,
                         now,
@@ -570,7 +677,12 @@ class AgentPlatformStore:
             raise RuntimeError("created library item could not be read")
         return item
 
-    def get_library_item(self, item_id: str) -> dict[str, Any] | None:
+    def get_library_item(
+        self,
+        item_id: str,
+        *,
+        include_secret_content: bool = True,
+    ) -> dict[str, Any] | None:
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT * FROM agent_platform_library_items WHERE id = ?", (item_id,)
@@ -582,11 +694,16 @@ class AgentPlatformStore:
             ).fetchall()
         if row is None:
             return None
-        item = _library_row(row)
+        item = self._library_row(row, include_secret_content=include_secret_content)
         item["bindings"] = [dict(binding) for binding in bindings]
         return item
 
-    def list_library_items(self, kind: str | None = None) -> list[dict[str, Any]]:
+    def list_library_items(
+        self,
+        kind: str | None = None,
+        *,
+        include_secret_content: bool = True,
+    ) -> list[dict[str, Any]]:
         where = " WHERE kind = ?" if kind else ""
         values = (kind,) if kind else ()
         with self._connect() as connection:
@@ -598,7 +715,13 @@ class AgentPlatformStore:
         return [
             item
             for row in rows
-            if (item := self.get_library_item(row["id"])) is not None
+            if (
+                item := self.get_library_item(
+                    row["id"],
+                    include_secret_content=include_secret_content,
+                )
+            )
+            is not None
         ]
 
     def update_library_item(
@@ -609,6 +732,9 @@ class AgentPlatformStore:
         content: str | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
+        current = self.get_library_item(item_id)
+        if current is None:
+            return None
         fields: list[str] = []
         values: list[Any] = []
         if name is not None:
@@ -618,9 +744,25 @@ class AgentPlatformStore:
             fields.append("name = ?")
             values.append(clean_name)
         if content is not None:
-            fields.append("content = ?")
-            values.append(content)
+            if current["kind"] == "env":
+                stored_content, stored_metadata = self._prepare_library_content(
+                    item_id,
+                    content,
+                    metadata if metadata is not None else current["metadata"],
+                )
+                fields.extend(["content = ?", "content_encrypted = 1", "metadata = ?"])
+                values.extend([stored_content, stored_metadata])
+                metadata = None
+            else:
+                fields.append("content = ?")
+                values.append(content)
         if metadata is not None:
+            if current["kind"] == "env":
+                metadata = {
+                    **metadata,
+                    "env_keys": _environment_keys(current["content"]),
+                    "secret": True,
+                }
             fields.append("metadata = ?")
             values.append(json.dumps(metadata, ensure_ascii=False))
         if not fields:
@@ -662,7 +804,7 @@ class AgentPlatformStore:
                 (row["kind"], row["position"]),
             ).fetchone()
             if neighbor is None:
-                return self.get_library_item(item_id)
+                return self.get_library_item(item_id, include_secret_content=False)
             connection.execute(
                 "UPDATE agent_platform_library_items SET position = ? WHERE id = ?",
                 (neighbor["position"], row["id"]),
@@ -671,7 +813,7 @@ class AgentPlatformStore:
                 "UPDATE agent_platform_library_items SET position = ? WHERE id = ?",
                 (row["position"], neighbor["id"]),
             )
-        return self.get_library_item(item_id)
+        return self.get_library_item(item_id, include_secret_content=False)
 
     def delete_library_item(self, item_id: str) -> bool:
         with self._connect() as connection:
@@ -714,6 +856,75 @@ class AgentPlatformStore:
                 )
         return dict(row) if row else None
 
+    def _prepare_library_content(
+        self,
+        item_id: str,
+        content: str,
+        metadata: dict[str, Any],
+    ) -> tuple[str, str]:
+        prepared = {
+            **metadata,
+            "env_keys": _environment_keys(content),
+            "secret": True,
+        }
+        encrypted = self.secret_vault.encrypt_text(f"library-env:{item_id}", content)
+        return encrypted, json.dumps(prepared, ensure_ascii=False)
+
+    def _library_row(
+        self,
+        row: sqlite3.Row,
+        *,
+        include_secret_content: bool,
+    ) -> dict[str, Any]:
+        value = dict(row)
+        metadata = json.loads(value.get("metadata") or "{}")
+        encrypted = bool(value.get("content_encrypted"))
+        value["content_encrypted"] = encrypted
+        if value.get("kind") == "env" and encrypted:
+            metadata["secret"] = True
+            keys = [
+                str(key)
+                for key in metadata.get("env_keys", [])
+                if isinstance(key, str) and key
+            ]
+            if include_secret_content:
+                value["content"] = self.secret_vault.decrypt_text(
+                    f"library-env:{value['id']}",
+                    str(value["content"]),
+                )
+            else:
+                value["content"] = (
+                    "\n".join(f"{key}=••••" for key in keys)
+                    if keys
+                    else "••••"
+                )
+        value["metadata"] = metadata
+        return value
+
+    def _snapshot_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        value = dict(row)
+        value["existed"] = bool(value["existed"])
+        encrypted = bool(value.get("content_encrypted"))
+        if encrypted and value.get("content") is not None:
+            value["content"] = self.secret_vault.decrypt_bytes(
+                f"snapshot:{value['id']}",
+                bytes(value["content"]),
+            )
+        value["content_encrypted"] = encrypted
+        return value
+
+    def _backup_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        value = dict(row)
+        value["existed"] = bool(value["existed"])
+        encrypted = bool(value.get("content_encrypted"))
+        if encrypted and value.get("content") is not None:
+            value["content"] = self.secret_vault.decrypt_bytes(
+                f"backup:{value['id']}",
+                bytes(value["content"]),
+            )
+        value["content_encrypted"] = encrypted
+        return value
+
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path)
         connection.row_factory = sqlite3.Row
@@ -739,28 +950,16 @@ def _profile_row(row: sqlite3.Row) -> dict[str, Any]:
     return value
 
 
-def _snapshot_row(row: sqlite3.Row) -> dict[str, Any]:
-    value = dict(row)
-    value["existed"] = bool(value["existed"])
-    return value
+_ENV_ASSIGNMENT = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
 
 
-def _backup_row(row: sqlite3.Row) -> dict[str, Any]:
-    value = dict(row)
-    value["existed"] = bool(value["existed"])
-    return value
-
-
-def _snapshot_row(row: sqlite3.Row) -> dict[str, Any]:
-    value = dict(row)
-    value["existed"] = bool(value["existed"])
-    return value
-
-
-def _library_row(row: sqlite3.Row) -> dict[str, Any]:
-    value = dict(row)
-    value["metadata"] = json.loads(value.get("metadata") or "{}")
-    return value
+def _environment_keys(content: str) -> list[str]:
+    keys: list[str] = []
+    for line in content.splitlines():
+        match = _ENV_ASSIGNMENT.match(line)
+        if match and match[1] not in keys:
+            keys.append(match[1])
+    return keys
 
 
 def _sha256(content: bytes | None) -> str | None:

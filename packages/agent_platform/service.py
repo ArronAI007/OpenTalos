@@ -307,6 +307,54 @@ class AgentPlatformService:
             raise AgentPlatformValidationError("library item not found")
         return self.config.apply_library_item(definition, item)
 
+    def apply_library_item_to_agents(
+        self, item_id: str, agent_ids: Sequence[str]
+    ) -> dict[str, Any]:
+        """Apply one library item to several Agents and retain per-Agent outcomes."""
+        item = self.store.get_library_item(item_id)
+        if item is None:
+            raise AgentPlatformValidationError("library item not found")
+
+        results: list[dict[str, Any]] = []
+        for agent_id in dict.fromkeys(
+            value.strip() for value in agent_ids if value.strip()
+        ):
+            definition = self._definitions.get(agent_id)
+            if definition is None:
+                results.append(
+                    {
+                        "agent_id": agent_id,
+                        "status": "error",
+                        "error": "agent not found",
+                    }
+                )
+                continue
+            try:
+                applied = self.config.apply_library_item(definition, item)
+                results.append(
+                    {
+                        "agent_id": agent_id,
+                        "status": "ok",
+                        "path": applied["path"],
+                    }
+                )
+            except Exception as error:  # noqa: BLE001 - each Agent fails independently
+                results.append(
+                    {
+                        "agent_id": agent_id,
+                        "status": "error",
+                        "error": str(error),
+                    }
+                )
+
+        errors = [result for result in results if result["status"] == "error"]
+        return {
+            "item_id": item_id,
+            "applied": len(results) - len(errors),
+            "errors": errors,
+            "results": results,
+        }
+
     def remove_library_item(self, agent_id: str, item_id: str) -> dict[str, Any]:
         definition = self.definition(agent_id)
         return self.config.remove_library_item(definition, item_id)

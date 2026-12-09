@@ -20,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default=os.environ.get("OPENTALOS_VERSION", "0.1.0"))
+    parser.add_argument("--version", default=os.environ.get("OPENTALOS_VERSION", "0.1.1"))
     parser.add_argument("--build-number", default=os.environ.get("GITHUB_RUN_NUMBER", "1"))
     parser.add_argument(
         "--platform",
