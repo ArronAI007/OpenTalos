@@ -500,3 +500,23 @@ export async function cancelSubscriptionOAuth(flowId: string): Promise<Subscript
     method: "POST",
   });
 }
+
+
+export interface SearchKeyQuota {
+  known: boolean;
+  used?: number;
+  limit?: number | null;
+  of?: "key" | "plan";
+  plan?: string | null;
+  paygo_left?: number;
+  unlimited?: boolean;
+  used_up?: boolean;
+  error?: string;
+}
+
+export async function fetchSearchQuotas(): Promise<Record<string, SearchKeyQuota>> {
+  return fetchJson<{ quotas: Record<string, SearchKeyQuota> }>(
+    `${M7_API_URL}/api/m7/search-keys/quotas`,
+    { cache: "no-store" }
+  ).then((data) => data.quotas);
+}

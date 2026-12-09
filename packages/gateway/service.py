@@ -167,6 +167,49 @@ class GatewayService:
             )
         return list(models.values())
 
+    async def _classify_intent(
+        self, requested_model: str, payload: dict[str, Any]
+    ) -> str | None:
+        """Ask the group's intent model to name the turn's intent."""
+        if not requested_model.startswith("group/"):
+            return None
+        group = self.store.get_routing_group(requested_model.removeprefix("group/"))
+        if not group or not group.get("intent_model") or not group.get("intents"):
+            return None
+        prompt = _last_user_text(payload)
+        if not prompt:
+            return None
+        names = [item["name"] for item in group["intents"]]
+        try:
+            resolved = self.routing.resolver.resolve(group["intent_model"])
+            response = await self._upstream(resolved.backend).complete(
+                resolved,
+                {
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": (
+                                "Classify the user's next message into exactly one of these intents: "
+                                + ", ".join(names)
+                                + ". Reply with the intent name only."
+                            ),
+                        },
+                        {"role": "user", "content": prompt},
+                    ],
+                    "max_tokens": 12,
+                    "temperature": 0,
+                },
+            )
+            content = str(
+                response.get("choices", [{}])[0].get("message", {}).get("content", "")
+            ).strip().lower()
+        except Exception:  # noqa: BLE001 - classifier failure falls back to keywords
+            return None
+        for name in names:
+            if name.casefold() in content:
+                return name
+        return None
+
     async def complete(
         self,
         payload: dict[str, Any],
@@ -210,6 +253,7 @@ class GatewayService:
                 requested_model,
                 session_key=session_key,
                 prompt=_last_user_text(canonical),
+                intent=await self._classify_intent(requested_model, canonical),
             )
             if candidate_filter is not None:
                 decision = replace(
@@ -357,6 +401,7 @@ class GatewayService:
                 requested_model,
                 session_key=session_key,
                 prompt=_last_user_text(canonical),
+                intent=await self._classify_intent(requested_model, canonical),
             )
             if candidate_filter is not None:
                 decision = replace(

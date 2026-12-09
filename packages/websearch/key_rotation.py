@@ -176,6 +176,13 @@ class SearchKeyStore:
                 (error[:500], _now(), key_id),
             )
 
+    def get_key(self, key_id: str) -> dict[str, Any] | None:
+        """Raw row for internal quota calls; never expose through HTTP."""
+        try:
+            return dict(self._row(key_id))
+        except ValueError:
+            return None
+
     def usage(self, key_id: str) -> dict[str, Any]:
         row = self._row(key_id)
         return {

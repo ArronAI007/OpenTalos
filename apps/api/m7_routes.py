@@ -20,6 +20,7 @@ from subscriptions.oauth import OAuthError, SubscriptionOAuth
 from subscriptions.service import SubscriptionInventory, SubscriptionValidationError
 from websearch.fetch import WebFetchError, WebFetchService
 from websearch.key_rotation import SearchKeyStore
+from websearch.quota import fetch_tavily_quota
 
 
 class PrivacySettingsBody(BaseModel):
@@ -213,6 +214,23 @@ def create_m7_router(
             "matches": result.matches,
             "warnings": result.warnings,
         }
+
+    @router.get("/search-keys/quotas")
+    async def search_quotas() -> dict:
+        quotas: dict[str, dict] = {}
+        for key in search_keys.list_keys():
+            if key["provider"] != "tavily":
+                quotas[key["id"]] = {
+                    "known": False,
+                    "error": "该 Provider 不提供官方配额接口",
+                }
+                continue
+            raw = search_keys.get_key(key["id"])
+            if raw is None:
+                quotas[key["id"]] = {"known": False, "error": "key not found"}
+                continue
+            quotas[key["id"]] = await fetch_tavily_quota(raw["api_key"])
+        return {"quotas": quotas}
 
     @router.get("/privacy/requests")
     async def privacy_requests(limit: int = Query(50, ge=1, le=200)) -> dict:

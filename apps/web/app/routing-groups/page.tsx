@@ -275,7 +275,7 @@ export default function RoutingGroupsPage() {
                     <span className="text-text-secondary">× {member.weight}</span>
                   </div>
                 ))}
-                <IntentEditor group={group} onUpdated={(updated) => setGroups((current) => current?.map((item) => item.id === group.id ? updated : item) ?? [])} />
+                <IntentEditor group={group} models={models} onUpdated={(updated) => setGroups((current) => current?.map((item) => item.id === group.id ? updated : item) ?? [])} />
               </div>
             </div>
           ))}
@@ -287,9 +287,11 @@ export default function RoutingGroupsPage() {
 
 function IntentEditor({
   group,
+  models,
   onUpdated,
 }: {
   group: RoutingGroup;
+  models: ModelDescriptor[];
   onUpdated: (group: RoutingGroup) => void;
 }) {
   const [name, setName] = useState("");
@@ -311,7 +313,26 @@ function IntentEditor({
 
   return (
     <div className="mt-3 border-t border-border pt-3 text-xs">
-      <p className="mb-1 font-medium">意图路由（按关键词提升成员顺序）</p>
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <p className="font-medium">意图路由（按关键词提升成员顺序）</p>
+        <select
+          value={group.intent_model ?? ""}
+          onChange={(event) =>
+            void updateRoutingGroup(group.id, {
+              intent_model: event.target.value || null,
+            }).then(onUpdated)
+          }
+          className="rounded border border-border bg-surface px-2 py-0.5 text-xs"
+          aria-label="意图分类器"
+        >
+          <option value="">仅关键词（不调用模型）</option>
+          {models.map((model) => (
+            <option key={model.id} value={`${model.provider}/${model.model_id}`}>
+              分类器：{model.provider}/{model.model_id}
+            </option>
+          ))}
+        </select>
+      </div>
       {group.intents.length === 0 && (
         <p className="mb-1 text-text-secondary">还没有意图规则；未命中时按当前 mode 选择。</p>
       )}

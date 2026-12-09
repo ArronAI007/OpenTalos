@@ -50,6 +50,7 @@ class RoutingEngine:
         *,
         session_key: str | None = None,
         prompt: str | None = None,
+        intent: str | None = None,
     ) -> RoutingDecision:
         group_name: str | None = None
         mode = "order"
@@ -83,14 +84,17 @@ class RoutingEngine:
             raise RoutingError("no eligible account has remaining quota")
         ordered = self._order(eligible, mode=mode, group_name=group_name)
         intent_used: str | None = None
-        if group_name and prompt:
+        if group_name and (prompt or intent):
             group = self.store.get_routing_group(group_name)
             matched = None
-            text = prompt.casefold()
-            for intent in group.get("intents", []) if group else []:
-                keywords = [part for part in str(intent["keywords"]).split(",") if part]
-                if any(keyword in text for keyword in keywords):
-                    matched = intent
+            text = (prompt or "").casefold()
+            for rule in group.get("intents", []) if group else []:
+                if intent and rule["name"].casefold() == intent.casefold():
+                    matched = rule
+                    break
+                keywords = [part for part in str(rule["keywords"]).split(",") if part]
+                if prompt and any(keyword in text for keyword in keywords):
+                    matched = rule
                     break
             if matched is not None:
                 intent_used = matched["name"]

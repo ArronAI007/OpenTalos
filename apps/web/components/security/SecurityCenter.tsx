@@ -19,6 +19,7 @@ import {
   listPrivacyAudit,
   listPrivacyRequests,
   listPrivacyRules,
+  fetchSearchQuotas,
   listSearchKeys,
   listSubscriptions,
   m7Endpoint,
@@ -43,6 +44,7 @@ import {
   type PrivacyRule,
   type PrivacySettings,
   type SearchKey,
+  type SearchKeyQuota,
   type SharingConfig,
   type SubscriptionAccount,
 } from "@/lib/m7-api";
@@ -88,6 +90,7 @@ export function SecurityCenter({
   const [gatewayKeys, setGatewayKeys] = useState<GatewayKey[]>([]);
   const [subscriptions, setSubscriptions] = useState<SubscriptionAccount[]>([]);
   const [searchKeys, setSearchKeys] = useState<SearchKey[]>([]);
+  const [searchQuotas, setSearchQuotas] = useState<Record<string, SearchKeyQuota>>({});
   const [plugins, setPlugins] = useState<PluginRecord[]>([]);
   const [mediaJobs, setMediaJobs] = useState<MediaJob[]>([]);
   const [newPlaintextKey, setNewPlaintextKey] = useState<string | null>(null);
@@ -718,7 +721,20 @@ export function SecurityCenter({
 
       {tab === "tools" && (
         <div className="space-y-5">
-          <h2 className="text-sm font-medium">搜索 Key</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-medium">搜索 Key</h2>
+            <button
+              type="button"
+              onClick={() =>
+                void run(async () => {
+                  setSearchQuotas(await fetchSearchQuotas());
+                }, "配额已刷新")
+              }
+              className="rounded-lg border border-border px-2 py-1 text-xs hover:bg-sidebar"
+            >
+              刷新配额
+            </button>
+          </div>
           <div className="space-y-1">
             {searchKeys.map((key) => (
               <div
@@ -742,6 +758,19 @@ export function SecurityCenter({
                   <span className="max-w-48 truncate text-[10px] text-red-500" title={key.last_error}>
                     {key.last_error}
                   </span>
+                )}
+                {searchQuotas[key.id] && (
+                  searchQuotas[key.id].known ? (
+                    <span className="text-[10px] text-text-secondary">
+                      {searchQuotas[key.id].unlimited
+                        ? `已用 ${searchQuotas[key.id].used}（无上限）`
+                        : `已用 ${searchQuotas[key.id].used}/${searchQuotas[key.id].limit}（${searchQuotas[key.id].of === "key" ? "Key" : "套餐"}${searchQuotas[key.id].plan ? ` · ${searchQuotas[key.id].plan}` : ""}）`}
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-text-secondary" title={searchQuotas[key.id].error ?? ""}>
+                      配额未知
+                    </span>
+                  )
                 )}
                 <span className="flex-1" />
                 <button

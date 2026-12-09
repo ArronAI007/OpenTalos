@@ -399,6 +399,7 @@ export async function updateRoutingGroup(
     mode?: RoutingMode;
     members?: Array<{ target: string; weight: number }>;
     sticky?: boolean;
+    intent_model?: string | null;
   }
 ): Promise<RoutingGroup> {
   return fetchJson<RoutingGroup>(
