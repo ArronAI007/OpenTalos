@@ -12,6 +12,7 @@ import {
   type ProviderAccount,
   type QuotaSnapshot,
   type UsageReport,
+  type UsageReportSeriesRow,
   type UsageRequestPage,
   type UsageSummary,
 } from "@/lib/model-control-api";
@@ -285,33 +286,39 @@ export default function UsagePage() {
     if (!oldest) return;
     const today = new Date();
     const end = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    const buildAttribution = (series: UsageReportSeriesRow[]) => {
+      const attribution = new Map<
+        string,
+        Map<string, { agent: string; model: string; requests: number }>
+      >();
+      for (const row of series) {
+        if (!row.provider) continue;
+        const key = `${row.provider}:${row.bucket.slice(0, 10)}`;
+        const agent = normalizeAgentName(row.client_name ?? "—");
+        const model = row.model_resolved ? canonicalModelName(row.model_resolved) : "—";
+        const pairKey = `${agent}\u0000${model}`;
+        const pairs = attribution.get(key) ?? new Map();
+        const current = pairs.get(pairKey) ?? { agent, model, requests: 0 };
+        current.requests += row.requests;
+        pairs.set(pairKey, current);
+        attribution.set(key, pairs);
+      }
+      setQuotaDayAttribution(
+        new Map(
+          [...attribution].map(([key, pairs]) => [
+            key,
+            [...pairs.values()].sort((a, b) => b.requests - a.requests),
+          ])
+        )
+      );
+    };
+    const cached = getUsageOverviewCache();
+    if (cached.dailySeries.length > 0) {
+      buildAttribution(cached.dailySeries);
+      return;
+    }
     fetchUsageReport({ start: `${oldest}T00:00:00`, end: `${end}T23:59:59` })
-      .then((next) => {
-        const attribution = new Map<
-          string,
-          Map<string, { agent: string; model: string; requests: number }>
-        >();
-        for (const row of next.daily_series) {
-          if (!row.provider) continue;
-          const key = `${row.provider}:${row.bucket.slice(0, 10)}`;
-          const agent = normalizeAgentName(row.client_name ?? "—");
-          const model = row.model_resolved ? canonicalModelName(row.model_resolved) : "—";
-          const pairKey = `${agent}\u0000${model}`;
-          const pairs = attribution.get(key) ?? new Map();
-          const current = pairs.get(pairKey) ?? { agent, model, requests: 0 };
-          current.requests += row.requests;
-          pairs.set(pairKey, current);
-          attribution.set(key, pairs);
-        }
-        setQuotaDayAttribution(
-          new Map(
-            [...attribution].map(([key, pairs]) => [
-              key,
-              [...pairs.values()].sort((a, b) => b.requests - a.requests),
-            ])
-          )
-        );
-      })
+      .then((next) => buildAttribution(next.daily_series))
       .catch(() => undefined);
   }, [quotaHistory]);
 

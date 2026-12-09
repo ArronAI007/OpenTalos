@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest";
 
 import {
+  fetchUsageReport,
   fetchUsageSummary,
   listProviderAccounts,
   listQuotaHistory,
@@ -9,6 +10,7 @@ import { fetchGatewayUsage } from "./gateway-api";
 import { ensureUsageOverview, refreshUsageOverview } from "./usage-cache";
 
 vi.mock("./model-control-api", () => ({
+  fetchUsageReport: vi.fn(),
   fetchUsageSummary: vi.fn(),
   listProviderAccounts: vi.fn(),
   listQuotaHistory: vi.fn(),
@@ -30,6 +32,7 @@ test("prefetches once and merges incremental quota refreshes", async () => {
   vi.mocked(fetchUsageSummary).mockResolvedValue({} as never);
   vi.mocked(fetchGatewayUsage).mockResolvedValue({} as never);
   vi.mocked(listProviderAccounts).mockResolvedValue([]);
+  vi.mocked(fetchUsageReport).mockResolvedValue({ daily_series: [] } as never);
   vi.mocked(listQuotaHistory)
     .mockResolvedValueOnce([quota])
     .mockResolvedValueOnce([{ ...quota, id: "q2", read_at: "2026-12-10T12:00:00" }]);

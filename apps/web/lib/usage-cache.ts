@@ -1,11 +1,13 @@
 "use client";
 
 import {
+  fetchUsageReport,
   fetchUsageSummary,
   listProviderAccounts,
   listQuotaHistory,
   type ProviderAccount,
   type QuotaSnapshot,
+  type UsageReportSeriesRow,
   type UsageSummary,
 } from "@/lib/model-control-api";
 import { fetchGatewayUsage, type GatewayUsageSummary } from "@/lib/gateway-api";
@@ -15,6 +17,7 @@ export interface UsageOverviewCache {
   gatewayUsage: GatewayUsageSummary | null;
   accounts: ProviderAccount[];
   quotaHistory: QuotaSnapshot[];
+  dailySeries: UsageReportSeriesRow[];
   ready: boolean;
 }
 
@@ -23,6 +26,7 @@ let cache: UsageOverviewCache = {
   gatewayUsage: null,
   accounts: [],
   quotaHistory: [],
+  dailySeries: [],
   ready: false,
 };
 let inFlight: Promise<UsageOverviewCache> | null = null;
@@ -48,23 +52,49 @@ function fetchOverview(): Promise<UsageOverviewCache> {
     listProviderAccounts(),
     listQuotaHistory({ limit }),
   ])
-    .then(([control, gateway, accounts, history]) => {
+    .then(async ([control, gateway, accounts, history]) => {
+      const wasReady = cache.ready;
+      const quotaHistory =
+        history.status === "fulfilled"
+          ? wasReady
+            ? mergeQuota(cache.quotaHistory, history.value)
+            : history.value
+          : cache.quotaHistory;
       cache = {
         controlUsage: control.status === "fulfilled" ? control.value : cache.controlUsage,
         gatewayUsage: gateway.status === "fulfilled" ? gateway.value : cache.gatewayUsage,
         accounts: accounts.status === "fulfilled" ? accounts.value : cache.accounts,
-        quotaHistory:
-          history.status === "fulfilled"
-            ? cache.ready
-              ? mergeQuota(cache.quotaHistory, history.value)
-              : history.value
-            : cache.quotaHistory,
+        quotaHistory,
+        dailySeries: cache.dailySeries,
         ready:
-          cache.ready ||
+          wasReady ||
           control.status === "fulfilled" ||
           gateway.status === "fulfilled" ||
           history.status === "fulfilled",
       };
+      if (quotaHistory.length > 0) {
+        const days = quotaHistory.map((quota) => quota.read_at.slice(0, 10)).sort();
+        const oldest = days[0];
+        const now = new Date();
+        const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+        // Initial preload spans all quota days; later refreshes only replace
+        // today's attribution rows and keep the rest of the cache.
+        const start = wasReady && cache.dailySeries.length > 0 ? today : oldest;
+        try {
+          const report = await fetchUsageReport({ start: `${start}T00:00:00`, end: `${today}T23:59:59` });
+          const kept =
+            wasReady && cache.dailySeries.length > 0
+              ? cache.dailySeries.filter((row) => !row.bucket.startsWith(today))
+              : [];
+          const byKey = new Map(kept.map((row) => [`${row.bucket}|${row.provider}|${row.client_name}|${row.model_resolved}`, row]));
+          for (const row of report.daily_series) {
+            byKey.set(`${row.bucket}|${row.provider}|${row.client_name}|${row.model_resolved}`, row);
+          }
+          cache = { ...cache, dailySeries: [...byKey.values()] };
+        } catch {
+          // Attribution is optional; the quota table still renders without it.
+        }
+      }
       return cache;
     })
     .finally(() => {
