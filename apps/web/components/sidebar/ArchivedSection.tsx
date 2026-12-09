@@ -11,12 +11,12 @@ interface ArchivedSectionProps {
   onDelete: (task: Task) => void;
 }
 
-// 侧栏底部「已归档」折叠区：默认折叠；展开后由父组件拉取归档任务。
-// 行内只放恢复/删除两个图标按钮，不复用任务菜单。
+// 「最近对话」列表底部的归档折叠行：默认折叠；展开后由父组件拉取归档任务。
+// 与历史列表共用一个滚动容器，不再单独成为侧栏底部区块。
 export function ArchivedSection({ expanded, tasks, onToggle, onRestore, onDelete }: ArchivedSectionProps) {
   const iconBtn = "rounded p-1 text-text-secondary hover:bg-surface hover:text-text";
   return (
-    <div className="mt-2 border-t border-border pt-1">
+    <div className="mt-1">
       <button
         type="button"
         aria-expanded={expanded}

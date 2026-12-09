@@ -88,6 +88,7 @@ export function Sidebar({
   const [language, setLanguage] = useState<"zh" | "en">("zh");
   const [version, setVersion] = useState<string | null>(null);
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
+  const [agentsOpen, setAgentsOpen] = useState(true);
   const navRef = useRef<HTMLElement | null>(null);
   useLocalizedDom(navRef, language);
   useEffect(() => {
@@ -105,6 +106,7 @@ export function Sidebar({
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setWorkbenchOpen(localStorage.getItem("opentalos.sidebarWorkbench") === "1");
+    setAgentsOpen(localStorage.getItem("opentalos.sidebarAgents") !== "0");
   }, []);
 
   useEffect(() => {
@@ -149,11 +151,19 @@ export function Sidebar({
   const workbenchActive =
     workbench?.items.some((item) => isNavigationItemActive(pathname, item.href)) ?? false;
   const showWorkbench = workbenchOpen || workbenchActive;
+  const agentsActive = useRest.some((item) => isNavigationItemActive(pathname, item.href));
+  const showAgents = agentsOpen || agentsActive;
 
   const toggleWorkbench = () => {
     const next = !workbenchOpen;
     setWorkbenchOpen(next);
     localStorage.setItem("opentalos.sidebarWorkbench", next ? "1" : "0");
+  };
+
+  const toggleAgents = () => {
+    const next = !agentsOpen;
+    setAgentsOpen(next);
+    localStorage.setItem("opentalos.sidebarAgents", next ? "1" : "0");
   };
 
   const renderNavItem = (item: NonNullable<typeof newChat>) => {
@@ -229,7 +239,24 @@ export function Sidebar({
         </div>
         <TaskList />
         <div className="shrink-0 border-t border-border/70 px-0.5 pt-2">
-          <div className="space-y-0.5">{useRest.map(renderNavItem)}</div>
+          <button
+            type="button"
+            onClick={toggleAgents}
+            aria-expanded={showAgents}
+            className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[11px] font-medium ${
+              agentsActive ? "text-text" : "text-text-secondary"
+            } hover:bg-surface`}
+          >
+            {showAgents ? (
+              <ChevronDownIcon width={13} height={13} />
+            ) : (
+              <ChevronRightIcon width={13} height={13} />
+            )}
+            Agent 与资源
+          </button>
+          {showAgents && (
+            <div className="space-y-0.5 pb-1">{useRest.map(renderNavItem)}</div>
+          )}
         </div>
         {workbench && (
           <div className="shrink-0 border-t border-border/70 px-0.5 pt-2">

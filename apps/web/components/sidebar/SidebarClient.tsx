@@ -135,6 +135,14 @@ export function TaskList() {
   const router = useRouter();
 
   useEffect(() => {
+    if (localStorage.getItem("opentalos.sidebarArchived") === "1") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setArchOpen(true);
+      void listTasks({ archived: true }).then(setArchived).catch(() => undefined);
+    }
+  }, []);
+
+  useEffect(() => {
     const apply = () => {
       setShowProjects(localStorage.getItem("opentalos.showProjects") !== "0");
     };
@@ -254,8 +262,10 @@ export function TaskList() {
   };
 
   const toggleArchivedSection = () => {
-    if (!archOpen) refreshArchived(); // 首次及每次展开都拉取最新归档列表
-    setArchOpen(!archOpen);
+    const next = !archOpen;
+    if (next) refreshArchived(); // 首次及每次展开都拉取最新归档列表
+    setArchOpen(next);
+    localStorage.setItem("opentalos.sidebarArchived", next ? "1" : "0");
   };
 
   const startEdit = (task: Task) => {
