@@ -1,7 +1,7 @@
 "use client";
 
 import type { Task } from "@/lib/api";
-import { ArchiveRestoreIcon, ChevronDownIcon, ChevronRightIcon, TrashIcon } from "@/components/ui/icons";
+import { ArchiveIcon, ArchiveRestoreIcon, ChevronDownIcon, ChevronRightIcon, TrashIcon } from "@/components/ui/icons";
 
 interface ArchivedSectionProps {
   expanded: boolean;
@@ -24,6 +24,7 @@ export function ArchivedSection({ expanded, tasks, onToggle, onRestore, onDelete
         className="flex w-full items-center gap-1.5 rounded-lg px-3 py-1.5 text-left text-sm font-normal text-text-secondary hover:bg-surface"
       >
         {expanded ? <ChevronDownIcon width={12} height={12} /> : <ChevronRightIcon width={12} height={12} />}
+        <ArchiveIcon width={14} height={14} />
         已归档
         {expanded && tasks !== null && <span>({tasks.length})</span>}
       </button>

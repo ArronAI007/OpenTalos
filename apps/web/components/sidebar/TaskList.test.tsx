@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { createProject, createTask, deleteTask, listProjects, listTasks, updateTask } from "@/lib/api";
@@ -57,4 +58,10 @@ test("renders recent conversations with a new-task entry", async () => {
   expect(screen.getByRole("button", { name: "全部" })).toBeInTheDocument();
   // “对话”导航本身就是新对话入口，历史区不再重复放“新建任务”按钮。
   expect(screen.queryByRole("button", { name: /新建任务/ })).not.toBeInTheDocument();
+
+  const toggle = screen.getByRole("button", { name: /最近对话/ });
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await userEvent.setup().click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByText("任务一")).not.toBeInTheDocument();
 });

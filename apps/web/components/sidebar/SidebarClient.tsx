@@ -16,7 +16,7 @@ import {
   updateTaskTitle,
   useTasks,
 } from "@/lib/task-store";
-import { BeakerIcon, ChartBarIcon, LibraryIcon, MessageCircleIcon, MessageSquareIcon, PinIcon, SearchIcon, SettingsIcon, StarIcon, TelescopeIcon, TerminalIcon } from "@/components/ui/icons";
+import { BeakerIcon, ChartBarIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, LibraryIcon, MessageCircleIcon, MessageSquareIcon, PinIcon, SearchIcon, SettingsIcon, StarIcon, TelescopeIcon, TerminalIcon } from "@/components/ui/icons";
 import { LogoMark } from "./Logo";
 import { TaskListMenu } from "./TaskListMenu";
 import { ArchivedSection } from "./ArchivedSection";
@@ -126,6 +126,7 @@ export function TaskList() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
+  const [recentOpen, setRecentOpen] = useState(true);
   const [archOpen, setArchOpen] = useState(false);
   const [archived, setArchived] = useState<Task[] | null>(null); // null = 归档区尚未拉取
   const [showProjects, setShowProjects] = useState(true);
@@ -135,8 +136,9 @@ export function TaskList() {
   const router = useRouter();
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setRecentOpen(localStorage.getItem("opentalos.sidebarRecent") !== "0");
     if (localStorage.getItem("opentalos.sidebarArchived") === "1") {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setArchOpen(true);
       void listTasks({ archived: true }).then(setArchived).catch(() => undefined);
     }
@@ -306,6 +308,15 @@ export function TaskList() {
   const { ungrouped, byProject } = partitionTasks(tasks);
   const visible = visibleUngrouped(ungrouped, byProject, projects);
 
+  const recentActive = pathname.startsWith("/t/");
+  const showRecent = recentOpen || recentActive;
+
+  const toggleRecent = () => {
+    const next = !recentOpen;
+    setRecentOpen(next);
+    localStorage.setItem("opentalos.sidebarRecent", next ? "1" : "0");
+  };
+
   const renderTaskRow = (task: Task) => {
     const active = pathname === `/t/${task.id}`;
     const editing = editingId === task.id;
@@ -341,7 +352,7 @@ export function TaskList() {
               // pr-8（而非 px-3 两侧统一）：右侧要给悬浮出现的 ⋯ 按钮（absolute right-2，约
               // 28px 宽）留出净空，否则标题的 truncate 省略号会截到按钮的位置，悬浮时两处
               // 的"点点"重叠在一起，视觉上看起来像三个点在随鼠标移动时跳动/漂移。
-              className={`block rounded-lg py-2 pl-3 pr-8 text-sm hover:bg-surface ${active ? "bg-surface font-medium" : ""}`}
+              className={`block rounded-lg py-2 pl-3 pr-8 hover:bg-surface ${active ? "bg-surface" : ""}`}
             >
               <span className="flex items-center gap-1.5">
                 {task.pinned && (
@@ -350,7 +361,7 @@ export function TaskList() {
                 {task.starred && (
                   <StarIcon width={12} height={12} className="shrink-0 text-text-secondary" />
                 )}
-                <span className="truncate" data-no-i18n={task.title ? true : undefined}>
+                <span className="truncate text-xs font-normal" data-no-i18n={task.title ? true : undefined}>
                   {task.title || "（未命名任务）"}
                 </span>
               </span>
@@ -419,7 +430,16 @@ export function TaskList() {
   return (
     <section aria-label="任务历史" className="flex min-h-0 flex-none flex-col border-t border-border pt-2">
       <div className="flex items-center justify-between px-3 py-2">
-        <p className="text-sm font-normal text-text-secondary">最近对话</p>
+        <button
+          type="button"
+          onClick={toggleRecent}
+          aria-expanded={showRecent}
+          className="flex items-center gap-1.5 text-sm font-normal text-text-secondary hover:text-text"
+        >
+          {showRecent ? <ChevronDownIcon width={13} height={13} /> : <ChevronRightIcon width={13} height={13} />}
+          <ClockIcon width={14} height={14} />
+          最近对话
+        </button>
         <button
           type="button"
           onClick={requestTaskSearch}
@@ -428,6 +448,7 @@ export function TaskList() {
           全部
         </button>
       </div>
+      {showRecent && (
       <div className="max-h-[40vh] min-h-0 overflow-y-auto">
         {visible.length === 0 && projects.length === 0 && (
           <p className="px-3 py-2 text-xs text-text-secondary">还没有对话。</p>
@@ -451,6 +472,7 @@ export function TaskList() {
           onDelete={(task) => setPendingDelete({ task, archived: true })}
         />
       </div>
+      )}
       <ConfirmDeleteTaskDialog
         open={pendingDelete !== null}
         taskTitle={pendingDelete?.task.title || "（未命名任务）"}

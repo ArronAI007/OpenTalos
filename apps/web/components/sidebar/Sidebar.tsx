@@ -31,6 +31,7 @@ import {
   SparklesIcon,
   TelescopeIcon,
   TerminalIcon,
+  UsersIcon,
   XIcon,
 } from "@/components/ui/icons";
 import {
@@ -231,7 +232,8 @@ export function Sidebar({
 
         <div className="shrink-0 px-0.5">
           {useGroup?.label && (
-            <p className="mb-1 px-2 text-sm font-normal text-text-secondary">
+            <p className="mb-1 flex items-center gap-1.5 px-2 text-sm font-normal text-text-secondary">
+              <LayoutGridIcon width={14} height={14} />
               {useGroup.label}
             </p>
           )}
@@ -252,6 +254,7 @@ export function Sidebar({
             ) : (
               <ChevronRightIcon width={13} height={13} />
             )}
+            <UsersIcon width={14} height={14} />
             Agent 与资源
           </button>
           {showAgents && (
