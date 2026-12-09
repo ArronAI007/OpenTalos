@@ -25,7 +25,6 @@ describe("Magpie navigation", () => {
       "AgentRL",
       "Agent 评估",
       "用量",
-      "运行记录",
     ]);
   });
 

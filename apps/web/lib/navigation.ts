@@ -57,7 +57,6 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
     label: "观测",
     items: [
       { href: "/usage", label: "用量", icon: "usage" },
-      { href: "/runs", label: "运行记录", icon: "runs" },
     ],
   },
 ];

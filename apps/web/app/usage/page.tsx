@@ -691,7 +691,7 @@ export default function UsagePage() {
           <select value={refreshSeconds} onChange={(event) => setRefreshSeconds(Number(event.target.value))} className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm" title="刷新周期">
             <option value={5}>5 秒</option><option value={10}>10 秒</option><option value={30}>30 秒</option><option value={60}>1 分钟</option><option value={300}>5 分钟</option><option value={900}>15 分钟</option><option value={1800}>30 分钟</option><option value={0}>关闭</option>
           </select>
-          <Link href="/runs" className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar">全部运行记录</Link>
+          <Link href="/?tab=runs" className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar">全部运行记录</Link>
         </div>
       </div>
 

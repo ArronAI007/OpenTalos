@@ -124,9 +124,6 @@ export function SidebarRail({ busy, onCreate, onExpand, onOpenSearch, className 
       <Link href="/usage" aria-label="用量" title="用量" className={navCls("/usage")}>
         <ChartBarIcon />
       </Link>
-      <Link href="/runs" aria-label="运行记录" title="运行记录" className={navCls("/runs")}>
-        <ActivityIcon />
-      </Link>
       <div className="my-1 h-px w-8 shrink-0 bg-border" />
       <Link href="/settings" aria-label="设置" title="设置" className={navCls("/settings")}>
         <SettingsIcon />
