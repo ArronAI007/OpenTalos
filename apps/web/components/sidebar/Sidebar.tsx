@@ -231,7 +231,7 @@ export function Sidebar({
 
         <div className="shrink-0 px-0.5">
           {useGroup?.label && (
-            <p className="mb-1 px-2 text-[11px] font-medium text-text-secondary">
+            <p className="mb-1 px-2 text-sm font-medium text-text-secondary">
               {useGroup.label}
             </p>
           )}
@@ -243,7 +243,7 @@ export function Sidebar({
             type="button"
             onClick={toggleAgents}
             aria-expanded={showAgents}
-            className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[11px] font-medium ${
+            className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-xs font-medium ${
               agentsActive ? "text-text" : "text-text-secondary"
             } hover:bg-surface`}
           >
@@ -264,7 +264,7 @@ export function Sidebar({
               type="button"
               onClick={toggleWorkbench}
               aria-expanded={showWorkbench}
-              className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[11px] font-medium ${
+              className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-xs font-medium ${
                 workbenchActive ? "text-text" : "text-text-secondary"
               } hover:bg-surface`}
             >
