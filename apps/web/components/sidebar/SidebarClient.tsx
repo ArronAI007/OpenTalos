@@ -9,7 +9,7 @@ import { isNavigationItemActive } from "@/lib/navigation";
 import { sortTasks } from "@/lib/task-sort";
 import { partitionTasks, visibleUngrouped } from "@/lib/task-projects";
 import { TASK_TITLE_UPDATED_EVENT, type TaskTitleUpdatedDetail } from "@/lib/task-events";
-import { BeakerIcon, ChartBarIcon, LibraryIcon, MessageCircleIcon, MessageSquareIcon, PencilSquareIcon, PinIcon, SearchIcon, SettingsIcon, StarIcon, TelescopeIcon, TerminalIcon } from "@/components/ui/icons";
+import { BeakerIcon, ChartBarIcon, LibraryIcon, MessageCircleIcon, MessageSquareIcon, PinIcon, SearchIcon, SettingsIcon, StarIcon, TelescopeIcon, TerminalIcon } from "@/components/ui/icons";
 import { LogoMark } from "./Logo";
 import { TaskListMenu } from "./TaskListMenu";
 import { ArchivedSection } from "./ArchivedSection";
@@ -41,36 +41,13 @@ export function useCreateTask() {
   return { busy, error, create };
 }
 
-interface NewTaskButtonProps {
-  busy: boolean;
-  error: string | null;
-  onCreate: () => void;
-}
-
-export function NewTaskButton({ busy, error, onCreate }: NewTaskButtonProps) {
-  return (
-    <>
-      <button
-        onClick={onCreate}
-        disabled={busy}
-        className="mb-2 rounded-lg border border-border bg-surface px-3 py-2 text-left text-sm font-medium hover:border-text-secondary disabled:opacity-50"
-      >
-        ＋ 新建任务
-      </button>
-      {error && <p className="mb-2 text-xs text-red-500">{error}</p>}
-    </>
-  );
-}
-
 interface SidebarRailProps {
-  busy: boolean;
-  onCreate: () => void;
   onExpand: () => void;
   onOpenSearch: () => void;
   className?: string;
 }
 
-export function SidebarRail({ busy, onCreate, onExpand, onOpenSearch, className }: SidebarRailProps) {
+export function SidebarRail({ onExpand, onOpenSearch, className }: SidebarRailProps) {
   const pathname = usePathname();
   const iconBtn = "rounded-lg p-1.5 text-text-secondary hover:bg-surface hover:text-text";
   const navCls = (href: string) =>
@@ -81,16 +58,6 @@ export function SidebarRail({ busy, onCreate, onExpand, onOpenSearch, className 
     <nav aria-label="主导航" className={`flex w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border bg-sidebar p-2 ${className ?? ""}`}>
       <button type="button" aria-label="打开侧栏" title="打开侧栏" onClick={onExpand} className={iconBtn}>
         <LogoMark />
-      </button>
-      <button
-        type="button"
-        aria-label="新建任务"
-        title="新建任务"
-        onClick={onCreate}
-        disabled={busy}
-        className={`${iconBtn} disabled:opacity-50`}
-      >
-        <PencilSquareIcon />
       </button>
       <button type="button" aria-label="搜索任务" title="搜索任务" onClick={onOpenSearch} className={iconBtn}>
         <SearchIcon />
@@ -172,7 +139,6 @@ function ConfirmDeleteTaskDialog({
 }
 
 export function TaskList() {
-  const { busy, error: createError, create } = useCreateTask();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -460,10 +426,7 @@ export function TaskList() {
 
   return (
     <section aria-label="任务历史" className="flex min-h-0 flex-1 flex-col border-t border-border pt-2">
-      <div className="shrink-0 px-1">
-        <NewTaskButton busy={busy} error={createError} onCreate={() => void create()} />
-      </div>
-      <p className="px-3 py-1 text-xs text-text-secondary">最近对话</p>
+      <p className="px-3 py-2 text-xs text-text-secondary">最近对话</p>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {visible.length === 0 && projects.length === 0 && (
           <p className="px-3 py-2 text-xs text-text-secondary">还没有对话。</p>

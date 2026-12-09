@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { SearchModal } from "@/components/search/SearchModal";
+import { fetchReleaseInfo } from "@/lib/release-api";
 import { isTaskSearchShortcut } from "@/lib/keyboard";
 import { OPEN_TASK_SEARCH_EVENT } from "@/lib/task-search-events";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
@@ -38,7 +39,7 @@ import {
   type NavigationIcon,
 } from "@/lib/navigation";
 
-import { SidebarRail, TaskList, useCreateTask } from "./SidebarClient";
+import { SidebarRail, TaskList } from "./SidebarClient";
 import { SidebarHeader } from "./SidebarHeader";
 
 interface SidebarProps {
@@ -83,9 +84,21 @@ export function Sidebar({
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [language, setLanguage] = useState<"zh" | "en">("zh");
+  const [version, setVersion] = useState<string | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
   useLocalizedDom(navRef, language);
-  const { busy, error, create } = useCreateTask();
+  useEffect(() => {
+    let cancelled = false;
+    fetchReleaseInfo()
+      .then((info) => {
+        if (!cancelled) setVersion(info.version);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     const read = () => {
       setLanguage(localStorage.getItem("opentalos.language") === "en" ? "en" : "zh");
@@ -118,11 +131,6 @@ export function Sidebar({
 
   const openSearch = () => setSearchOpen(true);
   const closeSearch = () => setSearchOpen(false);
-  const handleRailCreate = async () => {
-    const ok = await create();
-    if (!ok) onToggleCollapse();
-  };
-
   const renderGroup = (group: (typeof NAVIGATION_GROUPS)[number]) => (
     <div
       key={group.id}
@@ -167,8 +175,6 @@ export function Sidebar({
       {collapsed && (
         <SidebarRail
           className="hidden md:flex"
-          busy={busy}
-          onCreate={handleRailCreate}
           onExpand={onToggleCollapse}
           onOpenSearch={openSearch}
         />
@@ -220,9 +226,13 @@ export function Sidebar({
           }`}
         >
           <SettingsIcon width={16} height={16} />
-          {SETTINGS_NAV_ITEM.label}
+          <span className="flex min-w-0 flex-col items-start leading-tight">
+            <span>{SETTINGS_NAV_ITEM.label}</span>
+            {version && (
+              <span className="text-[10px] font-normal text-text-secondary">v{version}</span>
+            )}
+          </span>
         </button>
-        {error && <p className="mt-2 text-xs text-red-500">{error}</p>}
       </nav>
       <SearchModal open={searchOpen} onClose={closeSearch} />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />

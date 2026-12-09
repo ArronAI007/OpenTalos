@@ -83,21 +83,19 @@ export function HomeComposer() {
       {error && (
         <p className="mx-auto mb-2 w-full max-w-3xl px-4 text-xs text-red-500">{error}</p>
       )}
-      {!draft.trim() && (
-        <div className="mx-auto mb-2 flex w-full max-w-3xl flex-wrap items-center gap-2 px-4">
-          <span className="text-xs text-text-secondary">试试</span>
-          {TEMPLATES.map((template) => (
-            <button
-              key={template.label}
-              type="button"
-              onClick={() => setDraft(template.prompt)}
-              className="rounded-full border border-border bg-surface px-2.5 py-1 text-xs text-text-secondary hover:border-text-secondary hover:text-text"
-            >
-              {template.label}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="mx-auto mb-2 flex w-full max-w-3xl flex-wrap items-center gap-2 px-4">
+        <span className="text-xs text-text-secondary">试试</span>
+        {TEMPLATES.map((template) => (
+          <button
+            key={template.label}
+            type="button"
+            onClick={() => setDraft(template.prompt)}
+            className="rounded-full border border-border bg-surface px-2.5 py-1 text-xs text-text-secondary hover:border-text-secondary hover:text-text"
+          >
+            {template.label}
+          </button>
+        ))}
+      </div>
       <Composer
         value={draft}
         onChange={setDraft}

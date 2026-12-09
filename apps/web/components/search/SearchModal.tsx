@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { listTasks, type Task } from "@/lib/api";
 import { filterTasksByTitle } from "@/lib/task-filter";
 import { formatTaskTime, groupTasksByDate } from "@/lib/task-groups";
-import { useCreateTask } from "@/components/sidebar/SidebarClient";
 import { SearchIcon } from "@/components/ui/icons";
 import { useFocusTrap } from "@/lib/focus-trap";
 
@@ -16,7 +15,6 @@ interface SearchModalProps {
 
 export function SearchModal({ open, onClose }: SearchModalProps) {
   const router = useRouter();
-  const { busy, error, create } = useCreateTask();
   const [query, setQuery] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]);
 
@@ -59,9 +57,9 @@ export function SearchModal({ open, onClose }: SearchModalProps) {
   const filtered = filterTasksByTitle(tasks, query);
   const groups = groupTasksByDate(filtered, now);
 
-  const handleCreate = async () => {
-    const ok = await create();
-    if (ok) onClose(); // 成功后 hook 已完成路由跳转，这里关闭弹窗。
+  const handleCreate = () => {
+    onClose();
+    router.push("/");
   };
 
   return (
@@ -100,17 +98,15 @@ export function SearchModal({ open, onClose }: SearchModalProps) {
           </button>
         </div>
 
-        {/* 新建任务动作行 */}
+        {/* 新对话动作行：与侧栏“对话”合并，不在搜索里直接创建空任务。 */}
         <button
           type="button"
-          aria-label="新建任务"
-          onClick={() => void handleCreate()}
-          disabled={busy}
-          className="mt-1 w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-gray-50 disabled:opacity-50"
+          aria-label="新建对话"
+          onClick={handleCreate}
+          className="mt-1 w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-gray-50"
         >
-          ＋ 新建任务
+          ＋ 新建对话
         </button>
-        {error && <p className="px-3 pb-1 text-xs text-red-500">{error}</p>}
 
         {/* 任务历史分组列表 */}
         <div className="min-h-0 flex-1 overflow-y-auto">
