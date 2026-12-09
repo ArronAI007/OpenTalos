@@ -397,7 +397,9 @@ export function TaskList() {
                 {task.starred && (
                   <StarIcon width={12} height={12} className="shrink-0 text-text-secondary" />
                 )}
-                <span className="truncate">{task.title || "（未命名任务）"}</span>
+                <span className="truncate" data-no-i18n={task.title ? true : undefined}>
+                  {task.title || "（未命名任务）"}
+                </span>
               </span>
               <span className="text-xs text-text-secondary">{task.agent_type}</span>
             </Link>

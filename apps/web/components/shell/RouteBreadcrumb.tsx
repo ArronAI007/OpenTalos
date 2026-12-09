@@ -45,7 +45,11 @@ export function RouteBreadcrumb() {
       <div className="flex min-w-0 items-center gap-2 text-sm">
         <span className="text-text-secondary">{current.section}</span>
         <span className="text-text-secondary">/</span>
-        <span className="truncate font-medium" title={current.label}>
+        <span
+          className="truncate font-medium"
+          title={current.label}
+          data-no-i18n={taskId && taskTitle ? true : undefined}
+        >
           {current.label}
         </span>
       </div>
