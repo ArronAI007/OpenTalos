@@ -35,6 +35,21 @@ import {
   TrashIcon,
 } from "@/components/ui/icons";
 
+const BADGE_CLASSES = [
+  "bg-rose-500/10 text-rose-600",
+  "bg-amber-500/10 text-amber-700",
+  "bg-sky-500/10 text-sky-700",
+  "bg-emerald-500/10 text-emerald-700",
+  "bg-violet-500/10 text-violet-700",
+  "bg-cyan-500/10 text-cyan-700",
+];
+
+function badgeClass(id: string): string {
+  let hash = 0;
+  for (const char of id) hash = (hash + char.charCodeAt(0)) % BADGE_CLASSES.length;
+  return BADGE_CLASSES[hash];
+}
+
 const EMPTY_LIBRARY = {
   kind: "instructions" as AgentLibraryKind,
   name: "",
@@ -56,7 +71,6 @@ export function AgentPlatformPanel({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [modelQuery, setModelQuery] = useState("");
-  const [showAll, setShowAll] = useState(false);
   const [profileName, setProfileName] = useState("");
   const [libraryDraft, setLibraryDraft] = useState(EMPTY_LIBRARY);
   const [preview, setPreview] = useState<AgentConfigPreview | null>(null);
@@ -69,13 +83,12 @@ export function AgentPlatformPanel({
   const visibleAgents = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return agents.filter((agent) => {
-      if (!showAll && !agent.installed) return false;
       if (!needle) return true;
       return `${agent.name} ${agent.id} ${agent.version ?? ""}`
         .toLowerCase()
         .includes(needle);
     });
-  }, [agents, query, showAll]);
+  }, [agents, query]);
   const visibleModels = useMemo(() => {
     if (modelAgentId !== selectedId) return [];
     const needle = modelQuery.trim().toLowerCase();
@@ -97,7 +110,10 @@ export function AgentPlatformPanel({
       setAgents(nextAgents);
       setProfiles(nextProfiles);
       setLibrary(nextLibrary);
-      setSelectedId((current) => current ?? nextAgents.find((agent) => agent.installed)?.id ?? null);
+      setSelectedId(
+        (current) =>
+          current ?? nextAgents.find((agent) => agent.installed)?.id ?? nextAgents[0]?.id ?? null
+      );
     } catch (err) {
       setError(messageOf(err, "无法加载 Agent 平台"));
     } finally {
@@ -108,7 +124,7 @@ export function AgentPlatformPanel({
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
-      if (active) void loadPlatform(true);
+      if (active) void loadPlatform();
     });
     return () => {
       active = false;
@@ -351,14 +367,7 @@ export function AgentPlatformPanel({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-2 text-sm text-text-secondary">
-            <input
-              type="checkbox"
-              checked={showAll}
-              onChange={(event) => setShowAll(event.target.checked)}
-            />
-            显示完整目录
-          </label>
+          <span className="text-xs text-text-secondary">全部 {agents.length} 个 Agent</span>
           <button
             type="button"
             onClick={() => void loadPlatform(true)}
@@ -384,26 +393,50 @@ export function AgentPlatformPanel({
               className="min-w-0 flex-1 bg-transparent text-sm outline-none"
             />
           </label>
-          <div className="mt-2 max-h-[520px] space-y-1 overflow-y-auto pr-1">
-            {visibleAgents.map((agent) => (
-              <button
-                key={agent.id}
-                type="button"
-                onClick={() => selectAgent(agent.id)}
-                className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm ${
-                  selectedId === agent.id ? "bg-sidebar" : "hover:bg-sidebar"
-                }`}
-              >
-                <span
-                  className={`h-2 w-2 shrink-0 rounded-full ${
-                    agent.installed ? "bg-emerald-500" : "bg-border"
-                  }`}
-                />
-                <span className="min-w-0 flex-1 truncate">{agent.name}</span>
-                <span className="shrink-0 text-xs text-text-secondary">
-                  {agent.version ?? (agent.installed ? "已安装" : "未安装")}
-                </span>
-              </button>
+          <div className="mt-2 max-h-[560px] space-y-3 overflow-y-auto pr-1">
+            {[
+              { label: "已安装", items: visibleAgents.filter((agent) => agent.installed) },
+              { label: "可安装", items: visibleAgents.filter((agent) => !agent.installed) },
+            ].map((group) => (
+              <div key={group.label}>
+                {group.items.length > 0 && (
+                  <p className="px-1 pb-1 text-[11px] font-medium text-text-secondary">
+                    {group.label} · {group.items.length}
+                  </p>
+                )}
+                <div className="space-y-1">
+                  {group.items.map((agent) => (
+                    <button
+                      key={agent.id}
+                      type="button"
+                      onClick={() => selectAgent(agent.id)}
+                      className={`flex w-full items-center gap-2.5 rounded-xl border p-2.5 text-left ${
+                        selectedId === agent.id
+                          ? "border-accent bg-surface shadow-sm"
+                          : "border-transparent hover:border-border hover:bg-surface"
+                      }`}
+                    >
+                      <span
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm font-semibold ${badgeClass(agent.id)}`}
+                      >
+                        {agent.name.slice(0, 1).toUpperCase()}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium">{agent.name}</span>
+                        <span className="block truncate text-xs text-text-secondary">
+                          {agent.version ?? (agent.installed ? "已安装" : "未安装")}
+                        </span>
+                      </span>
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${
+                          agent.installed ? "bg-emerald-500" : "bg-border"
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
             ))}
             {visibleAgents.length === 0 && (
               <p className="px-3 py-6 text-sm text-text-secondary">没有匹配的 Agent。</p>
