@@ -326,7 +326,11 @@ export function reduceChatEvent(prev: UiMessage[], event: ChatEvent, now = Date.
       if (at === -1) return prev;
       const message = prev[at];
       if (message.kind !== "tool") return prev;
-      return [...prev.slice(0, at), { ...message, result: event.result, ok: event.ok }, ...prev.slice(at + 1)];
+      return [
+        ...prev.slice(0, at),
+        { ...message, result: event.result, ok: event.ok, at: now },
+        ...prev.slice(at + 1),
+      ];
     }
     case "done": {
       const calmed = settleReasoning(prev);
