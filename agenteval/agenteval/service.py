@@ -1,0 +1,184 @@
+"""Local FastAPI service for OpenTalos agent evaluation."""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import os
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from .client import OpenTalosClient
+from .domain import EvalRun, EvalTask
+from .runner import EvalRunner, write_report
+from .service_store import EvalServiceStore
+
+
+@dataclass(frozen=True)
+class ServiceSettings:
+    base_url: str
+    data_dir: Path
+    max_concurrency: int = 2
+
+    @classmethod
+    def from_environment(cls) -> "ServiceSettings":
+        return cls(
+            base_url=os.environ.get("OPENTALOS_BASE_URL", "http://127.0.0.1:8400"),
+            data_dir=Path(
+                os.environ.get("OPENTALOS_EVAL_DATA_DIR", ".data/agent-eval")
+            ),
+            max_concurrency=max(
+                1,
+                int(os.environ.get("OPENTALOS_EVAL_MAX_CONCURRENCY", "2")),
+            ),
+        )
+
+
+class CreateEvaluationRunRequest(BaseModel):
+    task: EvalTask
+
+
+class CapabilitiesResponse(BaseModel):
+    schema_version: int = 1
+    adapter: str = "opentalos-http-v1"
+    base_url: str
+    inspect_available: bool
+    max_concurrency: int
+
+
+RunnerFactory = Callable[[OpenTalosClient], Any]
+
+
+class EvaluationService:
+    def __init__(
+        self,
+        settings: ServiceSettings,
+        *,
+        store: EvalServiceStore | None = None,
+        runner_factory: RunnerFactory = EvalRunner,
+    ) -> None:
+        self.settings = settings
+        self.store = store or EvalServiceStore(settings.data_dir / "service.db")
+        self.runner_factory = runner_factory
+        self._semaphore = asyncio.Semaphore(settings.max_concurrency)
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+
+    def capabilities(self) -> CapabilitiesResponse:
+        return CapabilitiesResponse(
+            base_url=self.settings.base_url,
+            inspect_available=importlib.util.find_spec("inspect_ai") is not None,
+            max_concurrency=self.settings.max_concurrency,
+        )
+
+    def create_run(self, task: EvalTask) -> dict[str, Any]:
+        run = self.store.create_run(task)
+        self._tasks[run["id"]] = asyncio.create_task(self._execute(run["id"], task))
+        return run
+
+    async def wait(self, run_id: str) -> dict[str, Any]:
+        task = self._tasks.get(run_id)
+        if task is not None:
+            await task
+        run = self.store.get_run(run_id)
+        if run is None:
+            raise KeyError(run_id)
+        return run
+
+    async def aclose(self) -> None:
+        pending = [task for task in self._tasks.values() if not task.done()]
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        self._tasks.clear()
+
+    async def _execute(self, run_id: str, task: EvalTask) -> None:
+        try:
+            async with self._semaphore:
+                self.store.start_run(run_id)
+                async with OpenTalosClient(self.settings.base_url) as client:
+                    run = await self.runner_factory(client).run(task)
+                run.manifest.run_id = run_id
+                report_path = write_report(run, self.settings.data_dir / "reports")
+                self.store.complete_run(run, report_path=report_path)
+        except asyncio.CancelledError:
+            self.store.fail_run(run_id, "evaluation service stopped before run completed")
+            raise
+        except Exception as error:  # noqa: BLE001 - failures are part of the service record
+            self.store.fail_run(run_id, str(error))
+        finally:
+            self._tasks.pop(run_id, None)
+
+
+def create_app(
+    *,
+    settings: ServiceSettings | None = None,
+    service: EvaluationService | None = None,
+) -> FastAPI:
+    resolved_settings = settings or ServiceSettings.from_environment()
+    evaluation = service or EvaluationService(resolved_settings)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        yield
+        await evaluation.aclose()
+
+    app = FastAPI(title="OpenTalos Agent Evaluation", lifespan=lifespan)
+    app.state.evaluation_service = evaluation
+    cors_origins = [
+        origin.strip()
+        for origin in os.environ.get("CORS_ORIGINS", "http://localhost:3010").split(",")
+        if origin.strip()
+    ]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/capabilities", response_model=CapabilitiesResponse)
+    async def capabilities() -> CapabilitiesResponse:
+        return evaluation.capabilities()
+
+    @app.post("/evaluation-runs", status_code=202)
+    async def create_run(request: CreateEvaluationRunRequest) -> dict[str, Any]:
+        return evaluation.create_run(request.task)
+
+    @app.get("/evaluation-runs")
+    async def list_runs(
+        limit: int = Query(default=50, ge=1, le=200),
+    ) -> dict[str, Any]:
+        return {"runs": evaluation.store.list_runs(limit=limit)}
+
+    @app.get("/evaluation-runs/{run_id}")
+    async def get_run(run_id: str) -> dict[str, Any]:
+        run = evaluation.store.get_run(run_id)
+        if run is None:
+            raise HTTPException(404, "evaluation run not found")
+        return run
+
+    @app.get("/evaluation-runs/{run_id}/report")
+    async def get_report(run_id: str) -> EvalRun:
+        run = evaluation.store.get_run(run_id)
+        if run is None:
+            raise HTTPException(404, "evaluation run not found")
+        if run.get("result") is None:
+            raise HTTPException(409, "evaluation run has no completed report")
+        return EvalRun.model_validate(run["result"])
+
+    return app
+
+
+app = create_app()

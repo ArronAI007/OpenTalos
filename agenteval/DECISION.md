@@ -35,7 +35,8 @@ The evaluation foundation establishes:
 - local JSON reports with task, model, session, usage, tool, latency, and error
   evidence;
 - an Inspect AI `Task`, `Solver`, and `Scorer` adapter;
-- native and Inspect command-line entry points, plus smoke tasks.
+- native and Inspect command-line entry points, plus smoke tasks;
+- a local evaluation service with SQLite run state and report retrieval.
 
 Inspect AI remains isolated behind the optional `inspect` dependency group. It
 is never imported by OpenTalos core or the existing `/eval` endpoints.
@@ -43,5 +44,5 @@ is never imported by OpenTalos core or the existing `/eval` endpoints.
 ## Follow-up boundaries
 
 Final-state checks must use an isolated workspace and must not rely on the
-developer's home directory. Evaluation service routes and UI integration remain
-separate from the Inspect execution engine.
+developer's home directory. UI integration remains separate from the Inspect
+execution engine and talks to the local evaluation service.
