@@ -206,7 +206,11 @@ class GatewayService:
                     scope=privacy_scope,
                     request_id=logged["id"],
                 ).payload
-            decision = self.routing.decide(requested_model, session_key=session_key)
+            decision = self.routing.decide(
+                requested_model,
+                session_key=session_key,
+                prompt=_last_user_text(canonical),
+            )
             if candidate_filter is not None:
                 decision = replace(
                     decision,
@@ -349,7 +353,11 @@ class GatewayService:
                     scope=privacy_scope,
                     request_id=logged["id"],
                 ).payload
-            decision = self.routing.decide(requested_model, session_key=session_key)
+            decision = self.routing.decide(
+                requested_model,
+                session_key=session_key,
+                prompt=_last_user_text(canonical),
+            )
             if candidate_filter is not None:
                 decision = replace(
                     decision,

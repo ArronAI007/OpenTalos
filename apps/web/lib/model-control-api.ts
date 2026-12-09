@@ -110,6 +110,7 @@ export interface RoutingGroup {
   created_at: string;
   updated_at: string;
   members: RoutingGroupMember[];
+  intents: Array<{ id: string; name: string; keywords: string; target: string; position: number }>;
 }
 
 export interface QuotaSnapshot {
@@ -928,5 +929,30 @@ export async function fetchUsageContext(options?: {
   return fetchJson<UsageContextResponse>(
     `${API_URL}/api/model-control/usage/context?${params.toString()}`,
     { cache: "no-store" }
+  );
+}
+
+
+export async function addRoutingIntent(
+  groupId: string,
+  input: { name: string; keywords: string; target: string }
+): Promise<RoutingGroup> {
+  return fetchJson<RoutingGroup>(
+    `${API_URL}/api/model-control/routing-groups/${groupId}/intents`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }
+  );
+}
+
+export async function deleteRoutingIntent(
+  groupId: string,
+  intentId: string
+): Promise<RoutingGroup> {
+  return fetchJson<RoutingGroup>(
+    `${API_URL}/api/model-control/routing-groups/${groupId}/intents/${intentId}`,
+    { method: "DELETE" }
   );
 }

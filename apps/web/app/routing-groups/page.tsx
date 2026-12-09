@@ -3,8 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 
 import {
+  addRoutingIntent,
   createRoutingGroup,
   deleteRoutingGroup,
+  deleteRoutingIntent,
   listControlPlaneModels,
   listRoutingGroups,
   parseWeightedRoutingTargets,
@@ -273,11 +275,92 @@ export default function RoutingGroupsPage() {
                     <span className="text-text-secondary">× {member.weight}</span>
                   </div>
                 ))}
+                <IntentEditor group={group} onUpdated={(updated) => setGroups((current) => current?.map((item) => item.id === group.id ? updated : item) ?? [])} />
               </div>
             </div>
           ))}
         </div>
       )}
     </section>
+  );
+}
+
+function IntentEditor({
+  group,
+  onUpdated,
+}: {
+  group: RoutingGroup;
+  onUpdated: (group: RoutingGroup) => void;
+}) {
+  const [name, setName] = useState("");
+  const [keywords, setKeywords] = useState("");
+  const [target, setTarget] = useState(group.members[0]?.target ?? "");
+  const [busy, setBusy] = useState(false);
+
+  const add = async () => {
+    if (!name.trim() || !keywords.trim() || !target) return;
+    setBusy(true);
+    try {
+      onUpdated(await addRoutingIntent(group.id, { name, keywords, target }));
+      setName("");
+      setKeywords("");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 border-t border-border pt-3 text-xs">
+      <p className="mb-1 font-medium">意图路由（按关键词提升成员顺序）</p>
+      {group.intents.length === 0 && (
+        <p className="mb-1 text-text-secondary">还没有意图规则；未命中时按当前 mode 选择。</p>
+      )}
+      {group.intents.map((intent) => (
+        <div key={intent.id} className="flex items-center gap-2 py-0.5">
+          <span className="font-medium">{intent.name}</span>
+          <code className="text-text-secondary">{intent.keywords}</code>
+          <span className="text-text-secondary">→ {intent.target}</span>
+          <button
+            type="button"
+            aria-label={`删除意图 ${intent.name}`}
+            onClick={() => void deleteRoutingIntent(group.id, intent.id).then(onUpdated)}
+            className="ml-auto text-text-secondary hover:text-red-500"
+          >
+            ×
+          </button>
+        </div>
+      ))}
+      <div className="mt-2 grid gap-1 sm:grid-cols-[120px_1fr_1fr_auto]">
+        <input
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="意图名称"
+          className="rounded border border-border px-2 py-1"
+        />
+        <input
+          value={keywords}
+          onChange={(event) => setKeywords(event.target.value)}
+          placeholder="关键词，逗号分隔"
+          className="rounded border border-border px-2 py-1"
+        />
+        <select
+          value={target}
+          onChange={(event) => setTarget(event.target.value)}
+          className="rounded border border-border bg-surface px-2 py-1"
+        >
+          {group.members.map((member) => (
+            <option key={member.target} value={member.target}>{member.target}</option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={() => void add()}
+          disabled={busy || !name.trim() || !keywords.trim()}
+          className="rounded border border-border px-2 py-1 hover:bg-sidebar disabled:opacity-40"
+        >
+          添加意图
+        </button>
+      </div>
+    </div>
   );
 }

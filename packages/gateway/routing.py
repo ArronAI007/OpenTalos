@@ -49,6 +49,7 @@ class RoutingEngine:
         requested_model: str,
         *,
         session_key: str | None = None,
+        prompt: str | None = None,
     ) -> RoutingDecision:
         group_name: str | None = None
         mode = "order"
@@ -81,6 +82,26 @@ class RoutingEngine:
         if not eligible:
             raise RoutingError("no eligible account has remaining quota")
         ordered = self._order(eligible, mode=mode, group_name=group_name)
+        intent_used: str | None = None
+        if group_name and prompt:
+            group = self.store.get_routing_group(group_name)
+            matched = None
+            text = prompt.casefold()
+            for intent in group.get("intents", []) if group else []:
+                keywords = [part for part in str(intent["keywords"]).split(",") if part]
+                if any(keyword in text for keyword in keywords):
+                    matched = intent
+                    break
+            if matched is not None:
+                intent_used = matched["name"]
+                wanted = matched["target"]
+                ordered.sort(
+                    key=lambda candidate: not (
+                        candidate.target == wanted
+                        or f"{candidate.model.provider}/{candidate.model.account_name}/{candidate.model.model_id}" == wanted
+                        or f"{candidate.model.provider}/{candidate.model.model_id}" == wanted
+                    )
+                )
 
         scope = group_name or requested_model
         sticky = group_name is None or bool(
@@ -104,6 +125,7 @@ class RoutingEngine:
             "eligible": [candidate.target for candidate in eligible],
             "selected": selected.target,
             "filtered_quota": max(0, len(weighted) - len(eligible)),
+            "intent": intent_used,
         }
         return RoutingDecision(
             candidates=[candidate.model for candidate in ordered],

@@ -86,6 +86,12 @@ class UpdateRoutingGroupBody(BaseModel):
     intent_model: str | None = None
 
 
+class RoutingIntentBody(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    keywords: str = Field(min_length=1, max_length=500)
+    target: str = Field(min_length=1, max_length=300)
+
+
 class QuotaSnapshotBody(BaseModel):
     account_id: str = Field(min_length=1)
     window_name: str = Field(min_length=1)
@@ -327,6 +333,22 @@ def create_model_control_router(
             sticky=body.sticky,
             intent_model=body.intent_model,
         )
+        if group is None:
+            raise HTTPException(404, "routing group not found")
+        return group
+
+    @router.post("/routing-groups/{group_id}/intents")
+    async def add_routing_intent(group_id: str, body: RoutingIntentBody) -> dict:
+        group = store.add_routing_intent(
+            group_id, name=body.name, keywords=body.keywords, target=body.target
+        )
+        if group is None:
+            raise HTTPException(404, "routing group not found")
+        return group
+
+    @router.delete("/routing-groups/{group_id}/intents/{intent_id}")
+    async def delete_routing_intent(group_id: str, intent_id: str) -> dict:
+        group = store.delete_routing_intent(group_id, intent_id)
         if group is None:
             raise HTTPException(404, "routing group not found")
         return group

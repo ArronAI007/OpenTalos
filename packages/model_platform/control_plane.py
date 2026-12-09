@@ -62,6 +62,15 @@ CREATE TABLE IF NOT EXISTS routing_groups (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS routing_group_intents (
+  id TEXT PRIMARY KEY,
+  group_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  keywords TEXT NOT NULL,
+  target TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  FOREIGN KEY(group_id) REFERENCES routing_groups(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS routing_group_members (
   id TEXT PRIMARY KEY,
   group_id TEXT NOT NULL,
@@ -767,6 +776,11 @@ class ControlPlaneStore:
                 " WHERE group_id = ? ORDER BY position",
                 (row["id"],),
             ).fetchall()
+            intents = connection.execute(
+                "SELECT id, name, keywords, target, position FROM routing_group_intents"
+                " WHERE group_id = ? ORDER BY position",
+                (row["id"],),
+            ).fetchall()
         return {
             "id": row["id"],
             "name": row["name"],
@@ -775,6 +789,16 @@ class ControlPlaneStore:
             "intent_model": row["intent_model"],
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
+            "intents": [
+                {
+                    "id": intent["id"],
+                    "name": intent["name"],
+                    "keywords": intent["keywords"],
+                    "target": intent["target"],
+                    "position": intent["position"],
+                }
+                for intent in intents
+            ],
             "members": [
                 {
                     "target": member["target"],
@@ -795,6 +819,49 @@ class ControlPlaneStore:
             for row in rows
             if (group := self.get_routing_group(row["id"])) is not None
         ]
+
+    def add_routing_intent(
+        self,
+        group_id_or_name: str,
+        *,
+        name: str,
+        keywords: str,
+        target: str,
+    ) -> dict[str, Any] | None:
+        group = self.get_routing_group(group_id_or_name)
+        if group is None:
+            return None
+        clean_name = name.strip()
+        clean_keywords = ",".join(
+            part.strip().lower()
+            for part in keywords.replace("，", ",").split(",")
+            if part.strip()
+        )
+        if not clean_name or not clean_keywords or not target.strip():
+            raise ControlPlaneValidationError("intent name, keywords and target are required")
+        position = max((item["position"] for item in group["intents"]), default=-1) + 1
+        intent_id = uuid.uuid4().hex
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO routing_group_intents"
+                " (id, group_id, name, keywords, target, position)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (intent_id, group["id"], clean_name, clean_keywords, target.strip(), position),
+            )
+        return self.get_routing_group(group["id"])
+
+    def delete_routing_intent(
+        self, group_id_or_name: str, intent_id: str
+    ) -> dict[str, Any] | None:
+        group = self.get_routing_group(group_id_or_name)
+        if group is None:
+            return None
+        with self._connect() as connection:
+            connection.execute(
+                "DELETE FROM routing_group_intents WHERE id = ? AND group_id = ?",
+                (intent_id, group["id"]),
+            )
+        return self.get_routing_group(group["id"])
 
     def delete_routing_group(self, group_id_or_name: str) -> bool:
         group = self.get_routing_group(group_id_or_name)

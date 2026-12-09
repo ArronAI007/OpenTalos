@@ -1,0 +1,51 @@
+"""Keyword intent routing inside a routing group."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from gateway.routing import RoutingEngine
+from model_platform.control_plane import ControlPlaneStore
+from model_platform.discovery import ModelDescriptor
+
+
+def _seed(tmp_path: Path) -> ControlPlaneStore:
+    store = ControlPlaneStore(tmp_path / "chat.db")
+    for name in ("primary", "secondary"):
+        account = store.create_account(
+            provider="openai", name=name, backend="openai-compatible", api_key="sk-x"
+        )
+        store.replace_models(
+            account["id"],
+            [
+                ModelDescriptor(
+                    model_id=f"m-{name}", display_name=name, protocol="openai-chat",
+                    context_window=1000, supports_tools=True, supports_thinking=False,
+                    source="manual",
+                )
+            ],
+        )
+    store.create_routing_group(
+        name="work",
+        mode="order",
+        members=[
+            {"target": "openai/primary/m-primary", "weight": 1},
+            {"target": "openai/secondary/m-secondary", "weight": 1},
+        ],
+    )
+    store.add_routing_intent(
+        "work", name="review", keywords="review,审查", target="openai/secondary/m-secondary"
+    )
+    return store
+
+
+def test_prompt_intent_promotes_matching_member(tmp_path: Path) -> None:
+    store = _seed(tmp_path)
+    decision = RoutingEngine(store).decide(
+        "group/work", prompt="please review this diff"
+    )
+    assert decision.candidates[0].model_id == "m-secondary"
+    assert decision.trace["intent"] == "review"
+    plain = RoutingEngine(store).decide("group/work", prompt="hello")
+    assert plain.candidates[0].model_id == "m-primary"
+    assert plain.trace["intent"] is None
