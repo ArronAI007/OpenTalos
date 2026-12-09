@@ -21,7 +21,7 @@ export function ArchivedSection({ expanded, tasks, onToggle, onRestore, onDelete
         type="button"
         aria-expanded={expanded}
         onClick={onToggle}
-        className="flex w-full items-center gap-1.5 rounded-lg px-3 py-1.5 text-left text-xs text-text-secondary hover:bg-surface"
+        className="flex w-full items-center gap-1.5 rounded-lg px-3 py-1.5 text-left text-xs font-medium text-text-secondary hover:bg-surface"
       >
         {expanded ? <ChevronDownIcon width={12} height={12} /> : <ChevronRightIcon width={12} height={12} />}
         已归档
