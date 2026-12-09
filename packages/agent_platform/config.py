@@ -176,6 +176,61 @@ class AgentConfigManager:
                 )
         return {"agent_id": agent_id, "restored": restored}
 
+    def disconnect(
+        self,
+        definition: AgentDefinition,
+        *,
+        path: Path | None = None,
+    ) -> dict[str, Any]:
+        """Remove OpenTalos-managed model/provider settings, preserving the rest."""
+        target = self._target_path(definition, path)
+        with self._lock(target):
+            if not target.exists():
+                return {"status": "ok", "agent_id": definition.id, "path": str(target), "changed": False}
+            before = target.read_bytes()
+            mode = target.stat().st_mode
+            before_text = before.decode("utf-8")
+            after_text = _disconnect_config(
+                definition.config_format,
+                before_text,
+                gateway_url=self.gateway_url,
+            )
+            if after_text == before_text:
+                return {"status": "ok", "agent_id": definition.id, "path": str(target), "changed": False}
+            after = after_text.encode("utf-8")
+            self.store.record_backup(definition.id, target, before=before, mode=mode)
+            try:
+                _atomic_write(target, after, mode=mode, replace=self._replace)
+                _verify(definition.config_format, target, after)
+            except Exception as error:
+                with contextlib.suppress(Exception):
+                    _restore_bytes(target, before, mode=mode, replace=self._replace)
+                self.store.add_transaction(
+                    definition.id,
+                    action="disconnect",
+                    path=target,
+                    before=before,
+                    after=after,
+                    status="failed",
+                    message=str(error),
+                )
+                raise AgentConfigError(str(error)) from error
+            transaction = self.store.add_transaction(
+                definition.id,
+                action="disconnect",
+                path=target,
+                before=before,
+                after=after,
+                status="ok",
+            )
+        return {
+            "status": "ok",
+            "agent_id": definition.id,
+            "path": str(target),
+            "changed": True,
+            "transaction": transaction,
+        }
+
     def _apply_skill_directory(
         self,
         definition: AgentDefinition,
@@ -1194,6 +1249,105 @@ def _render_codex_toml(before: str, *, model: str, gateway_url: str) -> str:
     except tomllib.TOMLDecodeError as error:
         raise AgentConfigError(f"invalid Codex TOML after update: {error}") from error
     return rendered
+
+
+def _disconnect_config(config_format: str, before: str, *, gateway_url: str) -> str:
+    if config_format == "codex-toml":
+        return _disconnect_codex_toml(before)
+    payload = _parse_json_object(before)
+    changed = False
+    providers = payload.get("providers")
+    if isinstance(providers, dict) and providers.pop("opentalos", None) is not None:
+        changed = True
+    provider = payload.get("provider")
+    if isinstance(provider, dict) and provider.pop("opentalos", None) is not None:
+        changed = True
+    env = payload.get("env")
+    if isinstance(env, dict):
+        for key in (
+            "ANTHROPIC_BASE_URL",
+            "ANTHROPIC_AUTH_TOKEN",
+            "ANTHROPIC_MODEL",
+            "OPENAI_BASE_URL",
+            "OPENAI_API_KEY",
+            "OPENAI_MODEL",
+        ):
+            if env.get(key) in {gateway_url, "opentalos-local"}:
+                env.pop(key, None)
+                changed = True
+        if not env:
+            payload.pop("env", None)
+    model = payload.get("model")
+    if isinstance(model, str) and model.startswith("opentalos/"):
+        payload.pop("model", None)
+        changed = True
+    if not changed:
+        return before
+    return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+
+
+def _disconnect_codex_toml(before: str) -> str:
+    managed_start = "# BEGIN OPENTALOS MANAGED"
+    managed_end = "# END OPENTALOS MANAGED"
+    lines = before.splitlines()
+    if managed_start in lines and managed_end in lines:
+        start = lines.index(managed_start)
+        end = lines.index(managed_end)
+        lines = lines[:start] + lines[end + 1 :]
+
+    output: list[str] = []
+    skipping_provider = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            table = stripped.strip("[]").strip()
+            skipping_provider = table == "model_providers.opentalos" or table.startswith(
+                "model_providers.opentalos."
+            )
+            if skipping_provider:
+                continue
+        if not skipping_provider:
+            output.append(line)
+
+    top_end = next(
+        (index for index, line in enumerate(output) if line.lstrip().startswith("[")),
+        len(output),
+    )
+    top = output[:top_end]
+    rest = output[top_end:]
+    provider_is_opentalos = any(
+        _toml_top_value(line, "model_provider") == "opentalos" for line in top
+    )
+    kept_top: list[str] = []
+    for line in top:
+        key = line.split("=", 1)[0].strip() if "=" in line else ""
+        if key == "model_provider" and _toml_top_value(line, "model_provider") == "opentalos":
+            continue
+        if key == "model" and provider_is_opentalos:
+            continue
+        kept_top.append(line)
+    while kept_top and not kept_top[-1].strip():
+        kept_top.pop()
+    while rest and not rest[0].strip():
+        rest.pop(0)
+    rendered = "\n".join([*kept_top, *([""] if kept_top and rest else []), *rest]).strip()
+    if not rendered:
+        return ""
+    rendered += "\n"
+    try:
+        tomllib.loads(rendered)
+    except tomllib.TOMLDecodeError as error:
+        raise AgentConfigError(f"invalid Codex TOML after disconnect: {error}") from error
+    return rendered
+
+
+def _toml_top_value(line: str, key: str) -> str | None:
+    if "=" not in line:
+        return None
+    name, value = line.split("=", 1)
+    if name.strip() != key:
+        return None
+    return value.split("#", 1)[0].strip().strip('"').strip("'")
 
 
 def _parse_json_object(before: str) -> dict[str, Any]:

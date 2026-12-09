@@ -229,16 +229,10 @@ export function AgentPlatformPanel({
     setBusy(true);
     setError(null);
     setNotice(null);
-    let restoreError: string | null = null;
     try {
-      // Binding and config are separate: deleting the binding alone leaves
-      // OpenTalos' provider/model written in the Agent config file, so the
-      // Agent keeps working. Restore the managed snapshot first.
-      try {
-        await restoreAgentConfiguration(selected.id);
-      } catch (err) {
-        restoreError = messageOf(err, "恢复原配置失败");
-      }
+      // The DELETE endpoint removes OpenTalos' provider/model entries from the
+      // Agent config as well as deleting the binding; otherwise a cleared
+      // binding would leave Codex still pointed at the Gateway.
       await clearAgentModel(selected.id);
       setAgents((current) =>
         current.map((agent) =>
@@ -246,11 +240,7 @@ export function AgentPlatformPanel({
         )
       );
       setPreview(null);
-      setNotice(
-        restoreError
-          ? `模型绑定已清除，但恢复配置失败：${restoreError}`
-          : "模型绑定已清除，Agent 配置已恢复"
-      );
+      setNotice("模型绑定与 Agent 配置已清除");
     } catch (err) {
       setError(messageOf(err, "清除模型配置失败"));
     } finally {

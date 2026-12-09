@@ -232,7 +232,8 @@ class AgentPlatformService:
         )
 
     def clear_binding(self, agent_id: str) -> None:
-        self.definition(agent_id)
+        definition = self.definition(agent_id)
+        self.config.disconnect(definition)
         self.store.delete_binding(agent_id)
 
     def _configured_model(self, model: str) -> str:
