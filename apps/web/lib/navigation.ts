@@ -48,7 +48,7 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
     items: [
       { href: "/deepresearch", label: "DeepResearch", icon: "deepresearch" },
       { href: "/agentrl", label: "AgentRL", icon: "agentrl" },
-      { href: "/eval", label: "Agent 评估", icon: "eval" },
+      { href: "/eval", label: "评估中心", icon: "eval" },
     ],
   },
   {
@@ -65,7 +65,7 @@ export const AGENTRL_NAV_ITEMS: NavigationItem[] = [
   { href: "/agentrl/capture", label: "轨迹接入", icon: "runs" },
   { href: "/agentrl/datasets", label: "数据集与奖励", icon: "library" },
   { href: "/agentrl/runs", label: "训练任务", icon: "usage" },
-  { href: "/agentrl/evals", label: "评估与发布", icon: "eval" },
+  { href: "/eval?scope=agentrl", label: "训练前后评估", icon: "eval" },
   { href: "/agentrl/backends", label: "运行环境", icon: "security" },
 ];
 
@@ -97,11 +97,12 @@ export function isNavigationItemActive(
   pathname: string,
   href: string
 ): boolean {
+  const hrefPath = href.split("?", 1)[0];
   // 任务页是“对话”的延续：从对话页或 Agent 页新建任务后都落在 /t/<id>。
-  if (href === "/") {
+  if (hrefPath === "/") {
     return pathname === "/" || pathname.startsWith("/t/");
   }
-  return pathname === href || pathname.startsWith(`${href}/`);
+  return pathname === hrefPath || pathname.startsWith(`${hrefPath}/`);
 }
 
 const RESOURCE_DETAIL_ITEMS = [
@@ -123,8 +124,11 @@ export function navigationItemForPath(pathname: string): {
   }
   const agentrl = AGENTRL_NAV_ITEMS.find(
     (item) =>
-      pathname === item.href ||
-      (item.href !== "/agentrl" && pathname.startsWith(`${item.href}/`))
+      !item.href.startsWith("/eval") &&
+      (
+        pathname === item.href ||
+        (item.href !== "/agentrl" && pathname.startsWith(`${item.href}/`))
+      )
   );
   if (agentrl) {
     return { section: "工作台", label: agentrl.label };

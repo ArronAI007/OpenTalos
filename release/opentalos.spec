@@ -55,7 +55,6 @@ hiddenimports += [
     "release_routes",
     "runtime",
     "agentgen",
-    "evaluation",
     "suggest",
     "model_control",
     "agent_platform_routes",

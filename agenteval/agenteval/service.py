@@ -18,7 +18,7 @@ from pydantic import BaseModel, model_validator
 
 from .client import OpenTalosClient
 from .domain import EvalRun, EvalTask
-from .runner import EvalRunner, write_report
+from .runner import write_report
 from .service_store import EvalServiceStore
 
 
@@ -70,7 +70,7 @@ class EvaluationService:
         settings: ServiceSettings,
         *,
         store: EvalServiceStore | None = None,
-        runner_factory: RunnerFactory = EvalRunner,
+        runner_factory: RunnerFactory | None = None,
     ) -> None:
         self.settings = settings
         self.store = store or EvalServiceStore(settings.data_dir / "service.db")
@@ -111,8 +111,22 @@ class EvaluationService:
         try:
             async with self._semaphore:
                 self.store.start_run(run_id)
-                async with OpenTalosClient(self.settings.base_url) as client:
-                    run = await self.runner_factory(client).run(task)
+                if self.runner_factory is None:
+                    try:
+                        from .inspect_adapter import run_inspect_eval_record
+                    except ImportError as error:
+                        raise RuntimeError(
+                            "Inspect AI is not installed; run `uv sync --extra inspect`"
+                        ) from error
+                    run = await asyncio.to_thread(
+                        run_inspect_eval_record,
+                        task,
+                        base_url=self.settings.base_url,
+                        log_dir=self.settings.data_dir / "inspect-logs",
+                    )
+                else:
+                    async with OpenTalosClient(self.settings.base_url) as client:
+                        run = await self.runner_factory(client).run(task)
                 run.manifest.run_id = run_id
                 report_path = write_report(run, self.settings.data_dir / "reports")
                 self.store.complete_run(run, report_path=report_path)

@@ -27,7 +27,7 @@ def api(tmp_path, scripted_client):
         model_client=client,
         trace_dir=tmp_path / "traces",
     )
-    app = create_app(runtime, eval_cases_path=tmp_path / "eval_cases.json")
+    app = create_app(runtime)
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
 
@@ -497,102 +497,22 @@ async def test_skill_usage_examples_route_degrades_to_empty_on_model_failure(api
     assert resp.json() == {"items": []}
 
 
-async def test_eval_cases_crud_round_trip(api) -> None:
-    created = await api.post("/api/eval/cases", json={
-        "name": "加法", "instruction": "1+1等于几", "expected_answer": "2",
-    })
-    assert created.status_code == 200
-    case = created.json()
-    assert case["name"] == "加法"
-
-    listed = await api.get("/api/eval/cases")
-    assert listed.status_code == 200
-    assert [c["id"] for c in listed.json()["cases"]] == [case["id"]]
-
-    deleted = await api.delete(f"/api/eval/cases/{case['id']}")
-    assert deleted.status_code == 204
-
-    listed_again = await api.get("/api/eval/cases")
-    assert listed_again.json()["cases"] == []
-
-
-async def test_eval_run_route_returns_scored_results(tmp_path, scripted_client) -> None:
-    from core.protocol import Completion
-
-    client = scripted_client(
-        tool_completions=[ToolCompletion(text="42", requested_tools=[], model_id="mock-model")],
-        completions=[Completion(text='{"correctness": 5, "completeness": 5, "clarity": 5, "comment": "好"}', model_id="mock-model")],
+async def test_legacy_llm_judge_routes_are_removed(api) -> None:
+    get_cases = await api.get("/api/eval/cases")
+    create_case = await api.post(
+        "/api/eval/cases",
+        json={"name": "legacy", "instruction": "must not run"},
     )
-    client.model_name = "mock-model"
-    runtime = ChatRuntime(
-        ChatStore(tmp_path / "chat.db"),
-        model_client=client,
-        trace_dir=tmp_path / "traces",
+    run_eval = await api.post(
+        "/api/eval/run",
+        json={"case_ids": [], "agent_types": ["react"]},
     )
-    app = create_app(runtime, eval_cases_path=tmp_path / "eval_cases.json")
-    local_api = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+    delete_run = await api.delete("/api/eval/runs/legacy")
 
-    created = await local_api.post("/api/eval/cases", json={"name": "加法", "instruction": "1+1等于几"})
-    case_id = created.json()["id"]
-
-    resp = await local_api.post("/api/eval/run", json={"case_ids": [case_id], "agent_types": ["react"]})
-
-    assert resp.status_code == 200
-    run = resp.json()
-    assert run["id"]
-    assert run["created_at"]
-    results = run["results"]
-    assert len(results) == 1
-    assert results[0]["reply"] == "42"
-    assert results[0]["score"]["correctness"] == 5
-    assert runtime.store.list_tasks() == []  # 评估任务不进任务历史
-
-    listed = await local_api.get("/api/eval/runs")
-    assert listed.status_code == 200
-    assert [r["id"] for r in listed.json()["runs"]] == [run["id"]]  # 评估记录已持久化，可查询历史
-
-
-async def test_eval_run_route_rejects_an_unknown_agent_type(api) -> None:
-    resp = await api.post("/api/eval/run", json={"case_ids": [], "agent_types": ["not-a-real-type"]})
-    assert resp.status_code == 422
-
-
-async def test_eval_runs_route_lists_newest_first(api) -> None:
-    listed = await api.get("/api/eval/runs")
-    assert listed.status_code == 200
-    assert listed.json() == {"runs": []}
-
-
-async def test_delete_eval_run_route(tmp_path, scripted_client) -> None:
-    from core.protocol import Completion
-
-    client = scripted_client(
-        tool_completions=[ToolCompletion(text="42", requested_tools=[], model_id="mock-model")],
-        completions=[Completion(text='{"correctness": 5, "completeness": 5, "clarity": 5, "comment": "好"}', model_id="mock-model")],
-    )
-    client.model_name = "mock-model"
-    runtime = ChatRuntime(
-        ChatStore(tmp_path / "chat.db"),
-        model_client=client,
-        trace_dir=tmp_path / "traces",
-    )
-    app = create_app(runtime, eval_cases_path=tmp_path / "eval_cases.json")
-    local_api = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
-
-    created = await local_api.post("/api/eval/cases", json={"name": "加法", "instruction": "1+1等于几"})
-    case_id = created.json()["id"]
-    run = (await local_api.post("/api/eval/run", json={"case_ids": [case_id], "agent_types": ["react"]})).json()
-
-    deleted = await local_api.delete(f"/api/eval/runs/{run['id']}")
-    assert deleted.status_code == 204
-
-    listed = await local_api.get("/api/eval/runs")
-    assert listed.json() == {"runs": []}
-
-
-async def test_delete_missing_eval_run_returns_404(api) -> None:
-    resp = await api.delete("/api/eval/runs/no-such-id")
-    assert resp.status_code == 404
+    assert get_cases.status_code == 404
+    assert create_case.status_code == 404
+    assert run_eval.status_code == 404
+    assert delete_run.status_code == 404
 
 
 def _mcp_demo_server_config() -> dict:

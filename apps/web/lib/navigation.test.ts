@@ -23,7 +23,7 @@ describe("Magpie navigation", () => {
       "资源库",
       "DeepResearch",
       "AgentRL",
-      "Agent 评估",
+      "评估中心",
       "用量",
     ]);
   });
@@ -45,9 +45,17 @@ describe("Magpie navigation", () => {
       "轨迹接入",
       "数据集与奖励",
       "训练任务",
-      "评估与发布",
+      "训练前后评估",
       "运行环境",
     ]);
+    expect(isNavigationItemActive("/eval", "/eval?scope=agentrl")).toBe(true);
+    expect(isNavigationItemActive("/agentrl", "/eval?scope=agentrl")).toBe(
+      false
+    );
+    expect(navigationItemForPath("/eval")).toEqual({
+      section: "工作台",
+      label: "评估中心",
+    });
     expect(navigationItemForPath("/agentrl/capture")).toEqual({
       section: "工作台",
       label: "轨迹接入",

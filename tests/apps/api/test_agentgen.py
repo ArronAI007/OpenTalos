@@ -47,7 +47,7 @@ def test_model_error_is_reported_not_swallowed(scripted_client) -> None:
 def api(tmp_path, scripted_client):
     client = scripted_client(completions=[Completion(text=json.dumps(_SPEC, ensure_ascii=False), model_id="mock-model")])
     runtime = ChatRuntime(ChatStore(tmp_path / "chat.db"), model_client=client, trace_dir=tmp_path / "traces")
-    app = create_app(runtime, eval_cases_path=tmp_path / "eval_cases.json")
+    app = create_app(runtime)
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test"), runtime
 
 

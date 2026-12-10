@@ -87,7 +87,6 @@ async def agent_platform_api(tmp_path: Path, scripted_client):
     )()
     app = create_app(
         runtime,
-        eval_cases_path=tmp_path / "eval_cases.json",
         model_control_store=control_store,
         agent_platform_service=service,
     )

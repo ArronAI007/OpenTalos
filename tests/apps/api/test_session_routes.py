@@ -15,7 +15,6 @@ async def session_api(tmp_path: Path):
     runtime = ChatRuntime(ChatStore(db_path), trace_dir=tmp_path / "traces")
     app = create_app(
         runtime,
-        eval_cases_path=tmp_path / "eval_cases.json",
         model_control_store=ControlPlaneStore(db_path),
     )
     store = app.state.session_store
@@ -118,7 +117,6 @@ async def test_stale_sessions_are_failed_on_app_start(tmp_path: Path) -> None:
 
     app = create_app(
         runtime,
-        eval_cases_path=tmp_path / "eval_cases.json",
         model_control_store=ControlPlaneStore(db_path),
     )
     recovered = app.state.session_store.get_session(session["id"])

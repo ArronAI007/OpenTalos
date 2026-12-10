@@ -1,7 +1,5 @@
-"use client";
-
-import { AgentRLWorkspace } from "@/components/agentrl/AgentRLWorkspace";
+import { permanentRedirect } from "next/navigation";
 
 export default function AgentRLEvalsPage() {
-  return <AgentRLWorkspace section="evals" />;
+  permanentRedirect("/eval?scope=agentrl");
 }

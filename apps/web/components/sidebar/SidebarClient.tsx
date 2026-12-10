@@ -62,7 +62,7 @@ export function SidebarRail({ onExpand, onOpenSearch, className }: SidebarRailPr
       <Link href="/agentrl" aria-label="AgentRL" title="AgentRL" className={navCls("/agentrl")}>
         <BeakerIcon />
       </Link>
-      <Link href="/eval" aria-label="Agent 评估" title="Agent 评估" className={navCls("/eval")}>
+      <Link href="/eval" aria-label="评估中心" title="评估中心" className={navCls("/eval")}>
         <ChartBarIcon />
       </Link>
       <div className="my-1 h-px w-8 shrink-0 bg-border" />

@@ -47,13 +47,6 @@ from media_platform.service import MediaGenerationService, MediaStore  # noqa: E
 from media_platform.tools import ImageGenerationTool  # noqa: E402
 from m7_routes import create_m7_router  # noqa: E402
 from mcp.oauth.callback import PendingCallbackRegistry  # noqa: E402
-from evaluation import (  # noqa: E402
-    EVAL_AGENT_TYPES,
-    add_eval_case,
-    load_eval_cases,
-    remove_eval_case,
-    run_case,
-)
 from runtime import ChatRuntime  # noqa: E402
 from model_control import create_model_control_router  # noqa: E402
 from desktop_routes import create_desktop_router
@@ -157,17 +150,6 @@ class GithubImportBody(BaseModel):
 
 class SkillUsageExamplesBody(BaseModel):
     description: str
-
-
-class EvalCaseBody(BaseModel):
-    name: str
-    instruction: str
-    expected_answer: str | None = None
-
-
-class EvalRunBody(BaseModel):
-    case_ids: list[str]
-    agent_types: list[str]
 
 
 class CreateMCPServerBody(BaseModel):
@@ -376,7 +358,6 @@ async def _sync_loop(service: SyncService) -> None:
 
 def create_app(
     runtime: ChatRuntime | None = None,
-    eval_cases_path: Path | None = None,
     model_control_store: ControlPlaneStore | None = None,
     model_discovery: ModelDiscovery | None = None,
     agent_platform_service: AgentPlatformService | None = None,
@@ -417,9 +398,6 @@ def create_app(
             bash_requires_approval=os.environ.get("BASH_REQUIRES_APPROVAL", "0") == "1",
             settings=AppSettingsStore(ControlPlaneStore(_DATA_ROOT / "chat.db")),
         )
-    if eval_cases_path is None:
-        eval_cases_path = _DATA_ROOT / "eval_cases.json"
-
     @asynccontextmanager
     async def _lifespan(app: FastAPI):
         warmup_task = None
@@ -624,7 +602,7 @@ def create_app(
             pass
         return {
             "model_name": model_name,
-            "agent_types": EVAL_AGENT_TYPES,
+            "agent_types": ["react"],
             "skills_reachable": runtime.skills_reachable,
         }
 
@@ -963,49 +941,6 @@ def create_app(
     async def suggest_skill_usage_route(name: str, request: SkillUsageExamplesBody) -> dict:
         items = await runtime.suggest_skill_usage(name, request.description)
         return {"items": items}
-
-    @app.get("/api/eval/cases")
-    async def list_eval_cases_route() -> dict:
-        return {"cases": [c.model_dump() for c in load_eval_cases(eval_cases_path)]}
-
-    @app.post("/api/eval/cases")
-    async def create_eval_case_route(request: EvalCaseBody) -> dict:
-        case = add_eval_case(eval_cases_path, request.name, request.instruction, request.expected_answer)
-        return case.model_dump()
-
-    @app.delete("/api/eval/cases/{case_id}", status_code=204)
-    async def delete_eval_case_route(case_id: str) -> None:
-        remove_eval_case(eval_cases_path, case_id)
-
-    @app.post("/api/eval/run")
-    async def run_eval_route(request: EvalRunBody) -> dict:
-        for agent_type in request.agent_types:
-            if agent_type not in EVAL_AGENT_TYPES:
-                raise HTTPException(422, f"unknown agent_type: {agent_type}")
-        all_cases = {c.id: c for c in load_eval_cases(eval_cases_path)}
-        cases = [all_cases[cid] for cid in request.case_ids if cid in all_cases]
-        # 并发上限：避免 case × agent_type 组合一次性打满上游模型（429/超时）。单条失败不传染。
-        semaphore = asyncio.Semaphore(4)
-
-        async def run_one(agent_type: str, case) -> object:
-            async with semaphore:
-                return await run_case(runtime, agent_type, case)
-
-        results = await asyncio.gather(*[
-            run_one(agent_type, case)
-            for case in cases
-            for agent_type in request.agent_types
-        ])
-        return store.save_eval_run([r.model_dump() for r in results])
-
-    @app.get("/api/eval/runs")
-    async def list_eval_runs_route() -> dict:
-        return {"runs": store.list_eval_runs()}
-
-    @app.delete("/api/eval/runs/{run_id}", status_code=204)
-    async def delete_eval_run_route(run_id: str) -> None:
-        if not store.delete_eval_run(run_id):
-            raise HTTPException(404, "eval run not found")
 
     @app.post("/api/mcp/servers")
     async def create_mcp_server_route(request: CreateMCPServerBody) -> dict:

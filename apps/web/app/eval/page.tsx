@@ -1,7 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 
+import { AgentRLWorkspace } from "@/components/agentrl/AgentRLWorkspace";
 import {
   AGENTEVAL_URL,
   createAgentEvalRun,
@@ -207,7 +210,57 @@ function Metric({
   );
 }
 
+function EvalTabs({ active }: { active: "general" | "agentrl" }) {
+  return (
+    <nav aria-label="评估视图" className="flex flex-wrap gap-2 text-sm">
+      <Link
+        href="/eval"
+        className={`rounded-full border px-3 py-1.5 ${
+          active === "general"
+            ? "border-text bg-text text-white"
+            : "border-border hover:bg-sidebar"
+        }`}
+      >
+        自定义任务
+      </Link>
+      <Link
+        href="/eval?scope=agentrl"
+        className={`rounded-full border px-3 py-1.5 ${
+          active === "agentrl"
+            ? "border-text bg-text text-white"
+            : "border-border hover:bg-sidebar"
+        }`}
+      >
+        AgentRL 训练前后
+      </Link>
+    </nav>
+  );
+}
+
+function EvalScope() {
+  const scope = useSearchParams().get("scope");
+  if (scope === "agentrl") {
+    return (
+      <div>
+        <div className="px-6 pt-6">
+          <EvalTabs active="agentrl" />
+        </div>
+        <AgentRLWorkspace section="evals" />
+      </div>
+    );
+  }
+  return <GeneralEvalPage />;
+}
+
 export default function EvalPage() {
+  return (
+    <Suspense fallback={<PageSkeleton />}>
+      <EvalScope />
+    </Suspense>
+  );
+}
+
+function GeneralEvalPage() {
   const [capabilities, setCapabilities] = useState<AgentEvalCapabilities | null>(
     null
   );
@@ -418,10 +471,11 @@ export default function EvalPage() {
 
   return (
     <section className="space-y-5 p-6">
+      <EvalTabs active="general" />
       <div className="rounded-xl border border-border bg-surface p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-lg font-semibold">Agent 评估</h1>
+            <h1 className="text-lg font-semibold">自定义任务评估</h1>
             <p className="mt-1 text-sm text-text-secondary">
               通过独立 Inspect AI 评测服务执行真实 OpenTalos 任务。
             </p>

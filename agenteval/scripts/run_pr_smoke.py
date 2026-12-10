@@ -35,6 +35,10 @@ def main() -> int:
     _wait_healthy(f"{upstream}/health")
 
     data_dir = Path(os.environ.get("OPENTALOS_EVAL_SMOKE_DATA", ".data/pr-smoke"))
+    trace_dir = data_dir / "inspect-logs"
+    trace_dir.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("XDG_DATA_HOME", str(data_dir / "inspect-data"))
+    os.environ.setdefault("INSPECT_TRACE_FILE", str(trace_dir / "trace.log"))
     settings = ServiceSettings(
         base_url=upstream,
         data_dir=data_dir,

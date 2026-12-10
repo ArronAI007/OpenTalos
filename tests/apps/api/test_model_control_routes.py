@@ -32,7 +32,6 @@ async def control_api(tmp_path: Path):
     runtime = ChatRuntime(ChatStore(db_path), trace_dir=tmp_path / "traces")
     app = create_app(
         runtime,
-        eval_cases_path=tmp_path / "eval_cases.json",
         model_control_store=ControlPlaneStore(db_path),
         model_discovery=FakeDiscovery(),
     )

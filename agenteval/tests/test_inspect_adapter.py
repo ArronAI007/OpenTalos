@@ -32,6 +32,7 @@ from agenteval.inspect_adapter import (  # noqa: E402
     build_inspect_task,
     open_talos_scorer,
     run_inspect_eval,
+    run_inspect_eval_record,
 )
 
 from inspect_ai.model import ChatMessageUser  # noqa: E402
@@ -126,6 +127,10 @@ def test_inspect_eval_runs_with_open_talos_adapter(
         return _result()
 
     monkeypatch.setattr(OpenTalosClient, "run_turns", fake_run_turns)
+    trace_dir = tmp_path / "inspect-traces"
+    trace_dir.mkdir()
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "inspect-data"))
+    monkeypatch.setenv("INSPECT_TRACE_FILE", str(trace_dir / "trace.log"))
 
     logs = run_inspect_eval(
         _task(),
@@ -137,6 +142,32 @@ def test_inspect_eval_runs_with_open_talos_adapter(
     assert logs[0].status == "success"
     assert logs[0].results is not None
     assert logs[0].results.scores[0].metrics["accuracy"].value == 1.0
+
+
+def test_inspect_eval_record_returns_unified_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_run_turns(self, turns, **kwargs):
+        assert turns == ["first", "reply exactly"]
+        return _result()
+
+    monkeypatch.setattr(OpenTalosClient, "run_turns", fake_run_turns)
+    trace_dir = tmp_path / "inspect-traces"
+    trace_dir.mkdir()
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "inspect-data"))
+    monkeypatch.setenv("INSPECT_TRACE_FILE", str(trace_dir / "trace.log"))
+
+    run = run_inspect_eval_record(
+        _task(),
+        base_url="http://opentalos.test",
+        log_dir=tmp_path / "inspect-logs",
+    )
+
+    assert run.result.session_id == "session-1"
+    assert run.result.reply == "OPEN-TALOS-EVAL-OK"
+    assert run.score.passed is True
+    assert run.tool_score.passed is True
 
 
 def test_inspect_cli_requires_a_passing_sample_score() -> None:

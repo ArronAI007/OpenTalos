@@ -72,7 +72,7 @@ const SECTION_COPY: Record<
       "为数据集选择一个 Harness 和一个训练后端，启动独立、可追踪的训练任务。",
   },
   evals: {
-    title: "评估与发布",
+    title: "训练前后评估",
     description:
       "使用同一 Harness 对比训练前后效果，并管理待发布的模型 artifact。",
   },
@@ -245,9 +245,11 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
         <div className="mt-2 flex flex-wrap gap-1.5">
           {AGENTRL_NAV_ITEMS.map((item) => {
             const itemSection =
-              item.href === "/agentrl"
-                ? "overview"
-                : item.href.split("/").at(-1);
+              item.href.startsWith("/eval")
+                ? "evals"
+                : item.href === "/agentrl"
+                  ? "overview"
+                  : item.href.split("/").at(-1);
             return (
               <Link
                 key={item.href}
@@ -546,7 +548,7 @@ function Overview({
                   ? "校验 token/logprob 对齐并生成不可变数据集。"
                   : item.href === "/agentrl/runs"
                     ? "选择 Harness 和 verl/AReaL 后端启动训练。"
-                    : item.href === "/agentrl/evals"
+                    : item.href.startsWith("/eval")
                       ? "检查训练前后效果和待发布 artifact。"
                       : "查看控制面、远程 Worker 与兼容组合。"}
             </p>

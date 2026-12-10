@@ -202,6 +202,29 @@ def run_inspect_eval(
     )
 
 
+def run_inspect_eval_record(
+    task: EvalTask,
+    *,
+    base_url: str,
+    log_dir: Path | str | None = None,
+) -> EvalRun:
+    logs = run_inspect_eval(
+        task,
+        base_url=base_url,
+        log_dir=log_dir,
+        display="none",
+    )
+    if not logs:
+        raise RuntimeError("Inspect AI returned no evaluation log")
+    samples = logs[0].samples or []
+    if not samples:
+        raise RuntimeError("Inspect AI evaluation produced no sample")
+    raw = samples[0].metadata.get("opentalos_eval_run")
+    if not isinstance(raw, dict):
+        raise RuntimeError("Inspect AI sample is missing OpenTalos evaluation metadata")
+    return EvalRun.model_validate(raw)
+
+
 def _int_usage(value: object) -> int:
     return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
 

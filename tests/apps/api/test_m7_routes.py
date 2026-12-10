@@ -31,7 +31,6 @@ async def m7_api(tmp_path: Path, scripted_client):
     )
     app = create_app(
         runtime,
-        eval_cases_path=tmp_path / "eval.json",
         media_service=media,
         plugin_store=PluginStore(tmp_path / "plugins"),
     )

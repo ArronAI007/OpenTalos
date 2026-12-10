@@ -102,7 +102,6 @@ async def test_create_app_wires_the_ledger_into_local_sessions(tmp_path, scripte
     runtime = ChatRuntime(ChatStore(db_path), trace_dir=tmp_path / "traces")
     app = create_app(
         runtime,
-        eval_cases_path=tmp_path / "eval_cases.json",
         local_session_service=LocalSessionService(
             home, cache_path=tmp_path / "session-metadata.json"
         ),
