@@ -14,12 +14,14 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
+from .benchmarks import BenchmarkCatalog, STANDARD_BENCHMARKS
 from .client import OpenTalosClient
-from .domain import EvalRun, EvalTask
+from .domain import EvalRun, EvalTask, EvaluationTarget
 from .runner import write_report
 from .service_store import EvalServiceStore
+from .targets import target_catalog
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,7 @@ class ServiceSettings:
 class CreateEvaluationRunRequest(BaseModel):
     task: EvalTask | None = None
     task_id: str | None = None
+    target: EvaluationTarget = Field(default_factory=EvaluationTarget)
 
     @model_validator(mode="after")
     def exactly_one_task_source(self) -> "CreateEvaluationRunRequest":
@@ -59,6 +62,14 @@ class CapabilitiesResponse(BaseModel):
     base_url: str
     inspect_available: bool
     max_concurrency: int
+    target_kinds: list[str] = Field(
+        default_factory=lambda: ["opentalos", "external"]
+    )
+    benchmark_count: int = len(STANDARD_BENCHMARKS)
+
+
+class InstallBenchmarkTasksRequest(BaseModel):
+    tasks: list[EvalTask] = Field(min_length=1)
 
 
 RunnerFactory = Callable[[OpenTalosClient], Any]
@@ -85,9 +96,27 @@ class EvaluationService:
             max_concurrency=self.settings.max_concurrency,
         )
 
-    def create_run(self, task: EvalTask) -> dict[str, Any]:
-        run = self.store.create_run(task)
-        self._tasks[run["id"]] = asyncio.create_task(self._execute(run["id"], task))
+    def create_run(
+        self,
+        task: EvalTask,
+        target: EvaluationTarget | None = None,
+    ) -> dict[str, Any]:
+        resolved_target = target or EvaluationTarget(
+            kind="opentalos",
+            target_id="opentalos",
+            agent_id=task.agent_id,
+        )
+        benchmark_id = task.metadata.get("benchmark_id")
+        run = self.store.create_run(
+            task,
+            target_json=resolved_target.model_dump_json(
+                exclude={"command", "env"}
+            ),
+            benchmark_id=str(benchmark_id) if benchmark_id is not None else None,
+        )
+        self._tasks[run["id"]] = asyncio.create_task(
+            self._execute(run["id"], task, resolved_target)
+        )
         return run
 
     async def wait(self, run_id: str) -> dict[str, Any]:
@@ -107,7 +136,12 @@ class EvaluationService:
             await asyncio.gather(*pending, return_exceptions=True)
         self._tasks.clear()
 
-    async def _execute(self, run_id: str, task: EvalTask) -> None:
+    async def _execute(
+        self,
+        run_id: str,
+        task: EvalTask,
+        target: EvaluationTarget,
+    ) -> None:
         try:
             async with self._semaphore:
                 self.store.start_run(run_id)
@@ -123,10 +157,23 @@ class EvaluationService:
                         task,
                         base_url=self.settings.base_url,
                         log_dir=self.settings.data_dir / "inspect-logs",
+                        target=target,
                     )
                 else:
+                    if target.kind != "opentalos":
+                        raise RuntimeError(
+                            "injected runner_factory only supports OpenTalos targets"
+                        )
                     async with OpenTalosClient(self.settings.base_url) as client:
                         run = await self.runner_factory(client).run(task)
+                run.manifest.target_kind = target.kind
+                run.manifest.target_id = target.target_id
+                run.manifest.target_label = target.label
+                run.manifest.agent_id = target.agent_id
+                benchmark_id = task.metadata.get("benchmark_id")
+                run.manifest.benchmark_id = (
+                    str(benchmark_id) if benchmark_id is not None else None
+                )
                 run.manifest.run_id = run_id
                 report_path = write_report(run, self.settings.data_dir / "reports")
                 self.store.complete_run(run, report_path=report_path)
@@ -146,6 +193,18 @@ def create_app(
 ) -> FastAPI:
     resolved_settings = settings or ServiceSettings.from_environment()
     evaluation = service or EvaluationService(resolved_settings)
+    benchmarks = BenchmarkCatalog(evaluation.settings.data_dir)
+    for benchmark in benchmarks.list():
+        if not benchmark.installed:
+            continue
+        for task in benchmarks.load_tasks(
+            benchmark.id,
+            limit=max(1, benchmark.task_count),
+        ):
+            try:
+                evaluation.store.create_task(task)
+            except sqlite3.IntegrityError:
+                pass
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -174,6 +233,45 @@ def create_app(
     async def capabilities() -> CapabilitiesResponse:
         return evaluation.capabilities()
 
+    @app.get("/targets")
+    async def targets() -> dict[str, Any]:
+        return {"targets": target_catalog()}
+
+    @app.get("/benchmarks")
+    async def list_benchmarks() -> dict[str, Any]:
+        return {"benchmarks": [item.model_dump(mode="json") for item in benchmarks.list()]}
+
+    @app.get("/benchmarks/{benchmark_id}/tasks")
+    async def benchmark_tasks(
+        benchmark_id: str,
+        limit: int = Query(default=200, ge=1, le=1000),
+    ) -> dict[str, Any]:
+        try:
+            tasks = benchmarks.load_tasks(benchmark_id, limit=limit)
+        except KeyError as error:
+            raise HTTPException(404, "benchmark task set is not installed") from error
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        return {"tasks": [task.model_dump(mode="json") for task in tasks]}
+
+    @app.put("/benchmarks/{benchmark_id}/tasks", status_code=201)
+    async def install_benchmark_tasks(
+        benchmark_id: str,
+        request: InstallBenchmarkTasksRequest,
+    ) -> dict[str, Any]:
+        try:
+            count = benchmarks.install_tasks(benchmark_id, request.tasks)
+        except KeyError as error:
+            raise HTTPException(404, "benchmark not found") from error
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        for task in benchmarks.load_tasks(benchmark_id, limit=len(request.tasks)):
+            try:
+                evaluation.store.create_task(task)
+            except sqlite3.IntegrityError:
+                pass
+        return {"benchmark_id": benchmark_id, "task_count": count}
+
     @app.post("/evaluation-runs", status_code=202)
     async def create_run(request: CreateEvaluationRunRequest) -> dict[str, Any]:
         task = request.task
@@ -182,7 +280,7 @@ def create_app(
             if stored is None:
                 raise HTTPException(404, "evaluation task not found")
             task = EvalTask.model_validate(stored["task"])
-        return evaluation.create_run(task)
+        return evaluation.create_run(task, request.target)
 
     @app.post("/evaluation-tasks", status_code=201)
     async def create_task(task: EvalTask) -> dict[str, Any]:

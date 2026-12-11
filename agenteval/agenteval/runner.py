@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 
 import httpx
@@ -14,11 +15,18 @@ from .domain import (
     EvalRun,
     EvalRunManifest,
     EvalTask,
+    EvaluationTarget,
     ReplyScore,
     ToolScore,
     now,
 )
 from .workspace import Workspace
+
+
+BackendRun = Callable[
+    [Workspace, Sequence[str], float],
+    Awaitable[AgentTurnResult],
+]
 
 
 class EvalRunner:
@@ -27,47 +35,90 @@ class EvalRunner:
         client: OpenTalosClient,
         *,
         page_client: httpx.AsyncClient | None = None,
+        target: EvaluationTarget | None = None,
     ) -> None:
         self.client = client
         self.page_client = page_client
+        self.target = target or EvaluationTarget(
+            kind="opentalos",
+            target_id="opentalos",
+        )
 
     async def run(self, task: EvalTask) -> EvalRun:
-        workspace_enabled = bool(
-            task.workspace.files
-            or task.workspace.databases
-            or task.final_state.files
-            or task.final_state.databases
-            or task.final_state.pages
-        )
-        manifest = EvalRunManifest(
-            task_id=task.id,
-            task_name=task.name,
-            task_schema_version=task.schema_version,
+        async def execute(
+            _workspace: Workspace,
+            turns: Sequence[str],
+            timeout_seconds: float,
+        ) -> AgentTurnResult:
+            return await self.client.run_turns(
+                turns,
+                agent_id=self.target.agent_id or task.agent_id,
+                timeout_seconds=timeout_seconds,
+            )
+
+        return await run_evaluation_task(
+            task,
+            execute,
+            adapter="opentalos-http-v1",
             base_url=self.client.base_url,
-            agent_id=task.agent_id,
+            target=self.target,
             model_name=await self.client.model_name(),
-            turn_count=len(task.turns),
-            workspace_enabled=workspace_enabled,
+            page_client=self.page_client,
         )
-        with Workspace(task) as workspace:
-            result = await self.client.run_turns(
-                workspace.render_turns(),
-                agent_id=task.agent_id,
-                timeout_seconds=task.timeout_seconds,
-            )
-            final_state_score = await workspace.evaluate(
-                task.final_state,
-                page_client=self.page_client,
-            )
-        manifest.ended_at = now()
-        reply_score, tool_score = score_run(task, result)
-        return EvalRun(
-            manifest=manifest,
-            result=result,
-            score=reply_score,
-            tool_score=tool_score,
-            final_state_score=final_state_score,
+
+
+async def run_evaluation_task(
+    task: EvalTask,
+    execute: BackendRun,
+    *,
+    adapter: str,
+    base_url: str,
+    target: EvaluationTarget,
+    model_name: str | None = None,
+    page_client: httpx.AsyncClient | None = None,
+) -> EvalRun:
+    workspace_enabled = bool(
+        task.workspace.files
+        or task.workspace.databases
+        or task.final_state.files
+        or task.final_state.databases
+        or task.final_state.pages
+    )
+    benchmark_id = task.metadata.get("benchmark_id")
+    manifest = EvalRunManifest(
+        task_id=task.id,
+        task_name=task.name,
+        task_schema_version=task.schema_version,
+        adapter=adapter,
+        base_url=base_url,
+        agent_id=target.agent_id,
+        target_kind=target.kind,
+        target_id=target.target_id,
+        target_label=target.label,
+        benchmark_id=str(benchmark_id) if benchmark_id is not None else None,
+        model_name=model_name,
+        turn_count=len(task.turns),
+        workspace_enabled=workspace_enabled,
+    )
+    with Workspace(task) as workspace:
+        result = await execute(
+            workspace,
+            workspace.render_turns(),
+            task.timeout_seconds,
         )
+        final_state_score = await workspace.evaluate(
+            task.final_state,
+            page_client=page_client,
+        )
+    manifest.ended_at = now()
+    reply_score, tool_score = score_run(task, result)
+    return EvalRun(
+        manifest=manifest,
+        result=result,
+        score=reply_score,
+        tool_score=tool_score,
+        final_state_score=final_state_score,
+    )
 
 
 def score_reply(reply: str | None, task: EvalTask, *, completed: bool) -> ReplyScore:

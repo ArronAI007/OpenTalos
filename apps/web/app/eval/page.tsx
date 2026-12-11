@@ -12,11 +12,16 @@ import {
   deleteAgentEvalTask,
   getAgentEvalCapabilities,
   getAgentEvalReport,
+  listAgentEvalBenchmarks,
   listAgentEvalRuns,
   listAgentEvalTasks,
+  listAgentEvalTargets,
+  type AgentEvalBenchmark,
   type AgentEvalCapabilities,
   type AgentEvalReport,
   type AgentEvalRunSummary,
+  type AgentEvalTarget,
+  type AgentEvalTargetPreset,
   type AgentEvalTask,
   type AgentEvalTaskRecord,
 } from "@/lib/agenteval-api";
@@ -125,6 +130,15 @@ function ReportView({ report }: { report: AgentEvalReport }) {
           <dl className="mt-2 grid grid-cols-[120px_1fr] gap-y-1 text-xs">
             <dt className="text-text-secondary">Session</dt>
             <dd className="break-all font-mono">{report.result.session_id ?? "—"}</dd>
+            <dt className="text-text-secondary">评估目标</dt>
+            <dd>
+              {report.manifest.target_label ||
+                (report.manifest.target_kind === "opentalos"
+                  ? "OpenTalos"
+                  : report.manifest.target_id)}
+            </dd>
+            <dt className="text-text-secondary">Benchmark</dt>
+            <dd>{report.manifest.benchmark_id ?? "自定义任务"}</dd>
             <dt className="text-text-secondary">模型</dt>
             <dd>{report.manifest.model_name ?? "—"}</dd>
             <dt className="text-text-secondary">轮次</dt>
@@ -210,7 +224,11 @@ function Metric({
   );
 }
 
-function EvalTabs({ active }: { active: "general" | "agentrl" }) {
+function EvalTabs({
+  active,
+}: {
+  active: "general" | "benchmarks" | "agentrl";
+}) {
   return (
     <nav aria-label="评估视图" className="flex flex-wrap gap-2 text-sm">
       <Link
@@ -222,6 +240,16 @@ function EvalTabs({ active }: { active: "general" | "agentrl" }) {
         }`}
       >
         自定义任务
+      </Link>
+      <Link
+        href="/eval?scope=benchmarks"
+        className={`rounded-full border px-3 py-1.5 ${
+          active === "benchmarks"
+            ? "border-text bg-text text-white"
+            : "border-border hover:bg-sidebar"
+        }`}
+      >
+        标准评估集
       </Link>
       <Link
         href="/eval?scope=agentrl"
@@ -239,6 +267,9 @@ function EvalTabs({ active }: { active: "general" | "agentrl" }) {
 
 function EvalScope() {
   const scope = useSearchParams().get("scope");
+  if (scope === "benchmarks") {
+    return <BenchmarkCatalogPage />;
+  }
   if (scope === "agentrl") {
     return (
       <div>
@@ -250,6 +281,129 @@ function EvalScope() {
     );
   }
   return <GeneralEvalPage />;
+}
+
+function BenchmarkCatalogPage() {
+  const [benchmarks, setBenchmarks] = useState<AgentEvalBenchmark[] | null>(
+    null
+  );
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      listAgentEvalBenchmarks()
+        .then((items) => {
+          if (active) setBenchmarks(items);
+        })
+        .catch((reason) => {
+          if (active) {
+            setError(
+              reason instanceof Error ? reason.message : "标准评估集加载失败"
+            );
+          }
+        });
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (!benchmarks) {
+    return error ? (
+      <section className="p-6">
+        <EvalTabs active="benchmarks" />
+        <div className="mt-4">
+          <ErrorState message={error} />
+        </div>
+      </section>
+    ) : (
+      <PageSkeleton />
+    );
+  }
+
+  const installed = benchmarks.filter((item) => item.installed).length;
+  return (
+    <section className="space-y-5 p-6">
+      <EvalTabs active="benchmarks" />
+      <div className="rounded-xl border border-border bg-surface p-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-semibold">标准评估集</h1>
+            <p className="mt-1 text-sm text-text-secondary">
+              已预置 12 个标准 Benchmark。官方数据按许可导入为 EvalTask，
+              OpenTalos 与外部 Agent 共用同一评分和终态断言。
+            </p>
+          </div>
+          <p className="text-sm text-text-secondary">
+            {installed} / {benchmarks.length} 已导入任务
+          </p>
+        </div>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {benchmarks.map((benchmark) => (
+          <article
+            key={benchmark.id}
+            className="flex flex-col rounded-xl border border-border bg-surface p-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-xs uppercase tracking-wide text-text-secondary">
+                  {benchmark.category}
+                </p>
+                <h2 className="mt-1 font-medium">{benchmark.name}</h2>
+              </div>
+              <span
+                className={`rounded-full px-2 py-0.5 text-xs ${
+                  benchmark.installed
+                    ? "bg-emerald-500/10 text-emerald-700"
+                    : "bg-sidebar text-text-secondary"
+                }`}
+              >
+                {benchmark.installed
+                  ? `${benchmark.task_count} 个任务`
+                  : "待导入数据"}
+              </span>
+            </div>
+            <p className="mt-3 flex-1 text-sm text-text-secondary">
+              {benchmark.description}
+            </p>
+            <dl className="mt-3 space-y-1 text-xs text-text-secondary">
+              <div>
+                <dt className="inline font-medium">变体：</dt>
+                <dd className="inline">
+                  {benchmark.official_variants.join(" / ") || "官方上游"}
+                </dd>
+              </div>
+              <div>
+                <dt className="inline font-medium">环境：</dt>
+                <dd className="inline">{benchmark.environment}</dd>
+              </div>
+              <div>
+                <dt className="inline font-medium">评分：</dt>
+                <dd className="inline">{benchmark.scoring}</dd>
+              </div>
+            </dl>
+            <p className="mt-3 rounded-lg bg-sidebar p-2 text-xs text-text-secondary">
+              {benchmark.install_hint}
+            </p>
+            <div className="mt-3 flex items-center justify-between gap-2 text-xs">
+              <span className="text-emerald-700">OpenTalos + 外部 Agent</span>
+              <a
+                href={benchmark.source_url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-text-secondary underline hover:text-text"
+              >
+                官方来源
+              </a>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 export default function EvalPage() {
@@ -274,6 +428,12 @@ function GeneralEvalPage() {
   const [error, setError] = useState<string | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [targets, setTargets] = useState<AgentEvalTargetPreset[]>([]);
+  const [targetKind, setTargetKind] =
+    useState<AgentEvalTarget["kind"]>("opentalos");
+  const [targetId, setTargetId] = useState("opentalos");
+  const [targetAgentId, setTargetAgentId] = useState("");
+  const [targetCommand, setTargetCommand] = useState("[]");
 
   const [name, setName] = useState("");
   const [instruction, setInstruction] = useState("");
@@ -290,14 +450,17 @@ function GeneralEvalPage() {
   const loadAll = useCallback(async () => {
     setHistoryError(null);
     try {
-      const [nextCapabilities, nextTasks, nextRuns] = await Promise.all([
+      const [nextCapabilities, nextTasks, nextRuns, nextTargets] =
+        await Promise.all([
         getAgentEvalCapabilities(),
         listAgentEvalTasks(),
         listAgentEvalRuns(),
-      ]);
+          listAgentEvalTargets(),
+        ]);
       setCapabilities(nextCapabilities);
       setTasks(nextTasks);
       setRuns(nextRuns);
+      setTargets(nextTargets);
       setSelectedTaskIds((current) =>
         current.size
           ? new Set(
@@ -428,8 +591,30 @@ function GeneralEvalPage() {
     setError(null);
     setNotice(null);
     try {
+      let command: string[] | null = null;
+      if (targetKind === "external") {
+        const parsed: unknown = JSON.parse(targetCommand || "[]");
+        if (
+          !Array.isArray(parsed) ||
+          parsed.length === 0 ||
+          !parsed.every((part) => typeof part === "string" && part.trim())
+        ) {
+          throw new Error("外部 Agent 命令必须是非空字符串 JSON 数组");
+        }
+        command = parsed;
+      }
+      const target: AgentEvalTarget = {
+        kind: targetKind,
+        target_id: targetKind === "opentalos" ? "opentalos" : targetId.trim(),
+        label:
+          targets.find((item) => item.target_id === targetId)?.label ??
+          (targetKind === "opentalos" ? "OpenTalos" : targetId.trim()),
+        agent_id: targetAgentId.trim() || null,
+        command,
+        env: {},
+      };
       await Promise.all(
-        [...selectedTaskIds].map((id) => createAgentEvalRun(id))
+        [...selectedTaskIds].map((id) => createAgentEvalRun(id, target))
       );
       await reloadRuns();
       setNotice(`已提交 ${selectedTaskIds.size} 个评测任务`);
@@ -596,6 +781,102 @@ function GeneralEvalPage() {
 
       <div className="rounded-xl border border-border bg-surface p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-medium">评估目标</h2>
+          <span className="text-xs text-text-secondary">
+            两类目标共用 Inspect AI、workspace 与终态评分
+          </span>
+        </div>
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          <label className="text-sm">
+            目标类型
+            <select
+              value={targetKind}
+              onChange={(event) => {
+                const kind = event.target.value as AgentEvalTarget["kind"];
+                setTargetKind(kind);
+                if (kind === "opentalos") {
+                  setTargetId("opentalos");
+                  setTargetAgentId("");
+                } else {
+                  const firstAvailable = targets.find(
+                    (item) => item.kind === "external" && item.available
+                  );
+                  setTargetId(firstAvailable?.target_id ?? "custom");
+                  setTargetAgentId(firstAvailable?.agent_id ?? "custom");
+                  setTargetCommand(
+                    JSON.stringify(firstAvailable?.command ?? [], null, 2)
+                  );
+                }
+              }}
+              className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2"
+            >
+              <option value="opentalos">OpenTalos</option>
+              <option value="external">外部 Agent</option>
+            </select>
+          </label>
+          {targetKind === "external" ? (
+            <label className="text-sm">
+              外部 Agent 预设
+              <select
+                value={targetId}
+                onChange={(event) => {
+                  const nextId = event.target.value;
+                  const preset = targets.find(
+                    (item) => item.target_id === nextId
+                  );
+                  setTargetId(nextId);
+                  setTargetAgentId(preset?.agent_id ?? nextId);
+                  setTargetCommand(
+                    JSON.stringify(preset?.command ?? [], null, 2)
+                  );
+                }}
+                className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2"
+              >
+                {targets
+                  .filter((item) => item.kind === "external")
+                  .map((item) => (
+                    <option key={item.target_id} value={item.target_id}>
+                      {item.label}
+                      {item.available ? "" : "（需配置命令）"}
+                    </option>
+                  ))}
+                {!targets.some(
+                  (item) => item.kind === "external" && item.target_id === "custom"
+                ) && <option value="custom">自定义外部 Agent</option>}
+              </select>
+            </label>
+          ) : (
+            <Input
+              label="OpenTalos Agent ID（可选）"
+              value={targetAgentId}
+              onChange={setTargetAgentId}
+            />
+          )}
+          {targetKind === "external" && (
+            <>
+              <Input
+                label="外部 Agent ID"
+                value={targetAgentId}
+                onChange={setTargetAgentId}
+              />
+              <label className="text-sm md:col-span-2">
+                命令 JSON（支持 {"{prompt}"} 和 {"{workspace}"}；否则 Prompt
+                从 stdin 传入）
+                <textarea
+                  value={targetCommand}
+                  onChange={(event) => setTargetCommand(event.target.value)}
+                  rows={4}
+                  className="mt-1 w-full rounded-lg border border-border bg-sidebar p-3 font-mono text-xs"
+                  placeholder={'["codex", "exec", "{prompt}"]'}
+                />
+              </label>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-border bg-surface p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-medium">测试用例</h2>
           <span className="text-xs text-text-secondary">
             已选择 {selectedTaskIds.size} / {tasks.length}
@@ -701,7 +982,11 @@ function GeneralEvalPage() {
                     {statusLabel(run.status)}
                   </span>
                   <span className="text-xs text-text-secondary">
-                    {formatTime(run.created_at)}
+                    {run.target?.label ||
+                      (run.target?.kind === "external"
+                        ? run.target.target_id
+                        : "OpenTalos")}{" "}
+                    · {formatTime(run.created_at)}
                   </span>
                 </button>
                 {run.error && (

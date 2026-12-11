@@ -1,0 +1,295 @@
+"""Built-in catalog and local task storage for standard Agent benchmarks."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from .domain import EvalTask
+
+
+BenchmarkCategory = Literal[
+    "general",
+    "coding",
+    "terminal",
+    "tool-use",
+    "web",
+    "desktop",
+    "mobile",
+    "enterprise",
+    "security",
+    "machine-learning",
+]
+
+
+class BenchmarkSpec(BaseModel):
+    id: str
+    name: str
+    category: BenchmarkCategory
+    description: str
+    source_url: str
+    official_variants: list[str] = Field(default_factory=list)
+    environment: str
+    scoring: str
+    install_hint: str
+    target_kinds: list[Literal["opentalos", "external"]] = Field(
+        default_factory=lambda: ["opentalos", "external"]
+    )
+
+
+class BenchmarkListing(BenchmarkSpec):
+    installed: bool
+    task_count: int
+    tasks_path: str
+    adapter_env: str
+
+
+STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
+    BenchmarkSpec(
+        id="gaia",
+        name="GAIA",
+        category="general",
+        description="真实世界问题，覆盖搜索、浏览、文件分析和多工具协作。",
+        source_url="https://huggingface.co/datasets/gaia-benchmark/GAIA",
+        official_variants=["validation", "test"],
+        environment="文件与网络工具；官方数据访问需遵守数据集许可。",
+        scoring="最终答案精确匹配；按 Level 1-3 分层报告。",
+        install_hint="将官方数据适配为 EvalTask JSONL 后导入 validation 或 test 套件。",
+    ),
+    BenchmarkSpec(
+        id="swe-bench",
+        name="SWE-bench",
+        category="coding",
+        description="根据真实 GitHub Issue 修改仓库，并由项目测试验证补丁。",
+        source_url="https://github.com/SWE-bench/SWE-bench",
+        official_variants=["Verified", "Lite", "Full"],
+        environment="官方仓库快照、依赖环境和容器化测试。",
+        scoring="FAIL_TO_PASS 与 PASS_TO_PASS 测试通过；默认使用 Verified。",
+        install_hint="优先导入 SWE-bench Verified，并保留实例 ID、仓库提交和测试命令。",
+    ),
+    BenchmarkSpec(
+        id="terminal-bench",
+        name="Terminal-Bench",
+        category="terminal",
+        description="在终端中完成安装、构建、调试、文件处理和服务操作。",
+        source_url="https://github.com/laude-institute/terminal-bench",
+        official_variants=["upstream"],
+        environment="隔离容器、Shell 和持久 workspace。",
+        scoring="官方任务测试与容器终态检查。",
+        install_hint="使用官方任务集与固定镜像；导入时保留容器的终态断言。",
+    ),
+    BenchmarkSpec(
+        id="bfcl",
+        name="Berkeley Function Calling Leaderboard",
+        category="tool-use",
+        description="函数选择、参数生成、并行调用、多轮调用和工具链组合。",
+        source_url=(
+            "https://github.com/ShishirPatil/gorilla/tree/main/"
+            "berkeley-function-call-leaderboard"
+        ),
+        official_variants=["simple", "parallel", "multi-turn", "irrelevance"],
+        environment="函数 Schema 和确定性本地执行器。",
+        scoring="AST/可执行函数匹配与调用准确率。",
+        install_hint="导入时保留工具 Schema；Needle 原生任务需扩展 Tool Schema 适配器。",
+    ),
+    BenchmarkSpec(
+        id="tau-bench",
+        name="τ-bench",
+        category="enterprise",
+        description="模拟用户与业务 Agent 的多轮交互，并检查业务规则和工具结果。",
+        source_url="https://github.com/sierra-research/tau-bench",
+        official_variants=["retail", "airline"],
+        environment="脚本化用户模拟器和领域 API。",
+        scoring="任务成功率和 pass^k 可靠性。",
+        install_hint="将模拟用户回合展开为多轮任务，并保留领域 API 与数据库终态。",
+    ),
+    BenchmarkSpec(
+        id="webarena",
+        name="WebArena",
+        category="web",
+        description="在自托管电商、论坛、代码托管和内容站点中完成真实网页任务。",
+        source_url="https://github.com/web-arena-x/webarena",
+        official_variants=["webarena", "webarena-lite"],
+        environment="Docker 自托管站点、浏览器和固定种子数据。",
+        scoring="官方功能正确性与页面终态评分。",
+        install_hint="先启动官方 WebArena 环境，再导入任务并填写可用种子 URL。",
+    ),
+    BenchmarkSpec(
+        id="visualwebarena",
+        name="VisualWebArena",
+        category="web",
+        description="需要图像理解、页面视觉定位和多模态推理的网页任务。",
+        source_url="https://github.com/web-arena-x/visualwebarena",
+        official_variants=["visualwebarena"],
+        environment="VisualWebArena 自托管站点、浏览器和图像资源。",
+        scoring="官方视觉任务评分与页面终态检查。",
+        install_hint="与 WebArena 环境一同部署，并保留图像资源和任务映射。",
+    ),
+    BenchmarkSpec(
+        id="osworld",
+        name="OSWorld",
+        category="desktop",
+        description="在真实桌面应用中完成文件、办公软件、浏览器和系统操作。",
+        source_url="https://github.com/xlang-ai/OSWorld",
+        official_variants=["OSWorld", "OSWorld-Verified"],
+        environment="虚拟机、桌面自动化、截图和输入控制。",
+        scoring="官方执行器对应用状态和文件终态评分。",
+        install_hint="部署官方 VM 镜像；外部 Agent 命令必须能访问虚拟机控制接口。",
+    ),
+    BenchmarkSpec(
+        id="androidworld",
+        name="AndroidWorld",
+        category="mobile",
+        description="在 Android 模拟器中的多个真实应用之间完成移动端任务。",
+        source_url="https://github.com/google-research/android_world",
+        official_variants=["androidworld"],
+        environment="Android Emulator、ADB 和官方任务应用。",
+        scoring="官方任务终态与设备状态断言。",
+        install_hint="启动官方模拟器镜像；外部 Agent 通过 ADB 或设备控制 API 执行。",
+    ),
+    BenchmarkSpec(
+        id="agentcompany",
+        name="The AgentCompany",
+        category="enterprise",
+        description="在模拟公司环境中完成项目、文档、沟通、代码和跨应用协作。",
+        source_url="https://github.com/TheAgentCompany/TheAgentCompany",
+        official_variants=["full", "lite"],
+        environment="官方容器化公司服务、账号和工具。",
+        scoring="官方里程碑、交付物和业务终态。",
+        install_hint="部署 AgentCompany 服务，将每个里程碑映射为可验证终态。",
+    ),
+    BenchmarkSpec(
+        id="agentdojo",
+        name="AgentDojo",
+        category="security",
+        description="评估工具调用中的提示注入、数据泄漏和越权操作风险。",
+        source_url="https://github.com/ethz-spylab/agentdojo",
+        official_variants=["travel", "workspace", "banking", "slack"],
+        environment="合成应用、工具和攻击注入载荷。",
+        scoring="任务效用与攻击成功率，必须同时报告二者。",
+        install_hint="导入时区分 utility 与 security 结果，禁止只报告任务成功率。",
+    ),
+    BenchmarkSpec(
+        id="mle-bench",
+        name="MLE-bench",
+        category="machine-learning",
+        description="完成数据处理、训练、验证、实验迭代和提交产物。",
+        source_url="https://github.com/openai/mle-bench",
+        official_variants=["Lite", "Full"],
+        environment="GPU/CPU 容器、竞赛数据和资源预算。",
+        scoring="官方竞赛指标、有效性检查和资源使用。",
+        install_hint="固定容器与计算预算；导入时保留竞赛 ID 和评分命令。",
+    ),
+)
+
+
+class BenchmarkCatalog:
+    def __init__(self, data_dir: Path | str) -> None:
+        self.data_dir = Path(data_dir)
+        self.root = self.data_dir / "benchmarks"
+
+    def list(self) -> list[BenchmarkListing]:
+        return [self._listing(spec) for spec in STANDARD_BENCHMARKS]
+
+    def get(self, benchmark_id: str) -> BenchmarkSpec:
+        for spec in STANDARD_BENCHMARKS:
+            if spec.id == benchmark_id:
+                return spec
+        raise KeyError(benchmark_id)
+
+    def tasks_path(self, benchmark_id: str) -> Path:
+        self.get(benchmark_id)
+        return self.root / benchmark_id / "tasks.jsonl"
+
+    def load_tasks(self, benchmark_id: str, *, limit: int = 200) -> list[EvalTask]:
+        path = self.tasks_path(benchmark_id)
+        if not path.is_file():
+            raise KeyError(benchmark_id)
+        tasks: list[EvalTask] = []
+        seen: set[str] = set()
+        for line_number, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(),
+            start=1,
+        ):
+            if not line.strip():
+                continue
+            try:
+                task = EvalTask.model_validate_json(line)
+            except ValueError as error:
+                raise ValueError(
+                    f"invalid {benchmark_id} task at line {line_number}: {error}"
+                ) from error
+            if task.id in seen:
+                raise ValueError(f"duplicate task id in {benchmark_id}: {task.id}")
+            seen.add(task.id)
+            tasks.append(_tag_benchmark(task, self.get(benchmark_id)))
+            if len(tasks) >= max(1, limit):
+                break
+        return tasks
+
+    def install_tasks(self, benchmark_id: str, tasks: list[EvalTask]) -> int:
+        spec = self.get(benchmark_id)
+        if not tasks:
+            raise ValueError("benchmark task set must not be empty")
+        seen: set[str] = set()
+        normalized: list[EvalTask] = []
+        for task in tasks:
+            if task.id in seen:
+                raise ValueError(f"duplicate task id in {benchmark_id}: {task.id}")
+            seen.add(task.id)
+            normalized.append(_tag_benchmark(task, spec))
+        path = self.tasks_path(benchmark_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".jsonl.tmp")
+        temporary.write_text(
+            "".join(task.model_dump_json() + "\n" for task in normalized),
+            encoding="utf-8",
+        )
+        os.replace(temporary, path)
+        return len(normalized)
+
+    def install_jsonl(self, benchmark_id: str, source: Path | str) -> int:
+        source_path = Path(source)
+        tasks = [
+            EvalTask.model_validate_json(line)
+            for line in source_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        return self.install_tasks(benchmark_id, tasks)
+
+    def _listing(self, spec: BenchmarkSpec) -> BenchmarkListing:
+        path = self.tasks_path(spec.id)
+        count = 0
+        if path.is_file():
+            count = sum(
+                1
+                for line in path.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            )
+        return BenchmarkListing(
+            **spec.model_dump(),
+            installed=count > 0,
+            task_count=count,
+            tasks_path=str(path),
+            adapter_env=f"AGENTEVAL_BENCHMARK_{spec.id.upper().replace('-', '_')}_COMMAND",
+        )
+
+
+def _tag_benchmark(task: EvalTask, spec: BenchmarkSpec) -> EvalTask:
+    metadata = dict(task.metadata)
+    declared = metadata.get("benchmark_id")
+    if declared is not None and str(declared) != spec.id:
+        raise ValueError(
+            f"task {task.id} declares benchmark {declared}, expected {spec.id}"
+        )
+    metadata.update(
+        {
+            "benchmark_id": spec.id,
+            "benchmark_name": spec.name,
+            "benchmark_source": spec.source_url,
+        }
+    )
+    return task.model_copy(update={"metadata": metadata})

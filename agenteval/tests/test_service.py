@@ -13,6 +13,7 @@ from agenteval.domain import (
     EvalRun,
     EvalRunManifest,
     EvalTask,
+    EvaluationTarget,
     ReplyScore,
     ToolScore,
     TurnResult,
@@ -118,15 +119,16 @@ async def test_service_uses_inspect_ai_by_default(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: list[tuple[str, str, Path]] = []
+    calls: list[tuple[str, str, Path, EvaluationTarget]] = []
 
     def fake_inspect_run(
         task: EvalTask,
         *,
         base_url: str,
         log_dir: Path,
+        target: EvaluationTarget,
     ) -> EvalRun:
-        calls.append((task.id, base_url, log_dir))
+        calls.append((task.id, base_url, log_dir, target))
         return _completed_run(task)
 
     monkeypatch.setitem(
@@ -161,9 +163,78 @@ async def test_service_uses_inspect_ai_by_default(
             "service-smoke",
             "http://opentalos.test",
             settings.data_dir / "inspect-logs",
+            EvaluationTarget(
+                kind="opentalos",
+                target_id="opentalos",
+                agent_id=None,
+            ),
         )
     ]
     assert (settings.data_dir / "reports" / f"run-{run_id}.json").is_file()
+
+    await service.aclose()
+
+
+async def test_service_passes_external_target_to_inspect(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[EvaluationTarget] = []
+
+    def fake_inspect_run(
+        task: EvalTask,
+        *,
+        base_url: str,
+        log_dir: Path,
+        target: EvaluationTarget,
+    ) -> EvalRun:
+        seen.append(target)
+        return _completed_run(task)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "agenteval.inspect_adapter",
+        SimpleNamespace(run_inspect_eval_record=fake_inspect_run),
+    )
+    settings = ServiceSettings(
+        base_url="http://opentalos.test",
+        data_dir=tmp_path / "data",
+        max_concurrency=1,
+    )
+    service = EvaluationService(
+        settings,
+        store=EvalServiceStore(settings.data_dir / "service.db"),
+    )
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+    target = {
+        "kind": "external",
+        "target_id": "test-agent",
+        "label": "Test Agent",
+        "agent_id": "test-agent",
+        "command": ["test-agent", "{prompt}"],
+        "env": {"EVAL_TOKEN": "must-not-leak"},
+    }
+
+    async with httpx.AsyncClient(
+        transport=transport,
+        base_url="http://test",
+    ) as client:
+        created = await client.post(
+            "/evaluation-runs",
+            json={"task": _task(), "target": target},
+        )
+        run_id = created.json()["id"]
+        completed = await service.wait(run_id)
+
+    assert created.status_code == 202
+    assert completed["status"] == "completed"
+    assert completed["target"]["kind"] == "external"
+    assert completed["result"]["manifest"]["target_kind"] == "external"
+    assert completed["result"]["manifest"]["target_id"] == "test-agent"
+    assert "command" not in completed["target"]
+    assert "env" not in completed["target"]
+    assert seen == [EvaluationTarget.model_validate(target)]
 
     await service.aclose()
 
@@ -206,6 +277,76 @@ async def test_capabilities_are_scoped_to_configured_base_url(tmp_path: Path) ->
     assert response.json()["base_url"] == "http://opentalos.test"
     assert response.json()["adapter"] == "opentalos-http-v1"
     assert isinstance(response.json()["inspect_available"], bool)
+    assert response.json()["benchmark_count"] == 12
+    assert response.json()["target_kinds"] == ["opentalos", "external"]
+
+    await service.aclose()
+
+
+async def test_service_lists_preloaded_benchmarks_and_targets(
+    tmp_path: Path,
+) -> None:
+    service = _service(tmp_path)
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+
+    async with httpx.AsyncClient(
+        transport=transport,
+        base_url="http://test",
+    ) as client:
+        benchmarks = await client.get("/benchmarks")
+        targets = await client.get("/targets")
+
+    assert benchmarks.status_code == 200
+    assert len(benchmarks.json()["benchmarks"]) == 12
+    assert {
+        item["id"] for item in benchmarks.json()["benchmarks"]
+    } == {
+        "gaia",
+        "swe-bench",
+        "terminal-bench",
+        "bfcl",
+        "tau-bench",
+        "webarena",
+        "visualwebarena",
+        "osworld",
+        "androidworld",
+        "agentcompany",
+        "agentdojo",
+        "mle-bench",
+    }
+    assert all(
+        item["target_kinds"] == ["opentalos", "external"]
+        for item in benchmarks.json()["benchmarks"]
+    )
+    assert targets.status_code == 200
+    assert targets.json()["targets"][0]["kind"] == "opentalos"
+
+    await service.aclose()
+
+
+async def test_service_installs_benchmark_tasks(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+    task = {**_task(), "id": "gaia-smoke", "name": "GAIA smoke"}
+
+    async with httpx.AsyncClient(
+        transport=transport,
+        base_url="http://test",
+    ) as client:
+        installed = await client.put(
+            "/benchmarks/gaia/tasks",
+            json={"tasks": [task]},
+        )
+        loaded = await client.get("/benchmarks/gaia/tasks")
+        stored = await client.get("/evaluation-tasks/gaia-smoke")
+
+    assert installed.status_code == 201
+    assert installed.json()["task_count"] == 1
+    assert loaded.status_code == 200
+    assert loaded.json()["tasks"][0]["metadata"]["benchmark_id"] == "gaia"
+    assert stored.status_code == 200
 
     await service.aclose()
 

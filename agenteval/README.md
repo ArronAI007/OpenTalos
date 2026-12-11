@@ -93,6 +93,10 @@ The service listens on `127.0.0.1:8440` by default:
 ```text
 GET  /health
 GET  /capabilities
+GET  /targets
+GET  /benchmarks
+GET  /benchmarks/{benchmark_id}/tasks
+PUT  /benchmarks/{benchmark_id}/tasks
 POST /evaluation-tasks
 GET  /evaluation-tasks
 GET  /evaluation-tasks/{task_id}
@@ -120,6 +124,79 @@ The OpenTalos upstream URL is fixed by service configuration rather than
 accepted from each request, preventing arbitrary request-time SSRF targets.
 Queued or running records left behind by a service restart are marked failed
 with an explicit reason.
+
+## Standard benchmark catalog and targets
+
+Twelve standard benchmark suites are built into the catalog:
+
+- GAIA
+- SWE-bench
+- Terminal-Bench
+- Berkeley Function Calling Leaderboard
+- τ-bench
+- WebArena
+- VisualWebArena
+- OSWorld
+- AndroidWorld
+- The AgentCompany
+- AgentDojo
+- MLE-bench
+
+The catalog records official sources, variants, execution environments, scoring
+methods and adapter metadata. Official corpora and containers are not copied
+into the repository because their licenses, images and hardware requirements
+differ. Convert the licensed official data to normalized `EvalTask` JSONL and
+install it with:
+
+```bash
+uv run opentalos-eval benchmarks list
+uv run opentalos-eval benchmarks install \
+  --benchmark swe-bench \
+  --dataset /data/swe-bench-verified/tasks.jsonl
+```
+
+Installed task sets are stored below
+`OPENTALOS_EVAL_DATA_DIR/benchmarks/<benchmark-id>/tasks.jsonl` and are synced
+into the task library when the service starts, so restart a running service
+after a CLI installation. `/eval?scope=benchmarks` shows the complete catalog
+and local installation status.
+
+Every benchmark declares both supported target kinds:
+
+```json
+{
+  "target": {
+    "kind": "opentalos",
+    "target_id": "opentalos",
+    "agent_id": null
+  }
+}
+```
+
+```json
+{
+  "target": {
+    "kind": "external",
+    "target_id": "codex",
+    "agent_id": "codex",
+    "command": ["codex", "exec", "{prompt}"]
+  }
+}
+```
+
+Both targets enter the same Inspect AI run, isolated workspace, reply/tool
+scoring and final-state assertions. An external command runs with the workspace
+as its working directory. `{prompt}` and `{workspace}` placeholders are
+substituted; when `{prompt}` is absent, the rendered prompt is sent on stdin.
+External command presets can be configured with:
+
+```text
+AGENTEVAL_EXTERNAL_CODEX_COMMAND
+AGENTEVAL_EXTERNAL_CLAUDE_COMMAND
+AGENTEVAL_EXTERNAL_PI_COMMAND
+AGENTEVAL_EXTERNAL_DSH_COMMAND
+AGENTEVAL_EXTERNAL_AGENT_COMMAND
+```
 
 ## Workspace and final-state assertions
 
@@ -168,8 +245,9 @@ Evaluation is a headless process. Before importing Inspect AI it installs a
 no-op `readline` compatibility module if no module is loaded yet; this avoids
 interactive console dependencies in desktop and worker environments.
 
-## Deliberate follow-up
+## Benchmark adapter contract
 
 Public benchmark adapters must emit normalized `EvalTask` JSONL as documented
-in `ci/BENCHMARK_ADAPTER.md`. PR smoke and nightly entry points are provided in
-`scripts/ci.sh`.
+in `ci/BENCHMARK_ADAPTER.md`. The adapter owns official repository, container,
+emulator, browser and license setup. PR smoke and nightly entry points are
+provided in `scripts/ci.sh`.

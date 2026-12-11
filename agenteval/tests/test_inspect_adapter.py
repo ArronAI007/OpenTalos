@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,6 +20,7 @@ from agenteval.domain import (  # noqa: E402
     EvalRun,
     EvalRunManifest,
     EvalTask,
+    EvaluationTarget,
     FinalStateScore,
     ReplyScore,
     StateCheckResult,
@@ -168,6 +170,58 @@ def test_inspect_eval_record_returns_unified_run(
     assert run.result.reply == "OPEN-TALOS-EVAL-OK"
     assert run.score.passed is True
     assert run.tool_score.passed is True
+
+
+def test_inspect_eval_record_runs_external_agent_target(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    task = EvalTask.model_validate(
+        {
+            "id": "inspect-external",
+            "name": "Inspect external Agent",
+            "turns": [{"content": "Create result.txt."}],
+            "expected_reply": {"contains": ["EXTERNAL-INSPECT-OK"]},
+            "final_state": {
+                "files": [
+                    {
+                        "path": "result.txt",
+                        "contains": ["EXTERNAL-INSPECT-OK"],
+                    }
+                ]
+            },
+        }
+    )
+    target = EvaluationTarget(
+        kind="external",
+        target_id="inspect-agent",
+        command=[
+            sys.executable,
+            "-c",
+            (
+                "import pathlib,sys; sys.stdin.read(); "
+                "pathlib.Path('result.txt').write_text("
+                "'EXTERNAL-INSPECT-OK', encoding='utf-8'); "
+                "print('EXTERNAL-INSPECT-OK')"
+            ),
+        ],
+    )
+    trace_dir = tmp_path / "inspect-traces"
+    trace_dir.mkdir()
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "inspect-data"))
+    monkeypatch.setenv("INSPECT_TRACE_FILE", str(trace_dir / "trace.log"))
+
+    run = run_inspect_eval_record(
+        task,
+        base_url="external://inspect-agent",
+        log_dir=tmp_path / "inspect-logs",
+        target=target,
+    )
+
+    assert run.passed is True
+    assert run.manifest.target_kind == "external"
+    assert run.manifest.target_id == "inspect-agent"
+    assert run.final_state_score.passed is True
 
 
 def test_inspect_cli_requires_a_passing_sample_score() -> None:

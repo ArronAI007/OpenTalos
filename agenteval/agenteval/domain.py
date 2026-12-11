@@ -139,6 +139,26 @@ class FinalStateExpectation(BaseModel):
     pages: list[PageExpectation] = Field(default_factory=list)
 
 
+class EvaluationTarget(BaseModel):
+    """One agent backend evaluated through the shared task protocol."""
+
+    kind: Literal["opentalos", "external"] = "opentalos"
+    target_id: str = Field(default="opentalos", min_length=1, max_length=128)
+    label: str | None = Field(default=None, max_length=200)
+    agent_id: str | None = Field(default=None, max_length=128)
+    command: list[str] | None = None
+    env: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_external_target(self) -> "EvaluationTarget":
+        if self.kind == "external":
+            if not self.command:
+                raise ValueError("external evaluation targets require a command")
+            if not all(part.strip() for part in self.command):
+                raise ValueError("external target command parts must not be blank")
+        return self
+
+
 class EvalTask(BaseModel):
     """One reproducible, one-or-more-turn evaluation task."""
 
@@ -223,6 +243,10 @@ class EvalRunManifest(BaseModel):
     adapter: str = "opentalos-http-v1"
     base_url: str
     agent_id: str | None = None
+    target_kind: Literal["opentalos", "external"] = "opentalos"
+    target_id: str = "opentalos"
+    target_label: str | None = None
+    benchmark_id: str | None = None
     model_name: str | None = None
     turn_count: int = 1
     workspace_enabled: bool = False

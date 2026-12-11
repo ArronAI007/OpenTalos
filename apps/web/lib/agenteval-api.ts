@@ -45,6 +45,39 @@ export interface AgentEvalCapabilities {
   base_url: string;
   inspect_available: boolean;
   max_concurrency: number;
+  target_kinds: Array<"opentalos" | "external">;
+  benchmark_count: number;
+}
+
+export interface AgentEvalTarget {
+  kind: "opentalos" | "external";
+  target_id: string;
+  label?: string | null;
+  agent_id?: string | null;
+  command?: string[] | null;
+  env?: Record<string, string>;
+}
+
+export interface AgentEvalTargetPreset extends AgentEvalTarget {
+  available: boolean;
+  env_name?: string;
+}
+
+export interface AgentEvalBenchmark {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  source_url: string;
+  official_variants: string[];
+  environment: string;
+  scoring: string;
+  install_hint: string;
+  target_kinds: Array<"opentalos" | "external">;
+  installed: boolean;
+  task_count: number;
+  tasks_path: string;
+  adapter_env: string;
 }
 
 export interface AgentEvalToolCall {
@@ -81,6 +114,10 @@ export interface AgentEvalReport {
     adapter: string;
     base_url: string;
     agent_id: string | null;
+    target_kind: "opentalos" | "external";
+    target_id: string;
+    target_label: string | null;
+    benchmark_id: string | null;
     model_name: string | null;
     turn_count: number;
     workspace_enabled: boolean;
@@ -122,6 +159,8 @@ export interface AgentEvalRunSummary {
   id: string;
   task_id: string;
   task_name: string;
+  target: AgentEvalTarget | null;
+  benchmark_id: string | null;
   status: AgentEvalRunStatus;
   created_at: string;
   started_at: string | null;
@@ -180,13 +219,42 @@ export async function listAgentEvalRuns(): Promise<AgentEvalRunSummary[]> {
 }
 
 export async function createAgentEvalRun(
-  taskId: string
+  taskId: string,
+  target?: AgentEvalTarget
 ): Promise<AgentEvalRunSummary> {
   return fetchJson(`${AGENTEVAL_URL}/evaluation-runs`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ task_id: taskId }),
+    body: JSON.stringify({ task_id: taskId, target }),
   });
+}
+
+export async function listAgentEvalBenchmarks(): Promise<AgentEvalBenchmark[]> {
+  return fetchJson<{ benchmarks: AgentEvalBenchmark[] }>(
+    `${AGENTEVAL_URL}/benchmarks`,
+    { cache: "no-store" }
+  ).then((data) => data.benchmarks);
+}
+
+export async function listAgentEvalTargets(): Promise<AgentEvalTargetPreset[]> {
+  return fetchJson<{ targets: AgentEvalTargetPreset[] }>(
+    `${AGENTEVAL_URL}/targets`,
+    { cache: "no-store" }
+  ).then((data) => data.targets);
+}
+
+export async function installAgentEvalBenchmarkTasks(
+  benchmarkId: string,
+  tasks: AgentEvalTask[]
+): Promise<{ benchmark_id: string; task_count: number }> {
+  return fetchJson(
+    `${AGENTEVAL_URL}/benchmarks/${encodeURIComponent(benchmarkId)}/tasks`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tasks }),
+    }
+  );
 }
 
 export async function getAgentEvalReport(

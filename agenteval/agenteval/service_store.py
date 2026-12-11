@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS evaluation_runs (
   id TEXT PRIMARY KEY,
   task_id TEXT NOT NULL,
   task_name TEXT NOT NULL,
+  target_json TEXT,
+  benchmark_id TEXT,
   status TEXT NOT NULL,
   created_at TEXT NOT NULL,
   started_at TEXT,
@@ -39,7 +41,8 @@ CREATE INDEX IF NOT EXISTS idx_evaluation_runs_created
 """
 
 _SUMMARY_COLUMNS = """
-id, task_id, task_name, status, created_at, started_at, ended_at, error, report_path
+id, task_id, task_name, target_json, benchmark_id, status, created_at,
+started_at, ended_at, error, report_path
 """
 
 
@@ -49,22 +52,47 @@ class EvalServiceStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.executescript(_SCHEMA)
+            self._migrate(connection)
         self.fail_incomplete()
+
+    @staticmethod
+    def _migrate(connection: sqlite3.Connection) -> None:
+        columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(evaluation_runs)")
+        }
+        if "target_json" not in columns:
+            connection.execute("ALTER TABLE evaluation_runs ADD COLUMN target_json TEXT")
+        if "benchmark_id" not in columns:
+            connection.execute("ALTER TABLE evaluation_runs ADD COLUMN benchmark_id TEXT")
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path)
         connection.row_factory = sqlite3.Row
         return connection
 
-    def create_run(self, task: EvalTask) -> dict[str, Any]:
+    def create_run(
+        self,
+        task: EvalTask,
+        *,
+        target_json: str | None = None,
+        benchmark_id: str | None = None,
+    ) -> dict[str, Any]:
         run_id = uuid4().hex
         created_at = now()
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO evaluation_runs"
-                " (id, task_id, task_name, status, created_at)"
-                " VALUES (?, ?, ?, 'queued', ?)",
-                (run_id, task.id, task.name, created_at),
+                " (id, task_id, task_name, target_json, benchmark_id, status, created_at)"
+                " VALUES (?, ?, ?, ?, ?, 'queued', ?)",
+                (
+                    run_id,
+                    task.id,
+                    task.name,
+                    target_json,
+                    benchmark_id,
+                    created_at,
+                ),
             )
         run = self.get_run(run_id)
         if run is None:
@@ -176,7 +204,7 @@ class EvalServiceStore:
                 " ORDER BY created_at DESC, rowid DESC LIMIT ?",
                 (max(1, min(limit, 200)),),
             ).fetchall()
-        return [dict(row) for row in rows]
+        return [_row(row) for row in rows]
 
     def _required(self, run_id: str) -> dict[str, Any]:
         run = self.get_run(run_id)
@@ -189,6 +217,8 @@ def _row(row: sqlite3.Row) -> dict[str, Any]:
     value = dict(row)
     raw = value.pop("result_json", None)
     value["result"] = json.loads(raw) if raw else None
+    raw_target = value.pop("target_json", None)
+    value["target"] = json.loads(raw_target) if raw_target else None
     return value
 
 

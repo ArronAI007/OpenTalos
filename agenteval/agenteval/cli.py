@@ -9,6 +9,7 @@ import os
 import sys
 from pathlib import Path
 
+from .benchmarks import BenchmarkCatalog
 from .client import OpenTalosClient
 from .domain import load_task
 from .runner import EvalRunner, write_report
@@ -46,6 +47,33 @@ def _parser() -> argparse.ArgumentParser:
     )
     inspect_run.add_argument("--log-dir", type=Path)
     inspect_run.add_argument("--display", default="none")
+
+    benchmarks = subparsers.add_parser(
+        "benchmarks",
+        help="list or install standardized benchmark task sets",
+    )
+    benchmark_commands = benchmarks.add_subparsers(
+        dest="benchmark_command",
+        required=True,
+    )
+    benchmark_list = benchmark_commands.add_parser("list")
+    benchmark_list.add_argument(
+        "--data-dir",
+        type=Path,
+        default=Path(
+            os.environ.get("OPENTALOS_EVAL_DATA_DIR", ".data/agent-eval")
+        ),
+    )
+    benchmark_install = benchmark_commands.add_parser("install")
+    benchmark_install.add_argument("--benchmark", required=True)
+    benchmark_install.add_argument("--dataset", required=True, type=Path)
+    benchmark_install.add_argument(
+        "--data-dir",
+        type=Path,
+        default=Path(
+            os.environ.get("OPENTALOS_EVAL_DATA_DIR", ".data/agent-eval")
+        ),
+    )
     return parser
 
 
@@ -131,6 +159,30 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_run(args.task, args.base_url, args.output_dir))
     if args.command == "inspect-run":
         return _run_inspect(args.task, args.base_url, args.log_dir, args.display)
+    if args.command == "benchmarks":
+        catalog = BenchmarkCatalog(args.data_dir)
+        if args.benchmark_command == "list":
+            print(
+                json.dumps(
+                    [item.model_dump(mode="json") for item in catalog.list()],
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 0
+        if args.benchmark_command == "install":
+            count = catalog.install_jsonl(args.benchmark, args.dataset)
+            print(
+                json.dumps(
+                    {
+                        "benchmark": args.benchmark,
+                        "task_count": count,
+                        "tasks_path": str(catalog.tasks_path(args.benchmark)),
+                    },
+                    ensure_ascii=False,
+                )
+            )
+            return 0
     return 2
 
 

@@ -10,7 +10,14 @@ from pathlib import Path
 from typing import Any
 
 from .client import OpenTalosClient
-from .domain import AgentTurnResult, EvalRun, EvalTask, FinalStateScore
+from .domain import (
+    AgentTurnResult,
+    EvalRun,
+    EvalTask,
+    EvaluationTarget,
+    FinalStateScore,
+)
+from .external_runner import ExternalAgentRunner
 from .runner import EvalRunner, score_run
 
 
@@ -49,7 +56,13 @@ def build_inspect_task(
     *,
     base_url: str,
     name: str | None = None,
+    target: EvaluationTarget | None = None,
 ) -> Task:
+    resolved_target = target or EvaluationTarget(
+        kind="opentalos",
+        target_id="opentalos",
+        agent_id=task.agent_id,
+    )
     sample = Sample(
         input=task.turns[0].content,
         target="\n".join(task.expected_reply.contains),
@@ -57,24 +70,50 @@ def build_inspect_task(
         metadata={
             "opentalos_task": task.model_dump(mode="json"),
             "opentalos_base_url": base_url,
+            "opentalos_target": resolved_target.model_dump(mode="json"),
         },
     )
     return Task(
         dataset=MemoryDataset([sample], name=task.name),
-        solver=open_talos_solver(base_url=base_url),
+        solver=_target_solver(base_url=base_url, target=resolved_target),
         scorer=open_talos_scorer(),
         name=name or task.id,
         description=task.description,
-        metadata={"adapter": "opentalos-http-v1", "task_id": task.id},
+        metadata={
+            "adapter": (
+                "opentalos-http-v1"
+                if resolved_target.kind == "opentalos"
+                else "external-process-v1"
+            ),
+            "task_id": task.id,
+            "target_kind": resolved_target.kind,
+            "target_id": resolved_target.target_id,
+        },
     )
 
 
 @solver
-def open_talos_solver(*, base_url: str):
+def open_talos_solver(
+    *,
+    base_url: str,
+    target: EvaluationTarget | None = None,
+):
     async def solve(state: TaskState, _generate: Generate) -> TaskState:
         task = task_from_state(state)
+        resolved_target = target or target_from_state(state)
         async with OpenTalosClient(base_url) as client:
-            run = await EvalRunner(client).run(task)
+            run = await EvalRunner(client, target=resolved_target).run(task)
+        apply_eval_run_to_state(state, task, run)
+        return state
+
+    return solve
+
+
+@solver
+def external_agent_solver(*, target: EvaluationTarget):
+    async def solve(state: TaskState, _generate: Generate) -> TaskState:
+        task = task_from_state(state)
+        run = await ExternalAgentRunner(target).run(task)
         apply_eval_run_to_state(state, task, run)
         return state
 
@@ -143,6 +182,13 @@ def task_from_state(state: TaskState) -> EvalTask:
     return EvalTask.model_validate(raw)
 
 
+def target_from_state(state: TaskState) -> EvaluationTarget:
+    raw = state.metadata.get("opentalos_target")
+    if not isinstance(raw, dict):
+        return EvaluationTarget()
+    return EvaluationTarget.model_validate(raw)
+
+
 def apply_run_to_state(
     state: TaskState,
     task: EvalTask,
@@ -193,9 +239,10 @@ def run_inspect_eval(
     base_url: str,
     log_dir: Path | str | None = None,
     display: str = "none",
+    target: EvaluationTarget | None = None,
 ) -> list[Any]:
     return inspect_eval(
-        build_inspect_task(task, base_url=base_url),
+        build_inspect_task(task, base_url=base_url, target=target),
         model="mockllm/model",
         display=display,
         log_dir=str(log_dir) if log_dir is not None else None,
@@ -207,12 +254,14 @@ def run_inspect_eval_record(
     *,
     base_url: str,
     log_dir: Path | str | None = None,
+    target: EvaluationTarget | None = None,
 ) -> EvalRun:
     logs = run_inspect_eval(
         task,
         base_url=base_url,
         log_dir=log_dir,
         display="none",
+        target=target,
     )
     if not logs:
         raise RuntimeError("Inspect AI returned no evaluation log")
@@ -223,6 +272,12 @@ def run_inspect_eval_record(
     if not isinstance(raw, dict):
         raise RuntimeError("Inspect AI sample is missing OpenTalos evaluation metadata")
     return EvalRun.model_validate(raw)
+
+
+def _target_solver(*, base_url: str, target: EvaluationTarget):
+    if target.kind == "external":
+        return external_agent_solver(target=target)
+    return open_talos_solver(base_url=base_url, target=target)
 
 
 def _int_usage(value: object) -> int:
