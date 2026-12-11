@@ -586,14 +586,19 @@ class ChatRuntime:
         effective_compaction_limit = self._compaction_token_limit
         if effective_compaction_limit is None:
             effective_compaction_limit = default_compaction_token_limit(model_client.model_name)
+        agent_kwargs: dict[str, Any] = {
+            "tool_registry": self._build_registry(task["id"], model_client),
+            "system_prompt_suffix": suffix,
+            "trace_dir": str(self._trace_dir) if self._trace_dir else None,
+            "trace_metadata": {"task_id": task["id"]},
+            "compaction_token_limit": effective_compaction_limit,
+            "approval_gate": self._gate_for(task["id"]),
+        }
+        if task.get("max_steps") is not None:
+            agent_kwargs["max_steps"] = int(task["max_steps"])
         agent = build_agent(
             f"task-{task['id'][:8]}", model_client,
-            tool_registry=self._build_registry(task["id"], model_client),
-            system_prompt_suffix=suffix,
-            trace_dir=str(self._trace_dir) if self._trace_dir else None,
-            trace_metadata={"task_id": task["id"]},
-            compaction_token_limit=effective_compaction_limit,
-            approval_gate=self._gate_for(task["id"]),
+            **agent_kwargs,
         )
         # 这次 _ensure_mcp_tools() 构造出的 MCPTool 实例现在各自持有一个持久连接（见
         # MCPTool.acall()），和这个任务的 Agent 同生命周期：evict() 时一并关闭。

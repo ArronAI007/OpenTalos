@@ -22,7 +22,9 @@ class OpenTalosClient:
         *,
         http_client: httpx.AsyncClient | None = None,
         request_timeout_seconds: float = 30.0,
+        max_steps: int | None = 32,
     ) -> None:
+        self.max_steps = max_steps
         self.base_url = base_url.rstrip("/")
         self._owns_client = http_client is None
         self._client = http_client or httpx.AsyncClient(
@@ -77,9 +79,12 @@ class OpenTalosClient:
         task_id: str | None = None
 
         try:
+            create_payload: dict[str, Any] = {"agent_id": agent_id}
+            if self.max_steps is not None:
+                create_payload["max_steps"] = self.max_steps
             response = await self._client.post(
                 "/api/tasks",
-                json={"agent_id": agent_id},
+                json=create_payload,
             )
             response.raise_for_status()
             task_id = str(response.json()["id"])

@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   starred INTEGER NOT NULL DEFAULT 0,  -- SQLite 布尔：0 未收藏 / 1 已收藏
   archived INTEGER NOT NULL DEFAULT 0,  -- SQLite 布尔：0 未归档 / 1 已归档
   project_id TEXT,  -- 可空：所属项目；NULL = 未归组
-  agent_id TEXT  -- 可空：用户自建 Agent（agents.id）；NULL = 默认 Agent。不设外键：删 Agent 不连带删任务
+  agent_id TEXT,  -- 可空：用户自建 Agent（agents.id）；NULL = 默认 Agent。不设外键：删 Agent 不连带删任务
+  max_steps INTEGER  -- 可空：仅本次任务覆盖 ReAct 步数上限
 );
 CREATE TABLE IF NOT EXISTS agents (
   id TEXT PRIMARY KEY,
@@ -105,6 +106,7 @@ class ChatStore:
         ("archived", "ALTER TABLE tasks ADD COLUMN archived INTEGER NOT NULL DEFAULT 0"),
         ("project_id", "ALTER TABLE tasks ADD COLUMN project_id TEXT"),
         ("agent_id", "ALTER TABLE tasks ADD COLUMN agent_id TEXT"),
+        ("max_steps", "ALTER TABLE tasks ADD COLUMN max_steps INTEGER"),
     )
 
     @staticmethod
@@ -117,13 +119,19 @@ class ChatStore:
     def _connect(self) -> sqlite3.Connection:
         return open_sqlite(self._path)
 
-    def create_task(self, agent_type: str, agent_id: str | None = None) -> dict:
+    def create_task(
+        self,
+        agent_type: str,
+        agent_id: str | None = None,
+        max_steps: int | None = None,
+    ) -> dict:
         task_id = uuid.uuid4().hex
         now = _now()
         with self._connect() as conn:
             conn.execute(
-                "INSERT INTO tasks (id, title, agent_type, agent_id, created_at, updated_at) VALUES (?, '', ?, ?, ?, ?)",
-                (task_id, agent_type, agent_id, now, now),
+                "INSERT INTO tasks (id, title, agent_type, agent_id, max_steps, created_at, updated_at)"
+                " VALUES (?, '', ?, ?, ?, ?, ?)",
+                (task_id, agent_type, agent_id, max_steps, now, now),
             )
         return self.get_task(task_id)
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import unicodedata
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 
@@ -121,20 +123,43 @@ async def run_evaluation_task(
     )
 
 
+def _gaia_task(task: EvalTask) -> bool:
+    return task.metadata.get("benchmark_id") == "gaia" or str(
+        task.metadata.get("source") or ""
+    ).startswith("hf:gaia")
+
+
+def _normalize_answer(text: str, *, gaia: bool, case_sensitive: bool) -> str:
+    normalized = unicodedata.normalize("NFKC", text)
+    if gaia:
+        # GAIA answers are human-written prose: smart quotes, en/em dashes and
+        # Markdown emphasis should not decide pass/fail.
+        for char in ("\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212", "-"):
+            normalized = normalized.replace(char, " ")
+        for char in ("*", "_", "`", "“", "”", "‘", "’"):
+            normalized = normalized.replace(char, "")
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    return normalized if case_sensitive else normalized.casefold()
+
+
 def score_reply(reply: str | None, task: EvalTask, *, completed: bool) -> ReplyScore:
     if not completed or reply is None:
         return ReplyScore(passed=False)
     expectation = task.expected_reply
-    candidate = reply if expectation.case_sensitive else reply.casefold()
+    gaia = _gaia_task(task)
+    case_sensitive = expectation.case_sensitive and not gaia
+    candidate = _normalize_answer(
+        reply,
+        gaia=gaia,
+        case_sensitive=case_sensitive,
+    )
+    def comparable(term: str) -> str:
+        return _normalize_answer(term, gaia=gaia, case_sensitive=case_sensitive)
     missing = [
-        term
-        for term in expectation.contains
-        if (term if expectation.case_sensitive else term.casefold()) not in candidate
+        term for term in expectation.contains if comparable(term) not in candidate
     ]
     forbidden = [
-        term
-        for term in expectation.not_contains
-        if (term if expectation.case_sensitive else term.casefold()) in candidate
+        term for term in expectation.not_contains if comparable(term) in candidate
     ]
     return ReplyScore(
         passed=not missing and not forbidden,

@@ -104,6 +104,9 @@ configure_logging()
 
 class CreateTaskRequest(BaseModel):
     agent_id: str | None = None
+    # Evaluation runners can ask for a larger ReAct budget without changing
+    # the default used by normal conversations.
+    max_steps: int | None = Field(default=None, ge=1, le=100)
 
 
 class GenerateAgentRequest(BaseModel):
@@ -636,7 +639,7 @@ def create_app(
     async def create_task(request: CreateTaskRequest) -> dict:
         if request.agent_id is not None and store.get_agent(request.agent_id) is None:
             raise HTTPException(404, "agent not found")
-        return store.create_task("react", request.agent_id)
+        return store.create_task("react", request.agent_id, request.max_steps)
 
     @app.get("/api/agents")
     async def list_agents() -> dict:

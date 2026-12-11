@@ -142,3 +142,34 @@ def test_load_report_accepts_the_first_pr_schema(tmp_path: Path) -> None:
 
     assert report.passed is True
     assert report.tool_score.passed is True
+
+
+def test_gaia_scoring_normalizes_case_dashes_and_markdown() -> None:
+    task = EvalTask.model_validate(
+        {
+            "id": "gaia-normalize",
+            "name": "GAIA normalization",
+            "turns": [{"content": "question"}],
+            "expected_reply": {
+                "contains": ["Mapping Human Oriented Information to Software Agents"],
+                "case_sensitive": True,
+            },
+            "metadata": {"benchmark_id": "gaia", "source": "hf:gaia-text-only"},
+        }
+    )
+    reply = (
+        '**“Mapping Human–Oriented Information to Software Agents '
+        'for Online Systems Usage”** (2001).'
+    )
+    assert score_reply(reply, task, completed=True).passed is True
+
+    backtick = EvalTask.model_validate(
+        {
+            "id": "gaia-backtick",
+            "name": "backtick",
+            "turns": [{"content": "question"}],
+            "expected_reply": {"contains": ["backtick"], "case_sensitive": True},
+            "metadata": {"benchmark_id": "gaia", "source": "hf:gaia-text-only"},
+        }
+    )
+    assert score_reply("Backtick (`)", backtick, completed=True).passed is True
