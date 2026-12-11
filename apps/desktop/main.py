@@ -127,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
 
     controller: DesktopController | None = None
     try:
-        target_url = args.url or config.web_url
+        target_url = _desktop_entry_url(config, override=args.url)
         window = webview.create_window(
             "OpenTalos",
             target_url,
@@ -286,6 +286,14 @@ def _installed_app_dir() -> Path:
             if parent.suffix == ".app":
                 return parent
     return executable.parent
+
+
+def _desktop_entry_url(config: DesktopConfig, *, override: str | None = None) -> str:
+    if override:
+        return override
+    # pywebview persists WebKit's cache. A version-specific entry URL prevents
+    # an upgraded desktop binary from booting the previous Next.js document.
+    return f"{config.web_url}/?opentalos_client={app_version()}"
 
 
 if __name__ == "__main__":

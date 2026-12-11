@@ -2,6 +2,7 @@ from pathlib import Path
 
 from apps.desktop.config import DesktopConfig
 from apps.desktop.controller import DesktopController
+from apps.desktop.main import _desktop_entry_url
 
 
 class FakeWindow:
@@ -9,6 +10,7 @@ class FakeWindow:
         self.shown = 0
         self.hidden = 0
         self.destroyed = 0
+        self.loaded_urls: list[str] = []
 
     def show(self) -> None:
         self.shown += 1
@@ -18,6 +20,9 @@ class FakeWindow:
 
     def destroy(self) -> None:
         self.destroyed += 1
+
+    def load_url(self, url: str) -> None:
+        self.loaded_urls.append(url)
 
 
 class FakeTray:
@@ -116,4 +121,14 @@ def test_controller_show_quick_restart_and_shutdown(tmp_path: Path) -> None:
     controller.restart_services()
     assert supervisor.start_calls >= 1
     controller.shutdown()
+    assert window.loaded_urls[-1].startswith("http://127.0.0.1:3010/quick?")
+    assert "opentalos_client=" in window.loaded_urls[-1]
     assert tray.stopped
+
+
+def test_desktop_entry_url_is_versioned_to_avoid_stale_web_cache(
+    tmp_path: Path,
+) -> None:
+    url = _desktop_entry_url(_config(tmp_path))
+
+    assert url.startswith("http://127.0.0.1:3010/?opentalos_client=")

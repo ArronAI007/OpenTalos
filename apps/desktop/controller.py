@@ -8,6 +8,7 @@ from typing import Any, Protocol
 
 from apps.desktop.config import DesktopConfig
 from release_platform.installer import install_request_path
+from release_platform.version import app_version
 
 
 class WindowLike(Protocol):
@@ -88,7 +89,10 @@ class DesktopController:
         self.window.show()
         load_url = getattr(self.window, "load_url", None)
         if callable(load_url):
-            load_url(f"{self.config.web_url}/quick")
+            load_url(
+                f"{self.config.web_url}/quick"
+                f"?opentalos_client={app_version()}"
+            )
 
     def _setting(self, key: str, default: Any) -> Any:
         if self.settings is None:
