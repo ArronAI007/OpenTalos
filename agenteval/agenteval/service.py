@@ -19,7 +19,9 @@ from pydantic import BaseModel, Field, model_validator
 from .benchmarks import BenchmarkCatalog, STANDARD_BENCHMARKS
 from .client import OpenTalosClient
 from .domain import EvalRun, EvalTask, EvaluationTarget
+from .external_runner import ExternalAgentRunner
 from .leaderboard import build_leaderboard
+from .runner import EvalRunner
 from .runner import write_report
 from .service_store import EvalServiceStore
 from .targets import target_catalog
@@ -143,6 +145,16 @@ class EvaluationService:
             await asyncio.gather(*pending, return_exceptions=True)
         self._tasks.clear()
 
+    async def _run_native(
+        self,
+        task: EvalTask,
+        target: EvaluationTarget,
+    ) -> EvalRun:
+        if target.kind == "external":
+            return await ExternalAgentRunner(target).run(task)
+        async with OpenTalosClient(self.settings.base_url) as client:
+            return await EvalRunner(client, target=target).run(task)
+
     async def _execute(
         self,
         run_id: str,
@@ -155,17 +167,18 @@ class EvaluationService:
                 if self.runner_factory is None:
                     try:
                         from .inspect_adapter import run_inspect_eval_record
-                    except ImportError as error:
-                        raise RuntimeError(
-                            "Inspect AI is not installed; run `uv sync --extra inspect`"
-                        ) from error
-                    run = await asyncio.to_thread(
-                        run_inspect_eval_record,
-                        task,
-                        base_url=self.settings.base_url,
-                        log_dir=self.settings.data_dir / "inspect-logs",
-                        target=target,
-                    )
+                        run = await asyncio.to_thread(
+                            run_inspect_eval_record,
+                            task,
+                            base_url=self.settings.base_url,
+                            log_dir=self.settings.data_dir / "inspect-logs",
+                            target=target,
+                        )
+                    except ImportError:
+                        # Packaged builds may omit an Inspect AI submodule
+                        # (e.g. inspect_ai._display). The native runners use the
+                        # same deterministic scorer and keep evaluation usable.
+                        run = await self._run_native(task, target)
                 else:
                     if target.kind != "opentalos":
                         raise RuntimeError(
