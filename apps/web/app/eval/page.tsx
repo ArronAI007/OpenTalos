@@ -653,20 +653,33 @@ function EvaluationCenterPage({
           <h2 className="text-sm font-medium">1. 选择评估集</h2>
           {mode === "benchmark" ? (
             <>
-              <select
-                value={selectedBenchmark?.id ?? ""}
-                onChange={(event) => setSelectedBenchmarkId(event.target.value)}
-                className="mt-3 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
-              >
+              <div className="mt-3 max-h-56 space-y-1 overflow-y-auto rounded-lg border border-border p-1">
                 {benchmarks.map((benchmark) => (
-                  <option key={benchmark.id} value={benchmark.id}>
-                    {benchmark.name} · {benchmark.category} ·{" "}
-                    {benchmark.installed
-                      ? `${benchmark.task_count} 个任务`
-                      : "待导入"}
-                  </option>
+                  <button
+                    key={benchmark.id}
+                    type="button"
+                    aria-pressed={selectedBenchmark?.id === benchmark.id}
+                    onClick={() => setSelectedBenchmarkId(benchmark.id)}
+                    className={`flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-left ${
+                      selectedBenchmark?.id === benchmark.id
+                        ? "bg-sidebar"
+                        : "hover:bg-sidebar/60"
+                    }`}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">
+                        {benchmark.name}
+                      </span>
+                      <span className="block truncate text-xs text-text-secondary">
+                        {benchmark.category}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-xs text-text-secondary">
+                      {benchmark.installed ? `${benchmark.task_count} 个任务` : "待导入"}
+                    </span>
+                  </button>
                 ))}
-              </select>
+              </div>
               {selectedBenchmark && (
                 <div className="mt-3 space-y-2 text-sm">
                   <p className="text-text-secondary">
