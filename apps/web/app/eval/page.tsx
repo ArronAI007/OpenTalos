@@ -992,10 +992,28 @@ function EvaluationCenterPage({
           >
             {busy ? "提交中…" : "运行评估"}
           </button>
-          {(busy || activeRunCount > 0) && (
-            <p className="mt-2 text-xs text-text-secondary">
-              正在进行 {activeRunCount} 个评估
-            </p>
+          {activeRuns.length > 0 && (
+            <div className="mt-3 rounded-lg border border-border bg-sidebar/50 p-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium">
+                  {activeRunCount > 0 ? "评估进行中" : "评估已完成"}
+                </span>
+                <span className="tabular-nums text-text-secondary">
+                  {activeRuns.length - activeRunCount} / {activeRuns.length}
+                </span>
+              </div>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-border">
+                <div
+                  className="h-full rounded-full bg-accent transition-all"
+                  style={{
+                    width: `${((activeRuns.length - activeRunCount) / activeRuns.length) * 100}%`,
+                  }}
+                />
+              </div>
+              <p className="mt-2 text-xs text-text-secondary">
+                正在评估 {activeRunCount} 条 · 已完成 {activeRuns.length - activeRunCount} 条 · 总计 {activeRuns.length} 条
+              </p>
+            </div>
           )}
         </div>
       </div>
