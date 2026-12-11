@@ -82,6 +82,8 @@ export interface AgentEvalBenchmark {
 
 export interface AgentEvalLeaderboardEntry {
   rank: number;
+  benchmark_id?: string;
+  benchmark_name?: string;
   target: AgentEvalTarget;
   runs: number;
   passed: number;
@@ -304,6 +306,26 @@ export async function createAgentEvalBenchmarkRuns(
       body: JSON.stringify({ targets, limit }),
     }
   );
+}
+
+export async function deleteAgentEvalLeaderboardEntry(
+  benchmarkId: string,
+  target: AgentEvalTarget
+): Promise<number> {
+  const params = new URLSearchParams({
+    target_kind: target.kind,
+    target_id: target.target_id,
+  });
+  if (target.agent_id) params.set("agent_id", target.agent_id);
+  const response = await fetch(
+    `${AGENTEVAL_URL}/benchmarks/${encodeURIComponent(benchmarkId)}/results?${params.toString()}`,
+    { method: "DELETE" }
+  );
+  if (!response.ok) {
+    throw new Error(`delete evaluation result failed: ${response.status}`);
+  }
+  const data = (await response.json()) as { deleted: number };
+  return data.deleted;
 }
 
 export async function getAgentEvalReport(

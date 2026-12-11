@@ -301,12 +301,43 @@ def create_app(
             benchmarks.get(benchmark_id)
         except KeyError as error:
             raise HTTPException(404, "benchmark not found") from error
-        return {
-            "benchmark_id": benchmark_id,
-            "leaderboard": build_leaderboard(
-                evaluation.store.list_benchmark_runs(benchmark_id)
-            ),
-        }
+        listing = next(
+            item for item in benchmarks.list() if item.id == benchmark_id
+        )
+        leaderboard = build_leaderboard(
+            evaluation.store.list_benchmark_runs(benchmark_id)
+        )
+        for entry in leaderboard:
+            entry["benchmark_id"] = benchmark_id
+            entry["benchmark_name"] = listing.name
+        return {"benchmark_id": benchmark_id, "leaderboard": leaderboard}
+
+    @app.delete("/benchmarks/{benchmark_id}/results")
+    async def delete_benchmark_result(
+        benchmark_id: str,
+        target_kind: str = Query(...),
+        target_id: str = Query(...),
+        agent_id: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        try:
+            benchmarks.get(benchmark_id)
+        except KeyError as error:
+            raise HTTPException(404, "benchmark not found") from error
+        deleted = evaluation.store.delete_benchmark_target_runs(
+            benchmark_id,
+            target_kind=target_kind,
+            target_id=target_id,
+            agent_id=agent_id,
+        )
+        report_dir = evaluation.settings.data_dir / "reports"
+        for run in deleted:
+            path = run.get("report_path")
+            if path:
+                try:
+                    Path(path).unlink(missing_ok=True)
+                except OSError:
+                    pass
+        return {"deleted": len(deleted)}
 
     @app.post("/benchmarks/{benchmark_id}/runs", status_code=202)
     async def create_benchmark_runs(

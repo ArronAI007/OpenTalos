@@ -1607,6 +1607,12 @@ const EN: Record<string, string> = {
   "启动命令": "Start command",
   "未配置代理 URL": "Proxy URL is not configured",
   "训练前后评估": "Before/after evaluation",
+  "评估集": "Benchmark",
+  "数据条数": "Data rows",
+  "操作": "Actions",
+  "删除评估结果": "Delete evaluation result",
+  "删除评估结果失败": "Could not delete the evaluation result",
+  "删除该 Agent 在此评估集的所有评估结果？": "Delete all evaluation results for this Agent in this benchmark?",
   "仅用于验证评估流程，不代表官方 Benchmark 结果。": "Only validates the evaluation flow; not an official Benchmark result.",
   "可以导入官方归一化 JSONL，或先安装一个示例任务验证流程。": "Import official normalized JSONL, or install a sample task to test the flow first.",
   "安装示例任务": "Install sample task",
@@ -1760,6 +1766,8 @@ const PATTERNS: Array<[RegExp, string]> = [
   [/^(\d+) 项$/, "$1 items"],
   [/^(\d+) 轮$/, "$1 turns"],
   [/^(\d+) 个 Episode$/, "$1 episodes"],
+  [/^已删除 (\d+) 条评估结果$/, "Deleted $1 evaluation results"],
+
   [/^(\d+) 运行中 · (\d+) 完成$/, "$1 running · $2 completed"],
 
   [/^(\d+) 天$/, "$1 days"],

@@ -216,6 +216,33 @@ class EvalServiceStore:
             ).fetchall()
         return [_row(row) for row in rows]
 
+    def delete_benchmark_target_runs(
+        self,
+        benchmark_id: str,
+        *,
+        target_kind: str,
+        target_id: str,
+        agent_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        matches = []
+        for run in self.list_benchmark_runs(benchmark_id):
+            target = run.get("target") or {}
+            if (
+                target.get("kind") == target_kind
+                and target.get("target_id") == target_id
+                and (target.get("agent_id") or None) == (agent_id or None)
+            ):
+                matches.append(run)
+        ids = [run["id"] for run in matches]
+        if ids:
+            placeholders = ",".join("?" for _ in ids)
+            with self._connect() as connection:
+                connection.execute(
+                    f"DELETE FROM evaluation_runs WHERE id IN ({placeholders})",
+                    ids,
+                )
+        return matches
+
     def _required(self, run_id: str) -> dict[str, Any]:
         run = self.get_run(run_id)
         if run is None:

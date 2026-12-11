@@ -10,6 +10,7 @@ import {
   createAgentEvalBenchmarkRuns,
   createAgentEvalRun,
   createAgentEvalTask,
+  deleteAgentEvalLeaderboardEntry,
   deleteAgentEvalTask,
   getAgentEvalCapabilities,
   getAgentEvalLeaderboard,
@@ -560,6 +561,35 @@ function EvaluationCenterPage({
     }
   };
 
+  const handleDeleteResult = async (entry: AgentEvalLeaderboardEntry) => {
+    if (!selectedBenchmark) return;
+    if (!window.confirm("删除该 Agent 在此评估集的所有评估结果？")) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const deleted = await deleteAgentEvalLeaderboardEntry(
+        selectedBenchmark.id,
+        entry.target
+      );
+      setLeaderboard((current) =>
+        current.filter(
+          (item) =>
+            !(
+              item.target.kind === entry.target.kind &&
+              item.target.target_id === entry.target.target_id &&
+              (item.target.agent_id ?? "") === (entry.target.agent_id ?? "")
+            )
+        )
+      );
+      setNotice(`已删除 ${deleted} 条评估结果`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "删除评估结果失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleRun = async () => {
     if (!selectedTargets.length) {
       setError("请至少选择一个可用的 Agent");
@@ -938,16 +968,20 @@ function EvaluationCenterPage({
           </p>
         ) : mode === "benchmark" ? (
           <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-sm">
+            <table className="w-full min-w-[1040px] text-left text-sm">
               <thead className="border-b border-border text-xs text-text-secondary">
                 <tr>
                   <th className="py-2 pr-3">排名</th>
                   <th className="py-2 pr-3">Agent</th>
+                  <th className="py-2 pr-3">评估集</th>
+                  <th className="py-2 pr-3">数据条数</th>
+                  <th className="py-2 pr-3">成功</th>
+                  <th className="py-2 pr-3">失败</th>
                   <th className="py-2 pr-3">通过率</th>
-                  <th className="py-2 pr-3">通过 / 任务</th>
                   <th className="py-2 pr-3">平均耗时</th>
                   <th className="py-2 pr-3">Token</th>
-                  <th className="py-2">最近运行</th>
+                  <th className="py-2 pr-3">最近运行</th>
+                  <th className="py-2">操作</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -964,11 +998,14 @@ function EvaluationCenterPage({
                           : "External Agent"}
                       </p>
                     </td>
+                    <td className="py-3 pr-3">
+                      {entry.benchmark_name ?? selectedBenchmark?.name ?? "—"}
+                    </td>
+                    <td className="py-3 pr-3 tabular-nums">{entry.runs}</td>
+                    <td className="py-3 pr-3 tabular-nums text-emerald-700">{entry.passed}</td>
+                    <td className="py-3 pr-3 tabular-nums text-red-600">{entry.failed}</td>
                     <td className="py-3 pr-3 font-medium text-emerald-700">
                       {(entry.pass_rate * 100).toFixed(1)}%
-                    </td>
-                    <td className="py-3 pr-3">
-                      {entry.passed} / {entry.runs}
                     </td>
                     <td className="py-3 pr-3">
                       {(entry.avg_latency_ms / 1000).toFixed(1)}s
@@ -976,8 +1013,20 @@ function EvaluationCenterPage({
                     <td className="py-3 pr-3">
                       {entry.total_tokens.toLocaleString()}
                     </td>
-                    <td className="py-3 text-xs text-text-secondary">
+                    <td className="py-3 pr-3 text-xs text-text-secondary">
                       {formatTime(entry.last_run_at)}
+                    </td>
+                    <td className="py-3">
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteResult(entry)}
+                        disabled={busy}
+                        aria-label="删除评估结果"
+                        title="删除评估结果"
+                        className="rounded-md p-1.5 text-text-secondary hover:bg-sidebar hover:text-red-600 disabled:opacity-40"
+                      >
+                        <TrashIcon width={14} height={14} />
+                      </button>
                     </td>
                   </tr>
                 ))}
