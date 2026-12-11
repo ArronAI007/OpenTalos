@@ -65,7 +65,6 @@ export const AGENTRL_NAV_ITEMS: NavigationItem[] = [
   { href: "/agentrl/capture", label: "轨迹接入", icon: "runs" },
   { href: "/agentrl/datasets", label: "数据集与奖励", icon: "library" },
   { href: "/agentrl/runs", label: "训练任务", icon: "usage" },
-  { href: "/eval?scope=agentrl", label: "训练前后评估", icon: "eval" },
   { href: "/agentrl/backends", label: "运行环境", icon: "security" },
 ];
 

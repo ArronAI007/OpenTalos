@@ -45,7 +45,6 @@ describe("Magpie navigation", () => {
       "轨迹接入",
       "数据集与奖励",
       "训练任务",
-      "训练前后评估",
       "运行环境",
     ]);
     expect(isNavigationItemActive("/eval", "/eval?scope=agentrl")).toBe(true);

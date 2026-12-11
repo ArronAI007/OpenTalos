@@ -232,7 +232,7 @@ function Metric({
 function EvalTabs({
   active,
 }: {
-  active: "benchmark" | "custom";
+  active: "benchmark" | "custom" | "training";
 }) {
   return (
     <nav aria-label="评估视图" className="flex flex-wrap gap-2 text-sm">
@@ -256,6 +256,16 @@ function EvalTabs({
       >
         自定义任务
       </Link>
+      <Link
+        href="/eval?scope=agentrl"
+        className={`rounded-full border px-3 py-1.5 ${
+          active === "training"
+            ? "border-text bg-text text-white"
+            : "border-border hover:bg-sidebar"
+        }`}
+      >
+        训练前后评估
+      </Link>
     </nav>
   );
 }
@@ -266,12 +276,7 @@ function EvalScope() {
     return (
       <div>
         <div className="px-6 pt-6">
-          <Link
-            href="/eval"
-            className="text-sm text-text-secondary underline hover:text-text"
-          >
-            返回评估中心
-          </Link>
+          <EvalTabs active="training" />
         </div>
         <AgentRLWorkspace section="evals" />
       </div>
