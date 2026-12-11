@@ -97,6 +97,8 @@ GET  /targets
 GET  /benchmarks
 GET  /benchmarks/{benchmark_id}/tasks
 PUT  /benchmarks/{benchmark_id}/tasks
+POST /benchmarks/{benchmark_id}/runs
+GET  /benchmarks/{benchmark_id}/leaderboard
 POST /evaluation-tasks
 GET  /evaluation-tasks
 GET  /evaluation-tasks/{task_id}
@@ -158,8 +160,14 @@ uv run opentalos-eval benchmarks install \
 Installed task sets are stored below
 `OPENTALOS_EVAL_DATA_DIR/benchmarks/<benchmark-id>/tasks.jsonl` and are synced
 into the task library when the service starts, so restart a running service
-after a CLI installation. `/eval?scope=benchmarks` shows the complete catalog
-and local installation status.
+after a CLI installation. `/eval` shows the benchmark leaderboard, complete
+catalog and local installation status; custom tasks remain available at
+`/eval?scope=custom`.
+
+The leaderboard selects one benchmark, evaluates the same task set across one
+or more `opentalos` and `external` targets, and uses only each target's latest
+run for each task. Ranking is by pass rate, then average latency. The results
+also expose task count, pass/fail count, token usage and the latest run time.
 
 Every benchmark declares both supported target kinds:
 

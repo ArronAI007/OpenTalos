@@ -206,6 +206,16 @@ class EvalServiceStore:
             ).fetchall()
         return [_row(row) for row in rows]
 
+    def list_benchmark_runs(self, benchmark_id: str) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM evaluation_runs WHERE benchmark_id = ?"
+                " AND status IN ('completed', 'failed')"
+                " ORDER BY created_at DESC, rowid DESC",
+                (benchmark_id,),
+            ).fetchall()
+        return [_row(row) for row in rows]
+
     def _required(self, run_id: str) -> dict[str, Any]:
         run = self.get_run(run_id)
         if run is None:

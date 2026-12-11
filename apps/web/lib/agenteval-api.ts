@@ -80,6 +80,18 @@ export interface AgentEvalBenchmark {
   adapter_env: string;
 }
 
+export interface AgentEvalLeaderboardEntry {
+  rank: number;
+  target: AgentEvalTarget;
+  runs: number;
+  passed: number;
+  failed: number;
+  pass_rate: number;
+  avg_latency_ms: number;
+  total_tokens: number;
+  last_run_at: string | null;
+}
+
 export interface AgentEvalToolCall {
   turn_index: number;
   call_id: string | null;
@@ -229,6 +241,14 @@ export async function createAgentEvalRun(
   });
 }
 
+export async function getAgentEvalRun(
+  runId: string
+): Promise<AgentEvalRunSummary> {
+  return fetchJson(`${AGENTEVAL_URL}/evaluation-runs/${encodeURIComponent(runId)}`, {
+    cache: "no-store",
+  });
+}
+
 export async function listAgentEvalBenchmarks(): Promise<AgentEvalBenchmark[]> {
   return fetchJson<{ benchmarks: AgentEvalBenchmark[] }>(
     `${AGENTEVAL_URL}/benchmarks`,
@@ -253,6 +273,35 @@ export async function installAgentEvalBenchmarkTasks(
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tasks }),
+    }
+  );
+}
+
+export async function getAgentEvalLeaderboard(
+  benchmarkId: string
+): Promise<AgentEvalLeaderboardEntry[]> {
+  return fetchJson<{ leaderboard: AgentEvalLeaderboardEntry[] }>(
+    `${AGENTEVAL_URL}/benchmarks/${encodeURIComponent(benchmarkId)}/leaderboard`,
+    { cache: "no-store" }
+  ).then((data) => data.leaderboard);
+}
+
+export async function createAgentEvalBenchmarkRuns(
+  benchmarkId: string,
+  targets: AgentEvalTarget[],
+  limit: number
+): Promise<{
+  benchmark_id: string;
+  task_count: number;
+  target_count: number;
+  runs: AgentEvalRunSummary[];
+}> {
+  return fetchJson(
+    `${AGENTEVAL_URL}/benchmarks/${encodeURIComponent(benchmarkId)}/runs`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targets, limit }),
     }
   );
 }

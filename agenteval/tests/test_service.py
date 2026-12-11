@@ -263,7 +263,15 @@ async def test_service_records_runner_failure_without_report(tmp_path: Path) -> 
 
 
 async def test_capabilities_are_scoped_to_configured_base_url(tmp_path: Path) -> None:
-    service = _service(tmp_path)
+    settings = ServiceSettings(
+        base_url="http://opentalos.test",
+        data_dir=tmp_path / "data",
+        max_concurrency=1,
+    )
+    service = EvaluationService(
+        settings,
+        store=EvalServiceStore(settings.data_dir / "service.db"),
+    )
     app = create_app(service=service)
     transport = httpx.ASGITransport(app=app)
 
@@ -347,6 +355,78 @@ async def test_service_installs_benchmark_tasks(tmp_path: Path) -> None:
     assert loaded.status_code == 200
     assert loaded.json()["tasks"][0]["metadata"]["benchmark_id"] == "gaia"
     assert stored.status_code == 200
+
+    await service.aclose()
+
+
+async def test_service_runs_benchmark_for_multiple_agents(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_inspect_run(
+        task: EvalTask,
+        *,
+        base_url: str,
+        log_dir: Path,
+        target: EvaluationTarget,
+    ) -> EvalRun:
+        run = _completed_run(task)
+        run.manifest.target_kind = target.kind
+        run.manifest.target_id = target.target_id
+        run.manifest.target_label = target.label
+        return run
+
+    monkeypatch.setitem(
+        sys.modules,
+        "agenteval.inspect_adapter",
+        SimpleNamespace(run_inspect_eval_record=fake_inspect_run),
+    )
+    settings = ServiceSettings(
+        base_url="http://opentalos.test",
+        data_dir=tmp_path / "data",
+        max_concurrency=1,
+    )
+    service = EvaluationService(
+        settings,
+        store=EvalServiceStore(settings.data_dir / "service.db"),
+    )
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+    task = {**_task(), "id": "swe-smoke", "name": "SWE smoke"}
+    targets = [
+        {"kind": "opentalos", "target_id": "opentalos"},
+        {
+            "kind": "external",
+            "target_id": "codex",
+            "label": "Codex",
+            "agent_id": "codex",
+            "command": ["codex", "exec", "{prompt}"],
+        },
+    ]
+
+    async with httpx.AsyncClient(
+        transport=transport,
+        base_url="http://test",
+    ) as client:
+        await client.put("/benchmarks/swe-bench/tasks", json={"tasks": [task]})
+        created = await client.post(
+            "/benchmarks/swe-bench/runs",
+            json={"targets": targets, "limit": 1},
+        )
+        run_ids = [run["id"] for run in created.json()["runs"]]
+        for run_id in run_ids:
+            await service.wait(run_id)
+        leaderboard = await client.get("/benchmarks/swe-bench/leaderboard")
+
+    assert created.status_code == 202
+    assert created.json()["task_count"] == 1
+    assert created.json()["target_count"] == 2
+    assert leaderboard.status_code == 200
+    assert len(leaderboard.json()["leaderboard"]) == 2
+    assert all(
+        item["pass_rate"] == 1.0
+        for item in leaderboard.json()["leaderboard"]
+    )
 
     await service.aclose()
 

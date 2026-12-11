@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, model_validator
 from .benchmarks import BenchmarkCatalog, STANDARD_BENCHMARKS
 from .client import OpenTalosClient
 from .domain import EvalRun, EvalTask, EvaluationTarget
+from .leaderboard import build_leaderboard
 from .runner import write_report
 from .service_store import EvalServiceStore
 from .targets import target_catalog
@@ -70,6 +71,12 @@ class CapabilitiesResponse(BaseModel):
 
 class InstallBenchmarkTasksRequest(BaseModel):
     tasks: list[EvalTask] = Field(min_length=1)
+
+
+class BenchmarkRunRequest(BaseModel):
+    targets: list[EvaluationTarget] = Field(min_length=1)
+    task_ids: list[str] = Field(default_factory=list)
+    limit: int = Field(default=20, ge=1, le=1000)
 
 
 RunnerFactory = Callable[[OpenTalosClient], Any]
@@ -272,6 +279,64 @@ def create_app(
                 pass
         return {"benchmark_id": benchmark_id, "task_count": count}
 
+    @app.get("/benchmarks/{benchmark_id}/leaderboard")
+    async def benchmark_leaderboard(benchmark_id: str) -> dict[str, Any]:
+        try:
+            benchmarks.get(benchmark_id)
+        except KeyError as error:
+            raise HTTPException(404, "benchmark not found") from error
+        return {
+            "benchmark_id": benchmark_id,
+            "leaderboard": build_leaderboard(
+                evaluation.store.list_benchmark_runs(benchmark_id)
+            ),
+        }
+
+    @app.post("/benchmarks/{benchmark_id}/runs", status_code=202)
+    async def create_benchmark_runs(
+        benchmark_id: str,
+        request: BenchmarkRunRequest,
+    ) -> dict[str, Any]:
+        try:
+            listing = next(
+                item for item in benchmarks.list() if item.id == benchmark_id
+            )
+        except StopIteration as error:
+            raise HTTPException(404, "benchmark not found") from error
+        if not listing.installed:
+            raise HTTPException(404, "benchmark task set is not installed")
+        tasks = benchmarks.load_tasks(
+            benchmark_id,
+            limit=max(1, listing.task_count),
+        )
+        selected_ids = set(request.task_ids)
+        if selected_ids:
+            tasks = [task for task in tasks if task.id in selected_ids]
+            missing = selected_ids - {task.id for task in tasks}
+            if missing:
+                raise HTTPException(
+                    422,
+                    f"unknown benchmark task ids: {', '.join(sorted(missing))}",
+                )
+        if not tasks:
+            raise HTTPException(422, "benchmark has no runnable tasks")
+        if not selected_ids:
+            tasks = tasks[: request.limit]
+        targets = _deduplicate_targets(request.targets)
+        if len(tasks) * len(targets) > 2000:
+            raise HTTPException(422, "benchmark run would exceed 2000 evaluations")
+        runs = [
+            evaluation.create_run(task, target)
+            for target in targets
+            for task in tasks
+        ]
+        return {
+            "benchmark_id": benchmark_id,
+            "task_count": len(tasks),
+            "target_count": len(targets),
+            "runs": runs,
+        }
+
     @app.post("/evaluation-runs", status_code=202)
     async def create_run(request: CreateEvaluationRunRequest) -> dict[str, Any]:
         task = request.task
@@ -328,6 +393,18 @@ def create_app(
         return EvalRun.model_validate(run["result"])
 
     return app
+
+
+def _deduplicate_targets(
+    targets: list[EvaluationTarget],
+) -> list[EvaluationTarget]:
+    unique: dict[tuple[str, str, str], EvaluationTarget] = {}
+    for target in targets:
+        unique.setdefault(
+            (target.kind, target.target_id, target.agent_id or ""),
+            target,
+        )
+    return list(unique.values())
 
 
 app = create_app()

@@ -1,0 +1,117 @@
+"""Aggregate latest benchmark results into an agent leaderboard."""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+def build_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    latest: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    for run in sorted(
+        runs,
+        key=lambda item: str(item.get("created_at") or ""),
+        reverse=True,
+    ):
+        target = run.get("target")
+        if not isinstance(target, dict):
+            target = {}
+        key = (
+            str(target.get("kind") or "opentalos"),
+            str(target.get("target_id") or "opentalos"),
+            str(target.get("agent_id") or ""),
+            str(run["task_id"]),
+        )
+        latest.setdefault(key, run)
+
+    groups: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for (kind, target_id, agent_id, _task_id), run in latest.items():
+        target = run.get("target")
+        if not isinstance(target, dict):
+            target = {}
+        group_key = (kind, target_id, agent_id)
+        group = groups.setdefault(
+            group_key,
+            {
+                "rank": 0,
+                "target": {
+                    "kind": kind,
+                    "target_id": target_id,
+                    "label": target.get("label"),
+                    "agent_id": agent_id or None,
+                },
+                "runs": 0,
+                "passed": 0,
+                "failed": 0,
+                "pass_rate": 0.0,
+                "avg_latency_ms": 0.0,
+                "total_tokens": 0,
+                "last_run_at": None,
+                "_latency_total": 0,
+            },
+        )
+        group["runs"] += 1
+        report = run.get("result")
+        passed = _run_passed(run["status"], report)
+        if passed:
+            group["passed"] += 1
+        else:
+            group["failed"] += 1
+        latency = _latency_ms(report)
+        group["_latency_total"] += latency
+        group["total_tokens"] += _total_tokens(report)
+        ended_at = run.get("ended_at") or run.get("created_at")
+        if ended_at and (
+            group["last_run_at"] is None or ended_at > group["last_run_at"]
+        ):
+            group["last_run_at"] = ended_at
+
+    ordered = sorted(
+        groups.values(),
+        key=lambda item: (
+            -(item["passed"] / item["runs"]),
+            item["_latency_total"] / item["runs"],
+            str(item["target"]["label"] or item["target"]["target_id"]),
+        ),
+    )
+    for rank, item in enumerate(ordered, start=1):
+        item["rank"] = rank
+        item["pass_rate"] = round(item["passed"] / item["runs"], 4)
+        item["avg_latency_ms"] = round(
+            item["_latency_total"] / item["runs"],
+            1,
+        )
+        item.pop("_latency_total", None)
+    return ordered
+
+
+def _run_passed(status: str, report: object) -> bool:
+    if status != "completed" or not isinstance(report, dict):
+        return False
+    return all(
+        isinstance(report.get(key), dict)
+        and bool(report[key].get("passed"))
+        for key in ("score", "tool_score", "final_state_score")
+    )
+
+
+def _latency_ms(report: object) -> int:
+    if not isinstance(report, dict):
+        return 0
+    result = report.get("result")
+    if not isinstance(result, dict):
+        return 0
+    value = result.get("latency_ms")
+    return int(value) if isinstance(value, (int, float)) else 0
+
+
+def _total_tokens(report: object) -> int:
+    if not isinstance(report, dict):
+        return 0
+    result = report.get("result")
+    if not isinstance(result, dict):
+        return 0
+    usage = result.get("usage")
+    if not isinstance(usage, dict):
+        return 0
+    value = usage.get("total_tokens")
+    return int(value) if isinstance(value, (int, float)) else 0
