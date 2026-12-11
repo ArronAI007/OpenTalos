@@ -377,6 +377,8 @@ const EN: Record<string, string> = {
   "失败": "Failed",
   "失败原因": "Failure reason",
   "评估进行中": "Evaluation running",
+  "仅显示已选 Agent": "Only selected Agents",
+  "历史": "History",
   "评估已完成": "Evaluation completed",
   "失败原因加载失败": "Could not load failure reasons",
   "查看回复": "View reply",

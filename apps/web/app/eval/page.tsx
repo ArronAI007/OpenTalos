@@ -315,6 +315,7 @@ function EvaluationCenterPage({
     useState<AgentEvalLeaderboardEntry | null>(null);
   const [failures, setFailures] = useState<AgentEvalFailure[]>([]);
   const [failureBusy, setFailureBusy] = useState(false);
+  const [showSelectedOnly, setShowSelectedOnly] = useState(false);
   const [limit, setLimit] = useState("20");
   const [customAgentId, setCustomAgentId] = useState("custom-agent");
   const [customCommand, setCustomCommand] = useState("[]");
@@ -488,11 +489,13 @@ function EvaluationCenterPage({
       (target) => `${target.kind}:${target.target_id}:${target.agent_id ?? ""}`
     )
   );
-  const visibleLeaderboard = leaderboard.filter((entry) =>
-    selectedTargetKeysSet.has(
-      `${entry.target.kind}:${entry.target.target_id}:${entry.target.agent_id ?? ""}`
-    )
-  );
+  const visibleLeaderboard = showSelectedOnly
+    ? leaderboard.filter((entry) =>
+        selectedTargetKeysSet.has(
+          `${entry.target.kind}:${entry.target.target_id}:${entry.target.agent_id ?? ""}`
+        )
+      )
+    : leaderboard;
   const installedCount = benchmarks.filter((item) => item.installed).length;
 
   const handleImport = async (file: File) => {
@@ -1034,14 +1037,22 @@ function EvaluationCenterPage({
             <h2 className="text-sm font-medium">3. 评估结果</h2>
             <p className="mt-1 text-xs text-text-secondary">
               {mode === "benchmark"
-                ? `${selectedBenchmark?.name ?? "Benchmark"} · 每个 Agent 仅采用每个任务的最新一次结果 · 仅显示当前已选 Agent`
+                ? `${selectedBenchmark?.name ?? "Benchmark"} · 每个 Agent 仅采用每个任务的最新一次结果 · 历史结果默认永久保留`
                 : "自定义任务的运行状态与通过结果"}
             </p>
           </div>
           {mode === "benchmark" && selectedBenchmark && (
-            <span className="text-xs text-text-secondary">
-              {selectedBenchmark.task_count} 个可用任务
-            </span>
+            <div className="flex flex-wrap items-center gap-3 text-xs text-text-secondary">
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={showSelectedOnly}
+                  onChange={(event) => setShowSelectedOnly(event.target.checked)}
+                />
+                仅显示已选 Agent
+              </label>
+              <span>{selectedBenchmark.task_count} 个可用任务</span>
+            </div>
           )}
         </div>
         {mode === "benchmark" && visibleLeaderboard.length === 0 ? (
@@ -1072,8 +1083,15 @@ function EvaluationCenterPage({
                   <tr key={`${entry.target.kind}:${entry.target.target_id}:${entry.target.agent_id ?? ""}`}>
                     <td className="py-3 pr-3 font-mono">#{entry.rank}</td>
                     <td className="py-3 pr-3">
-                      <p className="font-medium">
+                      <p className="flex flex-wrap items-center gap-1.5 font-medium">
                         {entry.target.label || entry.target.target_id}
+                        {!selectedTargetKeysSet.has(
+                          `${entry.target.kind}:${entry.target.target_id}:${entry.target.agent_id ?? ""}`
+                        ) && (
+                          <span className="rounded bg-sidebar px-1.5 py-0.5 text-[10px] font-normal text-text-secondary">
+                            历史
+                          </span>
+                        )}
                       </p>
                       <p className="text-xs text-text-secondary">
                         {entry.target.kind === "opentalos"
