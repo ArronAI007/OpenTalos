@@ -483,6 +483,16 @@ function EvaluationCenterPage({
         `${target.kind}:${target.target_id}:${target.agent_id ?? ""}`
       )
   );
+  const selectedTargetKeysSet = new Set(
+    selectedTargets.map(
+      (target) => `${target.kind}:${target.target_id}:${target.agent_id ?? ""}`
+    )
+  );
+  const visibleLeaderboard = leaderboard.filter((entry) =>
+    selectedTargetKeysSet.has(
+      `${entry.target.kind}:${entry.target.target_id}:${entry.target.agent_id ?? ""}`
+    )
+  );
   const installedCount = benchmarks.filter((item) => item.installed).length;
 
   const handleImport = async (file: File) => {
@@ -1024,7 +1034,7 @@ function EvaluationCenterPage({
             <h2 className="text-sm font-medium">3. 评估结果</h2>
             <p className="mt-1 text-xs text-text-secondary">
               {mode === "benchmark"
-                ? `${selectedBenchmark?.name ?? "Benchmark"} · 每个 Agent 仅采用每个任务的最新一次结果`
+                ? `${selectedBenchmark?.name ?? "Benchmark"} · 每个 Agent 仅采用每个任务的最新一次结果 · 仅显示当前已选 Agent`
                 : "自定义任务的运行状态与通过结果"}
             </p>
           </div>
@@ -1034,7 +1044,7 @@ function EvaluationCenterPage({
             </span>
           )}
         </div>
-        {mode === "benchmark" && leaderboard.length === 0 ? (
+        {mode === "benchmark" && visibleLeaderboard.length === 0 ? (
           <p className="mt-4 text-sm text-text-secondary">
             尚无排行榜成绩。导入任务并运行至少一个 Agent 后会显示排名。
           </p>
@@ -1058,7 +1068,7 @@ function EvaluationCenterPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {leaderboard.map((entry) => (
+                {visibleLeaderboard.map((entry) => (
                   <tr key={`${entry.target.kind}:${entry.target.target_id}:${entry.target.agent_id ?? ""}`}>
                     <td className="py-3 pr-3 font-mono">#{entry.rank}</td>
                     <td className="py-3 pr-3">
