@@ -86,6 +86,7 @@ from skill.skill_upload import MAX_UPLOAD_BYTES, SkillUploadError, extract_uploa
 from skill.skill_usage import load_usage  # noqa: E402
 from subscriptions.service import SubscriptionInventory  # noqa: E402
 from subscriptions.store import SubscriptionStore  # noqa: E402
+from websearch.deepseek_search import DeepSeekSearchClient  # noqa: E402
 from websearch.fetch import WebFetchService, WebFetchTool  # noqa: E402
 from websearch.key_rotation import RotatingTavilyClient, SearchKeyStore  # noqa: E402
 from websearch.tools import WebExtractorTool, WebSearchTool  # noqa: E402
@@ -525,7 +526,22 @@ def create_app(
         ),
     )
     web_fetch = WebFetchService(privacy=privacy_engine)
-    runtime.add_extra_tools([WebFetchTool(web_fetch)])
+    deepseek_search = None
+    for account in control_store.list_accounts():
+        if account.get("provider") != "deepseek" or not account.get("enabled"):
+            continue
+        secret = control_store.get_account_secret(account["id"])
+        if not secret or not secret.get("api_key"):
+            continue
+        try:
+            deepseek_search = DeepSeekSearchClient(
+                secret["api_key"],
+                base_url=str(secret.get("base_url") or "https://api.deepseek.com"),
+            )
+        except ValueError:
+            deepseek_search = None
+        break
+    runtime.add_extra_tools([WebFetchTool(web_fetch, search=deepseek_search)])
     if search_key_store.list_keys():
         rotating_search = RotatingTavilyClient(search_key_store)
         runtime.add_extra_tools(
@@ -534,6 +550,8 @@ def create_app(
                 WebExtractorTool(rotating_search, fallback=web_fetch),
             ]
         )
+    elif deepseek_search is not None:
+        runtime.add_extra_tools([WebSearchTool(deepseek_search)])
     if media_service.image_backend is not None:
         runtime.add_extra_tools([ImageGenerationTool(media_service)])
     app.state.privacy_store = privacy_store

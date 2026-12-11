@@ -16,6 +16,7 @@ import httpx
 
 from privacy.engine import PrivacyEngine
 from tool.outcome import ToolOutcome
+from .deepseek_search import DeepSeekSearchClient, DeepSeekSearchError
 from tool.tool import Tool, ToolParameter
 
 
@@ -171,18 +172,44 @@ def _host_header(parsed) -> str:
 
 
 class WebFetchTool(Tool):
-    def __init__(self, service: WebFetchService) -> None:
+    def __init__(
+        self,
+        service: WebFetchService,
+        *,
+        search: DeepSeekSearchClient | None = None,
+    ) -> None:
         super().__init__(
             name="web_fetch",
             description=(
-                "Fetch one public HTTP(S) URL through size, content-type, network, "
-                "and privacy filters."
+                "Search the web through DeepSeek's search API and return ranked "
+                "title/URL/summary results. Use the dedicated extractor when full "
+                "page text is needed."
+                if search is not None
+                else "Fetch one public HTTP(S) URL through size, content-type, "
+                "network, and privacy filters."
             ),
             untrusted_output=True,
         )
         self.service = service
+        self.search = search
 
     def parameters(self) -> list[ToolParameter]:
+        if self.search is not None:
+            return [
+                ToolParameter("query", "string", "Web search query."),
+                ToolParameter(
+                    "max_results",
+                    "integer",
+                    "Maximum number of results to return.",
+                    required=False,
+                ),
+                ToolParameter(
+                    "scope",
+                    "string",
+                    "Privacy placeholder scope.",
+                    required=False,
+                ),
+            ]
         return [
             ToolParameter("url", "string", "Public URL to fetch."),
             ToolParameter(
@@ -194,6 +221,22 @@ class WebFetchTool(Tool):
         ]
 
     async def acall(self, arguments: dict[str, Any]) -> ToolOutcome:
+        if self.search is not None:
+            try:
+                response = await self.search.search(
+                    str(arguments["query"]),
+                    max_results=int(arguments.get("max_results", 5)),
+                )
+            except (DeepSeekSearchError, ValueError) as error:
+                return ToolOutcome.error(str(error))
+            if not response.results:
+                return ToolOutcome.ok("No results found for the given query.")
+            blocks = []
+            scope = str(arguments.get("scope", "web-fetch"))
+            for index, result in enumerate(response.results, start=1):
+                summary = self.service.privacy.mask_text(result.content, scope=scope).text
+                blocks.append(f"{index}. {result.title}\n   URL: {result.url}\n   {summary}")
+            return ToolOutcome.ok("\n\n".join(blocks))
         try:
             result = await self.service.fetch(
                 arguments["url"],
