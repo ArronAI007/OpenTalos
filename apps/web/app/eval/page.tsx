@@ -232,7 +232,7 @@ function Metric({
 function EvalTabs({
   active,
 }: {
-  active: "benchmark" | "custom" | "agentrl";
+  active: "benchmark" | "custom";
 }) {
   return (
     <nav aria-label="评估视图" className="flex flex-wrap gap-2 text-sm">
@@ -244,7 +244,7 @@ function EvalTabs({
             : "border-border hover:bg-sidebar"
         }`}
       >
-        标准评估排行榜
+        标准评估集
       </Link>
       <Link
         href="/eval?scope=custom"
@@ -256,16 +256,6 @@ function EvalTabs({
       >
         自定义任务
       </Link>
-      <Link
-        href="/eval?scope=agentrl"
-        className={`rounded-full border px-3 py-1.5 ${
-          active === "agentrl"
-            ? "border-text bg-text text-white"
-            : "border-border hover:bg-sidebar"
-        }`}
-      >
-        AgentRL 训练前后
-      </Link>
     </nav>
   );
 }
@@ -276,19 +266,31 @@ function EvalScope() {
     return (
       <div>
         <div className="px-6 pt-6">
-          <EvalTabs active="agentrl" />
+          <Link
+            href="/eval"
+            className="text-sm text-text-secondary underline hover:text-text"
+          >
+            返回评估中心
+          </Link>
         </div>
         <AgentRLWorkspace section="evals" />
       </div>
     );
   }
   if (scope === "custom") {
+    return <EvaluationCenterPage mode="custom" />;
+  }
+  if (scope === "advanced") {
     return <GeneralEvalPage />;
   }
-  return <BenchmarkLeaderboardPage />;
+  return <EvaluationCenterPage mode="benchmark" />;
 }
 
-function BenchmarkLeaderboardPage() {
+function EvaluationCenterPage({
+  mode,
+}: {
+  mode: "benchmark" | "custom";
+}) {
   const [benchmarks, setBenchmarks] = useState<AgentEvalBenchmark[] | null>(
     null
   );
@@ -303,6 +305,10 @@ function BenchmarkLeaderboardPage() {
   const [limit, setLimit] = useState("20");
   const [customAgentId, setCustomAgentId] = useState("custom-agent");
   const [customCommand, setCustomCommand] = useState("[]");
+  const [customName, setCustomName] = useState("");
+  const [customInstruction, setCustomInstruction] = useState("");
+  const [customContains, setCustomContains] = useState("");
+  const [customRuns, setCustomRuns] = useState<AgentEvalRunSummary[]>([]);
   const [activeRuns, setActiveRuns] = useState<AgentEvalRunSummary[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -356,6 +362,32 @@ function BenchmarkLeaderboardPage() {
     setLeaderboard(await getAgentEvalLeaderboard(benchmarkId));
   }, []);
 
+  const refreshCustomRuns = useCallback(async () => {
+    const runs = await listAgentEvalRuns();
+    setCustomRuns(runs.filter((run) => run.benchmark_id === null));
+  }, []);
+
+  useEffect(() => {
+    if (mode !== "custom") return;
+    let active = true;
+    queueMicrotask(() => {
+      refreshCustomRuns()
+        .then(() => {
+          if (active) setError(null);
+        })
+        .catch((reason) => {
+          if (active) {
+            setError(
+              reason instanceof Error ? reason.message : "评估结果加载失败"
+            );
+          }
+        });
+    });
+    return () => {
+      active = false;
+    };
+  }, [mode, refreshCustomRuns]);
+
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
@@ -395,7 +427,11 @@ function BenchmarkLeaderboardPage() {
               (run) => run.status === "queued" || run.status === "running"
             )
           ) {
-            void refreshLeaderboard(selectedBenchmarkId);
+            if (mode === "benchmark") {
+              void refreshLeaderboard(selectedBenchmarkId);
+            } else {
+              void refreshCustomRuns();
+            }
           }
         })
         .catch((reason) => {
@@ -405,12 +441,19 @@ function BenchmarkLeaderboardPage() {
         });
     }, 2500);
     return () => window.clearInterval(timer);
-  }, [activeRunCount, activeRuns, refreshLeaderboard, selectedBenchmarkId]);
+  }, [
+    activeRunCount,
+    activeRuns,
+    mode,
+    refreshCustomRuns,
+    refreshLeaderboard,
+    selectedBenchmarkId,
+  ]);
 
   if (!benchmarks) {
     return error ? (
       <section className="space-y-4 p-6">
-        <EvalTabs active="benchmark" />
+        <EvalTabs active={mode} />
         <ErrorState message={error} />
       </section>
     ) : (
@@ -463,10 +506,6 @@ function BenchmarkLeaderboardPage() {
   };
 
   const handleRun = async () => {
-    if (!selectedBenchmark?.installed) {
-      setError("请先导入该 Benchmark 的官方归一化任务");
-      return;
-    }
     if (!selectedTargets.length) {
       setError("请至少选择一个可用的 Agent");
       return;
@@ -475,16 +514,57 @@ function BenchmarkLeaderboardPage() {
     setError(null);
     setNotice(null);
     try {
+      const requestTargets = selectedTargets.map((target) => ({
+        kind: target.kind,
+        target_id: target.target_id,
+        label: target.label,
+        agent_id: target.agent_id,
+        command: target.command,
+        env: target.env,
+      }));
+      if (mode === "custom") {
+        const instruction = customInstruction.trim();
+        if (!instruction) throw new Error("任务指令不能为空");
+        const task: AgentEvalTask = {
+          schema_version: 1,
+          id: `custom-${Date.now().toString(36)}`,
+          name: customName.trim() || instruction.slice(0, 32),
+          description: "",
+          turns: [{ content: instruction }],
+          agent_id: null,
+          timeout_seconds: 120,
+          expected_reply: {
+            contains: terms(customContains),
+            not_contains: [],
+            case_sensitive: false,
+          },
+          expected_tools: {
+            required_tools: [],
+            forbidden_tools: [],
+            max_calls: null,
+            max_failures: null,
+          },
+          workspace: {},
+          final_state: {},
+          metadata: { source: "web", evaluation_set: "custom" },
+        };
+        const created = await createAgentEvalTask(task);
+        const runs = await Promise.all(
+          requestTargets.map((target) =>
+            createAgentEvalRun(created.id, target)
+          )
+        );
+        setActiveRuns(runs);
+        setCustomRuns((current) => [...runs, ...current]);
+        setNotice(`已提交 1 个自定义任务 × ${runs.length} 个 Agent`);
+        return;
+      }
+      if (!selectedBenchmark?.installed) {
+        throw new Error("请先导入该 Benchmark 的官方归一化任务");
+      }
       const response = await createAgentEvalBenchmarkRuns(
         selectedBenchmark.id,
-        selectedTargets.map((target) => ({
-          kind: target.kind,
-          target_id: target.target_id,
-          label: target.label,
-          agent_id: target.agent_id,
-          command: target.command,
-          env: target.env,
-        })),
+        requestTargets,
         Math.max(1, Number(limit) || 1)
       );
       setActiveRuns(response.runs);
@@ -535,18 +615,24 @@ function BenchmarkLeaderboardPage() {
 
   return (
     <section className="space-y-5 p-6">
-      <EvalTabs active="benchmark" />
+      <EvalTabs active={mode} />
       <div className="rounded-xl border border-border bg-surface p-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-lg font-semibold">标准评估排行榜</h1>
+            <h1 className="text-lg font-semibold">
+              {mode === "benchmark" ? "任务评估" : "自定义评估集"}
+            </h1>
             <p className="mt-1 text-sm text-text-secondary">
-              选择标准 Benchmark 和多个 Agent，批量运行后按最新任务成绩排名。
+              {mode === "benchmark"
+                ? "先选择标准 Benchmark，再选择 Agent，运行后查看评估结果。"
+                : "创建自定义任务，选择 Agent 运行，并查看任务结果。"}
             </p>
           </div>
-          <p className="text-sm text-text-secondary">
-            {installedCount} / {benchmarks.length} 个评估集已导入
-          </p>
+          {mode === "benchmark" && (
+            <p className="text-sm text-text-secondary">
+              {installedCount} / {benchmarks.length} 个评估集已导入
+            </p>
+          )}
         </div>
       </div>
 
@@ -559,60 +645,93 @@ function BenchmarkLeaderboardPage() {
 
       <div className="grid gap-3 lg:grid-cols-[1.2fr_1fr]">
         <div className="rounded-xl border border-border bg-surface p-4">
-          <h2 className="text-sm font-medium">1. 选择标准评估集</h2>
-          <select
-            value={selectedBenchmark?.id ?? ""}
-            onChange={(event) => setSelectedBenchmarkId(event.target.value)}
-            className="mt-3 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
-          >
-            {benchmarks.map((benchmark) => (
-              <option key={benchmark.id} value={benchmark.id}>
-                {benchmark.name} · {benchmark.category} ·{" "}
-                {benchmark.installed
-                  ? `${benchmark.task_count} 个任务`
-                  : "待导入"}
-              </option>
-            ))}
-          </select>
-          {selectedBenchmark && (
-            <div className="mt-3 space-y-2 text-sm">
-              <p className="text-text-secondary">
-                {selectedBenchmark.description}
-              </p>
-              <p className="text-xs text-text-secondary">
-                {selectedBenchmark.scoring}
-              </p>
-              <div className="flex flex-wrap items-center gap-3 text-xs">
-                <a
-                  href={selectedBenchmark.source_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline"
-                >
-                  官方来源
-                </a>
-                <label className="cursor-pointer rounded-lg border border-border px-3 py-1.5">
-                  导入 EvalTask JSONL
-                  <input
-                    type="file"
-                    accept=".jsonl,.json,text/plain"
-                    className="hidden"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      if (file) void handleImport(file);
-                    }}
-                  />
-                </label>
-                <label>
-                  本次任务数
-                  <input
-                    value={limit}
-                    onChange={(event) => setLimit(event.target.value)}
-                    inputMode="numeric"
-                    className="ml-2 w-20 rounded border border-border bg-surface px-2 py-1"
-                  />
-                </label>
-              </div>
+          <h2 className="text-sm font-medium">1. 选择评估集</h2>
+          {mode === "benchmark" ? (
+            <>
+              <select
+                value={selectedBenchmark?.id ?? ""}
+                onChange={(event) => setSelectedBenchmarkId(event.target.value)}
+                className="mt-3 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+              >
+                {benchmarks.map((benchmark) => (
+                  <option key={benchmark.id} value={benchmark.id}>
+                    {benchmark.name} · {benchmark.category} ·{" "}
+                    {benchmark.installed
+                      ? `${benchmark.task_count} 个任务`
+                      : "待导入"}
+                  </option>
+                ))}
+              </select>
+              {selectedBenchmark && (
+                <div className="mt-3 space-y-2 text-sm">
+                  <p className="text-text-secondary">
+                    {selectedBenchmark.description}
+                  </p>
+                  <p className="text-xs text-text-secondary">
+                    {selectedBenchmark.scoring}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3 text-xs">
+                    <a
+                      href={selectedBenchmark.source_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline"
+                    >
+                      官方来源
+                    </a>
+                    <label className="cursor-pointer rounded-lg border border-border px-3 py-1.5">
+                      导入 EvalTask JSONL
+                      <input
+                        type="file"
+                        accept=".jsonl,.json,text/plain"
+                        className="hidden"
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          if (file) void handleImport(file);
+                        }}
+                      />
+                    </label>
+                    <label>
+                      本次任务数
+                      <input
+                        value={limit}
+                        onChange={(event) => setLimit(event.target.value)}
+                        inputMode="numeric"
+                        className="ml-2 w-20 rounded border border-border bg-surface px-2 py-1"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="mt-3 grid gap-3">
+              <Input
+                label="评估集名称（可选）"
+                value={customName}
+                onChange={setCustomName}
+              />
+              <label className="text-sm">
+                任务指令
+                <textarea
+                  value={customInstruction}
+                  onChange={(event) => setCustomInstruction(event.target.value)}
+                  rows={5}
+                  placeholder="输入要交给 Agent 完成的任务"
+                  className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2"
+                />
+              </label>
+              <Input
+                label="回复必须包含（可选）"
+                value={customContains}
+                onChange={setCustomContains}
+              />
+              <Link
+                href="/eval?scope=advanced"
+                className="text-xs text-text-secondary underline"
+              >
+                高级 Workspace、工具与终态断言配置
+              </Link>
             </div>
           )}
         </div>
@@ -694,13 +813,14 @@ function BenchmarkLeaderboardPage() {
             type="button"
             disabled={
               busy ||
-              !selectedBenchmark?.installed ||
+              (mode === "benchmark" && !selectedBenchmark?.installed) ||
+              (mode === "custom" && !customInstruction.trim()) ||
               selectedTargets.length === 0
             }
             onClick={() => void handleRun()}
             className="mt-3 w-full rounded-lg bg-text px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
           >
-            {busy ? "提交中…" : "运行标准评估"}
+            {busy ? "提交中…" : "运行评估"}
           </button>
           {(busy || activeRunCount > 0) && (
             <p className="mt-2 text-xs text-text-secondary">
@@ -713,23 +833,24 @@ function BenchmarkLeaderboardPage() {
       <div className="rounded-xl border border-border bg-surface p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-medium">3. 排行榜</h2>
+            <h2 className="text-sm font-medium">3. 评估结果</h2>
             <p className="mt-1 text-xs text-text-secondary">
-              {selectedBenchmark?.name ?? "Benchmark"} · 每个 Agent
-              仅采用每个任务的最新一次结果
+              {mode === "benchmark"
+                ? `${selectedBenchmark?.name ?? "Benchmark"} · 每个 Agent 仅采用每个任务的最新一次结果`
+                : "自定义任务的运行状态与通过结果"}
             </p>
           </div>
-          {selectedBenchmark && (
+          {mode === "benchmark" && selectedBenchmark && (
             <span className="text-xs text-text-secondary">
               {selectedBenchmark.task_count} 个可用任务
             </span>
           )}
         </div>
-        {leaderboard.length === 0 ? (
+        {mode === "benchmark" && leaderboard.length === 0 ? (
           <p className="mt-4 text-sm text-text-secondary">
             尚无排行榜成绩。导入任务并运行至少一个 Agent 后会显示排名。
           </p>
-        ) : (
+        ) : mode === "benchmark" ? (
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead className="border-b border-border text-xs text-text-secondary">
@@ -774,6 +895,59 @@ function BenchmarkLeaderboardPage() {
                     </td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </div>
+        ) : customRuns.length === 0 ? (
+          <p className="mt-4 text-sm text-text-secondary">
+            尚无评估结果。填写自定义任务并运行后会显示在这里。
+          </p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[680px] text-left text-sm">
+              <thead className="border-b border-border text-xs text-text-secondary">
+                <tr>
+                  <th className="py-2 pr-3">任务</th>
+                  <th className="py-2 pr-3">Agent</th>
+                  <th className="py-2 pr-3">状态</th>
+                  <th className="py-2 pr-3">结果</th>
+                  <th className="py-2">耗时</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {customRuns.map((run) => {
+                  const report = run.result;
+                  const passed = Boolean(
+                    run.status === "completed" &&
+                      report?.score.passed &&
+                      report?.tool_score.passed &&
+                      report?.final_state_score.passed
+                  );
+                  return (
+                    <tr key={run.id}>
+                      <td className="py-3 pr-3">{run.task_name}</td>
+                      <td className="py-3 pr-3">
+                        {run.target?.label ||
+                          (run.target?.kind === "external"
+                            ? run.target.target_id
+                            : "OpenTalos")}
+                      </td>
+                      <td className="py-3 pr-3">{statusLabel(run.status)}</td>
+                      <td
+                        className={`py-3 pr-3 font-medium ${
+                          passed ? "text-emerald-700" : "text-red-600"
+                        }`}
+                      >
+                        {passed ? "通过" : "未通过"}
+                      </td>
+                      <td className="py-3">
+                        {report
+                          ? `${(report.result.latency_ms / 1000).toFixed(1)}s`
+                          : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
