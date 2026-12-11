@@ -1616,6 +1616,9 @@ const EN: Record<string, string> = {
   "仅用于验证评估流程，不代表官方 Benchmark 结果。": "Only validates the evaluation flow; not an official Benchmark result.",
   "可以导入官方归一化 JSONL，或先安装一个示例任务验证流程。": "Import official normalized JSONL, or install a sample task to test the flow first.",
   "安装示例任务": "Install sample task",
+  "加载 GAIA 全部数据": "Load all GAIA data",
+  "GAIA 数据加载失败": "Could not load GAIA data",
+  "也可加载公共镜像中的 GAIA 纯文本子集（validation 127 条 + test 230 条，不含图片/附件）。": "You can also load the text-only GAIA subset from a public mirror (127 validation + 230 test rows, no images/attachments).",
   "示例任务安装失败": "Could not install the sample task",
   "该评估集还没有任务数据，导入后才能运行。": "This benchmark has no task data yet; import tasks before running.",
   "请原样回复 OPEN-TALOS-EVAL-OK，不要添加任何其他内容。": "Reply exactly OPEN-TALOS-EVAL-OK with nothing else.",
@@ -1767,6 +1770,8 @@ const PATTERNS: Array<[RegExp, string]> = [
   [/^(\d+) 轮$/, "$1 turns"],
   [/^(\d+) 个 Episode$/, "$1 episodes"],
   [/^已删除 (\d+) 条评估结果$/, "Deleted $1 evaluation results"],
+  [/^已加载 GAIA 纯文本数据 (\d+) 条（validation (\d+) · test (\d+)）$/, "Loaded $1 text-only GAIA tasks (validation $2 · test $3)"],
+
 
   [/^(\d+) 运行中 · (\d+) 完成$/, "$1 running · $2 completed"],
 

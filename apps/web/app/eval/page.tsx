@@ -16,6 +16,7 @@ import {
   getAgentEvalLeaderboard,
   getAgentEvalReport,
   getAgentEvalRun,
+  importGaiaTextTasks,
   installAgentEvalBenchmarkTasks,
   listAgentEvalBenchmarks,
   listAgentEvalRuns,
@@ -590,6 +591,24 @@ function EvaluationCenterPage({
     }
   };
 
+  const handleImportGaia = async () => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await importGaiaTextTasks("all");
+      await refreshBenchmarks();
+      await refreshLeaderboard("gaia");
+      setNotice(
+        `已加载 GAIA 纯文本数据 ${result.task_count} 条（validation ${result.splits.validation ?? 0} · test ${result.splits.test ?? 0}）`
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "GAIA 数据加载失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleRun = async () => {
     if (!selectedTargets.length) {
       setError("请至少选择一个可用的 Agent");
@@ -774,6 +793,11 @@ function EvaluationCenterPage({
                       <p className="mt-1">
                         可以导入官方归一化 JSONL，或先安装一个示例任务验证流程。
                       </p>
+                      {selectedBenchmark.id === "gaia" && (
+                        <p className="mt-1">
+                          也可加载公共镜像中的 GAIA 纯文本子集（validation 127 条 + test 230 条，不含图片/附件）。
+                        </p>
+                      )}
                     </div>
                   )}
                   <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -805,6 +829,16 @@ function EvaluationCenterPage({
                         className="rounded-lg border border-border px-3 py-1.5 hover:bg-sidebar disabled:opacity-40"
                       >
                         安装示例任务
+                      </button>
+                    )}
+                    {selectedBenchmark.id === "gaia" && (
+                      <button
+                        type="button"
+                        onClick={() => void handleImportGaia()}
+                        disabled={busy}
+                        className="rounded-lg border border-border px-3 py-1.5 hover:bg-sidebar disabled:opacity-40"
+                      >
+                        加载 GAIA 全部数据
                       </button>
                     )}
                     <label>

@@ -308,6 +308,15 @@ export async function createAgentEvalBenchmarkRuns(
   );
 }
 
+export async function importGaiaTextTasks(
+  split: "all" | "validation" | "test" = "all"
+): Promise<{ task_count: number; splits: Record<string, number> }> {
+  return fetchJson(
+    `${AGENTEVAL_URL}/benchmarks/gaia/import-text?split=${encodeURIComponent(split)}`,
+    { method: "POST" }
+  );
+}
+
 export async function deleteAgentEvalLeaderboardEntry(
   benchmarkId: string,
   target: AgentEvalTarget

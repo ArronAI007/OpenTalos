@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, model_validator
 
 from .benchmarks import BenchmarkCatalog, STANDARD_BENCHMARKS
+from .gaia import import_gaia_text_tasks
 from .client import OpenTalosClient
 from .domain import EvalRun, EvalTask, EvaluationTarget
 from .external_runner import ExternalAgentRunner
@@ -338,6 +339,20 @@ def create_app(
                 except OSError:
                     pass
         return {"deleted": len(deleted)}
+
+    @app.post("/benchmarks/gaia/import-text")
+    async def import_gaia_text(split: str = Query(default="all")) -> dict[str, Any]:
+        if split not in {"all", "validation", "test"}:
+            raise HTTPException(422, "split must be all, validation, or test")
+        try:
+            counts = await import_gaia_text_tasks(benchmarks, split=split)
+        except Exception as error:  # noqa: BLE001 - surface upstream/network errors
+            raise HTTPException(502, f"GAIA import failed: {error}") from error
+        return {
+            "benchmark_id": "gaia",
+            "task_count": sum(counts.values()),
+            "splits": counts,
+        }
 
     @app.post("/benchmarks/{benchmark_id}/runs", status_code=202)
     async def create_benchmark_runs(
