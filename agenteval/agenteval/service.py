@@ -174,11 +174,14 @@ class EvaluationService:
                             log_dir=self.settings.data_dir / "inspect-logs",
                             target=target,
                         )
-                    except ImportError:
+                    except Exception as error:  # noqa: BLE001 - fallback to native
                         # Packaged builds may omit an Inspect AI submodule
                         # (e.g. inspect_ai._display). The native runners use the
                         # same deterministic scorer and keep evaluation usable.
-                        run = await self._run_native(task, target)
+                        if isinstance(error, ImportError) or "inspect_ai" in str(error):
+                            run = await self._run_native(task, target)
+                        else:
+                            raise
                 else:
                     if target.kind != "opentalos":
                         raise RuntimeError(
