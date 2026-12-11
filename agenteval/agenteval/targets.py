@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import shutil
+from pathlib import Path
 from typing import Any
 
 
@@ -31,6 +33,9 @@ def _auto_command(target_id: str) -> list[str] | None:
     path = shutil.which(executable)
     if not path:
         return None
+    if target_id == "pi":
+        args = _pi_model_args()
+        return [path, "-p", *args, "{prompt}"]
     if target_id == "codex":
         # Capture only Codex's final message; the TUI/banner output is noise
         # for the evaluation reply scorer.
@@ -44,6 +49,41 @@ def _auto_command(target_id: str) -> list[str] | None:
         )
         return ["sh", "-c", script, "codex-eval", "{prompt}"]
     return [path, "-p", "{prompt}"]
+
+
+def _pi_model_args() -> list[str]:
+    """Prefer Pi's configured DeepSeek provider over whatever model is default.
+
+    Pi's default model may be an OpenAI account with exhausted credits; the
+    evaluation machine already has a DeepSeek provider configured, and using
+    it keeps Pi on the same model family as the other targets.
+    """
+    root = Path(os.environ.get("PI_CODING_AGENT_DIR", "~/.pi/agent")).expanduser()
+    path = root / "models.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    providers = payload.get("providers") if isinstance(payload, dict) else None
+    if not isinstance(providers, dict):
+        return []
+    for provider_id, provider in providers.items():
+        if not isinstance(provider, dict):
+            continue
+        base_url = str(provider.get("baseUrl") or "").lower()
+        models = provider.get("models") if isinstance(provider.get("models"), list) else []
+        if "deepseek" not in provider_id.lower() and "deepseek" not in base_url:
+            continue
+        model_ids = [
+            str(model.get("id"))
+            for model in models
+            if isinstance(model, dict) and model.get("id")
+        ]
+        if not model_ids:
+            continue
+        model_id = "deepseek-flash" if "deepseek-flash" in model_ids else model_ids[0]
+        return ["--provider", str(provider_id), "--model", model_id]
+    return []
 
 
 def target_catalog() -> list[dict[str, Any]]:
