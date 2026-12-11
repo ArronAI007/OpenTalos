@@ -66,7 +66,7 @@ class ReActAgent(Agent):
         system_prompt: str | None = None,
         settings: RuntimeSettings | None = None,
         tool_registry: ToolRegistry | None = None,
-        max_steps: int = 6,
+        max_steps: int = 16,
         context_config: AssemblyConfig | None = None,
         min_retain_turns: int = 10,
         trace_dir: str | None = None,
