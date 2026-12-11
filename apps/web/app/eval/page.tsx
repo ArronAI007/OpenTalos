@@ -510,6 +510,56 @@ function EvaluationCenterPage({
     }
   };
 
+  const handleInstallSample = async () => {
+    if (!selectedBenchmark) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const sample: AgentEvalTask = {
+        schema_version: 1,
+        id: `sample-${selectedBenchmark.id}`,
+        name: `${selectedBenchmark.name} 示例任务`,
+        description: "仅用于验证评估流程，不代表官方 Benchmark 结果。",
+        turns: [
+          {
+            content:
+              "请原样回复 OPEN-TALOS-EVAL-OK，不要添加任何其他内容。",
+          },
+        ],
+        agent_id: null,
+        timeout_seconds: 120,
+        expected_reply: {
+          contains: ["OPEN-TALOS-EVAL-OK"],
+          not_contains: [],
+          case_sensitive: true,
+        },
+        expected_tools: {
+          required_tools: [],
+          forbidden_tools: [],
+          max_calls: 0,
+          max_failures: 0,
+        },
+        workspace: {},
+        final_state: {},
+        metadata: { source: "web-sample", evaluation_set: "sample" },
+      };
+      const installed = await installAgentEvalBenchmarkTasks(
+        selectedBenchmark.id,
+        [sample]
+      );
+      await refreshBenchmarks();
+      await refreshLeaderboard(selectedBenchmark.id);
+      setNotice(
+        `已安装 ${installed.task_count} 个示例任务；官方评估请导入官方 EvalTask JSONL`
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "示例任务安装失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleRun = async () => {
     if (!selectedTargets.length) {
       setError("请至少选择一个可用的 Agent");
@@ -688,6 +738,14 @@ function EvaluationCenterPage({
                   <p className="text-xs text-text-secondary">
                     {selectedBenchmark.scoring}
                   </p>
+                  {!selectedBenchmark.installed && (
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                      <p>该评估集还没有任务数据，导入后才能运行。</p>
+                      <p className="mt-1">
+                        可以导入官方归一化 JSONL，或先安装一个示例任务验证流程。
+                      </p>
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center gap-3 text-xs">
                     <a
                       href={selectedBenchmark.source_url}
@@ -709,6 +767,16 @@ function EvaluationCenterPage({
                         }}
                       />
                     </label>
+                    {!selectedBenchmark.installed && (
+                      <button
+                        type="button"
+                        onClick={() => void handleInstallSample()}
+                        disabled={busy}
+                        className="rounded-lg border border-border px-3 py-1.5 hover:bg-sidebar disabled:opacity-40"
+                      >
+                        安装示例任务
+                      </button>
+                    )}
                     <label>
                       本次任务数
                       <input
