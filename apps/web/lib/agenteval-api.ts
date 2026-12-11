@@ -94,6 +94,17 @@ export interface AgentEvalLeaderboardEntry {
   last_run_at: string | null;
 }
 
+export interface AgentEvalFailure {
+  task_id: string;
+  task_name: string | null;
+  status: string;
+  error: string | null;
+  reason: string;
+  reply: string | null;
+  latency_ms: number;
+  ended_at: string | null;
+}
+
 export interface AgentEvalToolCall {
   turn_index: number;
   call_id: string | null;
@@ -315,6 +326,21 @@ export async function importGaiaTextTasks(
     `${AGENTEVAL_URL}/benchmarks/gaia/import-text?split=${encodeURIComponent(split)}`,
     { method: "POST" }
   );
+}
+
+export async function getAgentEvalFailures(
+  benchmarkId: string,
+  target: AgentEvalTarget
+): Promise<AgentEvalFailure[]> {
+  const params = new URLSearchParams({
+    target_kind: target.kind,
+    target_id: target.target_id,
+  });
+  if (target.agent_id) params.set("agent_id", target.agent_id);
+  return fetchJson<{ failures: AgentEvalFailure[] }>(
+    `${AGENTEVAL_URL}/benchmarks/${encodeURIComponent(benchmarkId)}/failures?${params.toString()}`,
+    { cache: "no-store" }
+  ).then((data) => data.failures);
 }
 
 export async function deleteAgentEvalLeaderboardEntry(

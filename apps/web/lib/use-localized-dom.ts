@@ -375,6 +375,10 @@ const EN: Record<string, string> = {
   "周六": "Saturday",
   "周日": "Sunday",
   "失败": "Failed",
+  "失败原因": "Failure reason",
+  "失败原因加载失败": "Could not load failure reasons",
+  "查看回复": "View reply",
+  "没有失败案例。": "No failed cases.",
   "导出 CSV": "Export CSV",
   "导出失败": "Export failed",
   "已确认": "Confirmed",
@@ -1771,6 +1775,8 @@ const PATTERNS: Array<[RegExp, string]> = [
   [/^(\d+) 个 Episode$/, "$1 episodes"],
   [/^已删除 (\d+) 条评估结果$/, "Deleted $1 evaluation results"],
   [/^已加载 GAIA 纯文本数据 (\d+) 条（validation (\d+) · test (\d+)）$/, "Loaded $1 text-only GAIA tasks (validation $2 · test $3)"],
+  [/^查看 (\d+) 条$/, "View $1"],
+
 
 
   [/^(\d+) 运行中 · (\d+) 完成$/, "$1 running · $2 completed"],

@@ -21,7 +21,7 @@ from .gaia import import_gaia_text_tasks
 from .client import OpenTalosClient
 from .domain import EvalRun, EvalTask, EvaluationTarget
 from .external_runner import ExternalAgentRunner
-from .leaderboard import build_leaderboard
+from .leaderboard import _run_passed, build_leaderboard, latest_target_runs
 from .runner import EvalRunner
 from .runner import write_report
 from .service_store import EvalServiceStore
@@ -312,6 +312,65 @@ def create_app(
             entry["benchmark_id"] = benchmark_id
             entry["benchmark_name"] = listing.name
         return {"benchmark_id": benchmark_id, "leaderboard": leaderboard}
+
+    @app.get("/benchmarks/{benchmark_id}/failures")
+    async def benchmark_failures(
+        benchmark_id: str,
+        target_kind: str = Query(...),
+        target_id: str = Query(...),
+        agent_id: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        try:
+            benchmarks.get(benchmark_id)
+        except KeyError as error:
+            raise HTTPException(404, "benchmark not found") from error
+        runs = latest_target_runs(
+            evaluation.store.list_benchmark_runs(benchmark_id),
+            target_kind=target_kind,
+            target_id=target_id,
+            agent_id=agent_id,
+        )
+        failures = []
+        for run in runs:
+            if _run_passed(run.get("status", ""), run.get("result")):
+                continue
+            report = run.get("result") if isinstance(run.get("result"), dict) else {}
+            result = report.get("result") if isinstance(report.get("result"), dict) else {}
+            reply_score = report.get("score") if isinstance(report.get("score"), dict) else {}
+            tool_score = report.get("tool_score") if isinstance(report.get("tool_score"), dict) else {}
+            final_score = report.get("final_state_score") if isinstance(report.get("final_state_score"), dict) else {}
+            reasons: list[str] = []
+            if run.get("status") != "completed":
+                reasons.append(str(run.get("error") or result.get("error") or "运行失败"))
+            if reply_score.get("missing"):
+                reasons.append("回复缺少：" + "、".join(map(str, reply_score["missing"])))
+            if reply_score.get("forbidden"):
+                reasons.append("回复包含禁止内容：" + "、".join(map(str, reply_score["forbidden"])))
+            if tool_score.get("missing"):
+                reasons.append("缺少工具调用：" + "、".join(map(str, tool_score["missing"])))
+            if tool_score.get("max_calls_exceeded"):
+                reasons.append("工具调用次数超限")
+            if tool_score.get("max_failures_exceeded"):
+                reasons.append("工具失败次数超限")
+            checks = final_score.get("checks") if isinstance(final_score.get("checks"), list) else []
+            failed_checks = [item for item in checks if isinstance(item, dict) and not item.get("passed")]
+            if failed_checks:
+                reasons.append("终态断言失败：" + "、".join(str(item.get("target")) for item in failed_checks))
+            if not reasons:
+                reasons.append("评分未通过")
+            failures.append(
+                {
+                    "task_id": run["task_id"],
+                    "task_name": run.get("task_name"),
+                    "status": run.get("status"),
+                    "error": run.get("error") or result.get("error"),
+                    "reason": "；".join(reasons),
+                    "reply": result.get("reply"),
+                    "latency_ms": result.get("latency_ms"),
+                    "ended_at": run.get("ended_at") or run.get("created_at"),
+                }
+            )
+        return {"benchmark_id": benchmark_id, "failures": failures}
 
     @app.delete("/benchmarks/{benchmark_id}/results")
     async def delete_benchmark_result(

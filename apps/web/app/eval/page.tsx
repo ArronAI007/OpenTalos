@@ -13,6 +13,7 @@ import {
   deleteAgentEvalLeaderboardEntry,
   deleteAgentEvalTask,
   getAgentEvalCapabilities,
+  getAgentEvalFailures,
   getAgentEvalLeaderboard,
   getAgentEvalReport,
   getAgentEvalRun,
@@ -24,6 +25,7 @@ import {
   listAgentEvalTargets,
   type AgentEvalBenchmark,
   type AgentEvalCapabilities,
+  type AgentEvalFailure,
   type AgentEvalLeaderboardEntry,
   type AgentEvalReport,
   type AgentEvalRunSummary,
@@ -309,6 +311,10 @@ function EvaluationCenterPage({
   const [leaderboard, setLeaderboard] = useState<AgentEvalLeaderboardEntry[]>(
     []
   );
+  const [failureEntry, setFailureEntry] =
+    useState<AgentEvalLeaderboardEntry | null>(null);
+  const [failures, setFailures] = useState<AgentEvalFailure[]>([]);
+  const [failureBusy, setFailureBusy] = useState(false);
   const [limit, setLimit] = useState("20");
   const [customAgentId, setCustomAgentId] = useState("custom-agent");
   const [customCommand, setCustomCommand] = useState("[]");
@@ -606,6 +612,20 @@ function EvaluationCenterPage({
       setError(reason instanceof Error ? reason.message : "GAIA 数据加载失败");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const openFailures = async (entry: AgentEvalLeaderboardEntry) => {
+    if (!selectedBenchmark) return;
+    setFailureEntry(entry);
+    setFailures([]);
+    setFailureBusy(true);
+    try {
+      setFailures(await getAgentEvalFailures(selectedBenchmark.id, entry.target));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "失败原因加载失败");
+    } finally {
+      setFailureBusy(false);
     }
   };
 
@@ -1011,6 +1031,7 @@ function EvaluationCenterPage({
                   <th className="py-2 pr-3">数据条数</th>
                   <th className="py-2 pr-3">成功</th>
                   <th className="py-2 pr-3">失败</th>
+                  <th className="py-2 pr-3">失败原因</th>
                   <th className="py-2 pr-3">通过率</th>
                   <th className="py-2 pr-3">平均耗时</th>
                   <th className="py-2 pr-3">Token</th>
@@ -1038,6 +1059,19 @@ function EvaluationCenterPage({
                     <td className="py-3 pr-3 tabular-nums">{entry.runs}</td>
                     <td className="py-3 pr-3 tabular-nums text-emerald-700">{entry.passed}</td>
                     <td className="py-3 pr-3 tabular-nums text-red-600">{entry.failed}</td>
+                    <td className="py-3 pr-3">
+                      {entry.failed > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => void openFailures(entry)}
+                          className="rounded-md border border-border px-2 py-1 text-xs hover:bg-sidebar"
+                        >
+                          查看 {entry.failed} 条
+                        </button>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
                     <td className="py-3 pr-3 font-medium text-emerald-700">
                       {(entry.pass_rate * 100).toFixed(1)}%
                     </td>
@@ -1122,6 +1156,71 @@ function EvaluationCenterPage({
           </div>
         )}
       </div>
+      {failureEntry && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
+          <div
+            className="absolute inset-0 bg-black/50"
+            onClick={() => setFailureEntry(null)}
+            aria-hidden="true"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="失败原因"
+            className="relative z-10 flex max-h-[80vh] w-full max-w-2xl flex-col rounded-2xl bg-surface p-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold">失败原因</h2>
+                <p className="mt-0.5 text-xs text-text-secondary">
+                  {failureEntry.target.label || failureEntry.target.target_id} ·{" "}
+                  {selectedBenchmark?.name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFailureEntry(null)}
+                aria-label="关闭"
+                className="rounded-lg px-2 py-1 text-sm text-text-secondary hover:bg-sidebar"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto">
+              {failureBusy && <p className="py-6 text-center text-sm text-text-secondary">加载中…</p>}
+              {!failureBusy && failures.length === 0 && (
+                <p className="py-6 text-center text-sm text-text-secondary">没有失败案例。</p>
+              )}
+              {failures.map((failure) => (
+                <div key={failure.task_id} className="rounded-lg border border-border p-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="min-w-0 truncate font-medium">
+                      {failure.task_name || failure.task_id}
+                    </p>
+                    <span className="shrink-0 rounded bg-red-500/10 px-1.5 py-0.5 text-[10px] text-red-700">
+                      {failure.status}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-red-600">{failure.reason}</p>
+                  {failure.error && (
+                    <p className="mt-1 break-all font-mono text-[10px] text-text-secondary">
+                      {failure.error}
+                    </p>
+                  )}
+                  {failure.reply && (
+                    <details className="mt-2">
+                      <summary className="cursor-pointer text-xs text-text-secondary">查看回复</summary>
+                      <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-sidebar p-2 text-[11px]">
+                        {failure.reply}
+                      </pre>
+                    </details>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

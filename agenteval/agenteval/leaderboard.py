@@ -115,3 +115,29 @@ def _total_tokens(report: object) -> int:
         return 0
     value = usage.get("total_tokens")
     return int(value) if isinstance(value, (int, float)) else 0
+
+
+def latest_target_runs(
+    runs: list[dict[str, Any]],
+    *,
+    target_kind: str,
+    target_id: str,
+    agent_id: str | None = None,
+) -> list[dict[str, Any]]:
+    latest: dict[str, dict[str, Any]] = {}
+    for run in sorted(
+        runs,
+        key=lambda item: str(item.get("created_at") or ""),
+        reverse=True,
+    ):
+        target = run.get("target")
+        if not isinstance(target, dict):
+            target = {}
+        if (
+            str(target.get("kind") or "opentalos") != target_kind
+            or str(target.get("target_id") or "opentalos") != target_id
+            or (target.get("agent_id") or None) != (agent_id or None)
+        ):
+            continue
+        latest.setdefault(str(run["task_id"]), run)
+    return list(latest.values())
