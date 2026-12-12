@@ -271,6 +271,9 @@ def create_app(
         for listing in benchmarks.list():
             item = listing.model_dump(mode="json")
             source = dataset_source(listing.id)
+            # Single source of truth: the dataset registry decides what can be
+            # downloaded, not each catalog entry.
+            item["remote_dataset"] = source.dataset if source else None
             item["dataset_label"] = source.label if source else None
             item["dataset_mode"] = source.mode if source else None
             item["dataset_license"] = source.license if source else None
