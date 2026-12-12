@@ -273,7 +273,7 @@ def create_app(
             source = dataset_source(listing.id)
             # Single source of truth: the dataset registry decides what can be
             # downloaded, not each catalog entry.
-            item["remote_dataset"] = source.dataset if source else None
+            item["remote_dataset"] = source.locator if source else None
             item["dataset_label"] = source.label if source else None
             item["dataset_mode"] = source.mode if source else None
             item["dataset_license"] = source.license if source else None
@@ -447,14 +447,19 @@ def create_app(
         except KeyError as error:
             raise HTTPException(404, "benchmark not found") from error
         source = dataset_source(benchmark_id)
-        if source is None:
+        if source is None or source.locator is None:
             raise HTTPException(
                 422,
                 f"{spec.name} 没有可自动下载的公共数据源：{spec.install_hint}"
-                f"（官方来源：{spec.source_url}）",
+                f"（官方来源：{spec.source_url}）"
+                + (f" 说明：{source.note}" if source else ""),
             )
         try:
-            imported = await import_benchmark_dataset(benchmarks, benchmark_id)
+            imported = await import_benchmark_dataset(
+                benchmarks,
+                benchmark_id,
+                data_dir=evaluation.settings.data_dir,
+            )
         except Exception as error:  # noqa: BLE001 - surface upstream/network errors
             raise HTTPException(502, f"{spec.name} 下载失败: {error}") from error
         return {

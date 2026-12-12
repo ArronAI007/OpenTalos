@@ -634,7 +634,7 @@ async def test_download_dataset_only_fetches_the_selected_benchmark(
 
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         gaia = await client.post("/benchmarks/gaia/import-dataset")
-        manual = await client.post("/benchmarks/terminal-bench/import-dataset")
+        manual = await client.post("/benchmarks/osworld/import-dataset")
 
     assert gaia.status_code == 200
     assert gaia.json()["task_count"] == 5
@@ -734,7 +734,9 @@ def test_catalog_reports_the_dataset_source_of_each_benchmark(tmp_path: Path) ->
     by_id = {item["id"]: item for item in payload["benchmarks"]}
     assert by_id["gaia"]["dataset_mode"] == "scored"
     assert by_id["swe-bench"]["dataset_mode"] == "record"
-    assert by_id["terminal-bench"]["dataset_mode"] is None
-    # Manual benchmarks still explain where to get the data.
-    assert by_id["terminal-bench"]["dataset_note"]
+    assert by_id["terminal-bench"]["dataset_mode"] == "record"
+    assert by_id["terminal-bench"]["remote_dataset"].startswith("https://github.com/")
+    # Benchmarks whose official repo is unreachable still explain the situation.
+    assert by_id["osworld"]["remote_dataset"] is None
+    assert by_id["osworld"]["dataset_note"]
     asyncio.run(service.aclose())
