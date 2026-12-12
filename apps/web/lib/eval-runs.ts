@@ -30,3 +30,37 @@ export function batchSettled(
 ): boolean {
   return previousInFlight.size > 0 && nextInFlight.length === 0;
 }
+
+/**
+ * 按给定时间字段倒序（最新的在最上面），时间缺失 / 非法的行放到最后。
+ */
+export function sortByTimeDesc<T>(
+  rows: readonly T[],
+  getTime: (row: T) => string | null | undefined
+): T[] {
+  return [...rows].sort((left, right) => {
+    const a = sortableTime(getTime(left));
+    const b = sortableTime(getTime(right));
+    if (a === b) return 0;
+    // 没有时间的结果排在最下面，而不是被当成"最早"。
+    if (a === null) return 1;
+    if (b === null) return -1;
+    return b - a;
+  });
+}
+
+/**
+ * 评估结果按最近运行时间倒序展示。
+ * 排名列仍是通过率排名，两者是不同维度：这里只决定行的先后顺序。
+ */
+export function sortByRecentRun<
+  T extends { last_run_at: string | null | undefined },
+>(rows: readonly T[]): T[] {
+  return sortByTimeDesc(rows, (row) => row.last_run_at);
+}
+
+function sortableTime(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? null : parsed;
+}

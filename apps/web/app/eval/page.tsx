@@ -34,7 +34,13 @@ import {
   type AgentEvalTask,
   type AgentEvalTaskRecord,
 } from "@/lib/agenteval-api";
-import { batchSettled, isActiveRun, mergeActiveRuns } from "@/lib/eval-runs";
+import {
+  batchSettled,
+  isActiveRun,
+  mergeActiveRuns,
+  sortByRecentRun,
+  sortByTimeDesc,
+} from "@/lib/eval-runs";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { TrashIcon } from "@/components/ui/icons";
@@ -609,13 +615,15 @@ function EvaluationCenterPage({
       (target) => `${target.kind}:${target.target_id}:${target.agent_id ?? ""}`
     )
   );
-  const visibleLeaderboard = showSelectedOnly
-    ? leaderboard.filter((entry) =>
-        selectedTargetKeysSet.has(
-          `${entry.target.kind}:${entry.target.target_id}:${entry.target.agent_id ?? ""}`
+  const visibleLeaderboard = sortByRecentRun(
+    showSelectedOnly
+      ? leaderboard.filter((entry) =>
+          selectedTargetKeysSet.has(
+            `${entry.target.kind}:${entry.target.target_id}:${entry.target.agent_id ?? ""}`
+          )
         )
-      )
-    : leaderboard;
+      : leaderboard
+  );
   const installedCount = benchmarks.filter((item) => item.installed).length;
 
   const handleImport = async (file: File) => {
@@ -1164,7 +1172,7 @@ function EvaluationCenterPage({
             <h2 className="text-sm font-medium">3. 评估结果</h2>
             <p className="mt-1 text-xs text-text-secondary">
               {mode === "benchmark"
-                ? `${selectedBenchmark?.name ?? "Benchmark"} · 每个 Agent 仅采用每个任务的最新一次结果 · 历史结果默认永久保留`
+                ? `${selectedBenchmark?.name ?? "Benchmark"} · 按最近运行时间倒序 · 每个 Agent 仅采用每个任务的最新一次结果 · 历史结果默认永久保留`
                 : "自定义任务的运行状态与通过结果"}
             </p>
           </div>
@@ -1191,7 +1199,9 @@ function EvaluationCenterPage({
             <table className="w-full min-w-[1140px] text-left text-sm">
               <thead className="border-b border-border text-xs text-text-secondary">
                 <tr>
-                  <th className="py-2 pr-3">排名</th>
+                  <th className="py-2 pr-3" title="按通过率排名">
+                    排名
+                  </th>
                   <th className="py-2 pr-3">Agent</th>
                   <th className="py-2 pr-3">评估集</th>
                   <th className="py-2 pr-3">数据条数</th>
@@ -1202,7 +1212,9 @@ function EvaluationCenterPage({
                   <th className="py-2 pr-3">通过率</th>
                   <th className="py-2 pr-3">平均耗时</th>
                   <th className="py-2 pr-3">Token</th>
-                  <th className="py-2 pr-3">最近运行</th>
+                  <th className="py-2 pr-3" title="按最近运行时间倒序">
+                    最近运行 ↓
+                  </th>
                   <th className="py-2">操作</th>
                 </tr>
               </thead>
@@ -1284,18 +1296,24 @@ function EvaluationCenterPage({
           </p>
         ) : (
           <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[680px] text-left text-sm">
+            <table className="w-full min-w-[760px] text-left text-sm">
               <thead className="border-b border-border text-xs text-text-secondary">
                 <tr>
                   <th className="py-2 pr-3">任务</th>
                   <th className="py-2 pr-3">Agent</th>
                   <th className="py-2 pr-3">状态</th>
                   <th className="py-2 pr-3">结果</th>
-                  <th className="py-2">耗时</th>
+                  <th className="py-2 pr-3">耗时</th>
+                  <th className="py-2" title="按最近运行时间倒序">
+                    最近运行 ↓
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {customRuns.map((run) => {
+                {sortByTimeDesc(
+                  customRuns,
+                  (run) => run.ended_at ?? run.created_at
+                ).map((run) => {
                   const report = run.result;
                   const passed = Boolean(
                     run.status === "completed" &&
@@ -1324,6 +1342,9 @@ function EvaluationCenterPage({
                         {report
                           ? `${(report.result.latency_ms / 1000).toFixed(1)}s`
                           : "—"}
+                      </td>
+                      <td className="py-3 text-xs text-text-secondary">
+                        {formatTime(run.ended_at ?? run.created_at)}
                       </td>
                     </tr>
                   );

@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { batchSettled, isActiveRun, mergeActiveRuns } from "@/lib/eval-runs";
+import {
+  batchSettled,
+  isActiveRun,
+  mergeActiveRuns,
+  sortByRecentRun,
+  sortByTimeDesc,
+} from "@/lib/eval-runs";
 import type { AgentEvalRunSummary } from "@/lib/agenteval-api";
 
 function run(
@@ -89,5 +95,67 @@ describe("batchSettled", () => {
 
   test("does not fire on a page that never saw an active run", () => {
     expect(batchSettled(new Set(), [])).toBe(false);
+  });
+});
+
+describe("sortByRecentRun", () => {
+  const leaderboardRow = (label: string, lastRunAt: string | null) => ({
+    label,
+    last_run_at: lastRunAt,
+  });
+
+  test("puts the most recently evaluated agent first", () => {
+    const rows = [
+      leaderboardRow("opentalos", "2026-12-11T14:49:27"),
+      leaderboardRow("pi", "2026-12-12T01:03:30"),
+      leaderboardRow("codex", "2026-12-11T15:21:15"),
+    ];
+
+    expect(sortByRecentRun(rows).map((row) => row.label)).toEqual([
+      "pi",
+      "codex",
+      "opentalos",
+    ]);
+  });
+
+  test("keeps rows without a timestamp at the bottom", () => {
+    const rows = [
+      leaderboardRow("never", null),
+      leaderboardRow("old", "2026-12-01T00:00:00"),
+      leaderboardRow("recent", "2026-12-12T00:00:00"),
+    ];
+
+    expect(sortByRecentRun(rows).map((row) => row.label)).toEqual([
+      "recent",
+      "old",
+      "never",
+    ]);
+  });
+
+  test("does not mutate the input list", () => {
+    const rows = [
+      leaderboardRow("a", "2026-12-01T00:00:00"),
+      leaderboardRow("b", "2026-12-02T00:00:00"),
+    ];
+
+    sortByRecentRun(rows);
+
+    expect(rows.map((row) => row.label)).toEqual(["a", "b"]);
+  });
+});
+
+describe("sortByTimeDesc", () => {
+  test("sorts individual runs by their own timestamp field", () => {
+    const runs = [
+      { id: "a", at: "2026-12-11T10:00:00" },
+      { id: "b", at: "2026-12-12T09:30:00" },
+      { id: "c", at: "2026-12-11T18:00:00" },
+    ];
+
+    expect(sortByTimeDesc(runs, (run) => run.at).map((run) => run.id)).toEqual([
+      "b",
+      "c",
+      "a",
+    ]);
   });
 });
