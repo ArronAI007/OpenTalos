@@ -143,7 +143,13 @@ def _prepare_web(args: argparse.Namespace, resources: Path) -> None:
         )
         if not next_bin.is_file():
             raise SystemExit("Next.js executable is missing; install apps/web dependencies")
-        _run([next_bin, "build", "--webpack"], cwd=web_root)
+        _run(
+            [next_bin, "build", "--webpack"],
+            cwd=web_root,
+            # Baked into the bundle so a running server reports the build it was
+            # compiled from, not whatever version.json sits on disk now.
+            env={**os.environ, "NEXT_PUBLIC_OPENTALOS_VERSION": args.version},
+        )
         node_bin = shutil.which("node")
         if not node_bin:
             raise SystemExit("Node.js executable is missing; install Node.js")

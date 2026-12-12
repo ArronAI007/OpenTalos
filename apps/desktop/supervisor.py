@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -36,6 +37,7 @@ ProcessFactory = Callable[..., ProcessLike]
 HealthCheck = Callable[[str, bool], bool]
 IdentityCheck = Callable[[str], "dict[str, object] | None"]
 PortCheck = Callable[[str, int], bool]
+AssetsMatch = Callable[[str, Path], "bool | None"]
 
 # How many ports to scan when the configured web port is held by another build.
 WEB_PORT_SCAN_LIMIT = 20
@@ -200,6 +202,7 @@ def resolve_web_config(
     config: DesktopConfig,
     *,
     identity_check: IdentityCheck | None = None,
+    assets_match: AssetsMatch | None = None,
     port_is_free: PortCheck | None = None,
 ) -> DesktopConfig:
     """Move the web service off a port still held by another build.
@@ -214,10 +217,19 @@ def resolve_web_config(
         return config
     probe = identity_check or _http_identity
     payload = probe(f"{config.web_url}/api/version")
-    if not isinstance(payload, dict):
-        return config
-    served = str(payload.get("version") or "").strip()
-    if not served or served == expected:
+    served = (
+        str(payload.get("version") or "").strip()
+        if isinstance(payload, dict)
+        else ""
+    )
+    stale = bool(served) and served != expected
+    if not stale and (assets_match or _served_assets_match)(
+        config.web_url, _static_root(config)
+    ) is False:
+        # The listener answers with chunk names this build does not ship, e.g. a
+        # server left behind by a replaced install that reports no version.
+        stale = True
+    if not stale:
         return config
     is_free = port_is_free or _port_is_free
     for offset in range(1, WEB_PORT_SCAN_LIMIT + 1):
@@ -225,17 +237,43 @@ def resolve_web_config(
         if candidate > 65535:
             break
         if is_free(config.host, candidate):
+            served_label = served or "an older build"
             print(
-                f"OpenTalos: port {config.web_port} is served by version {served};"
+                f"OpenTalos: port {config.web_port} is served by {served_label};"
                 f" using {candidate} for this build ({expected}).",
                 file=sys.stderr,
             )
             return replace(config, web_port=candidate)
     raise ServiceStartError(
-        f"web port {config.web_port} is served by OpenTalos {served} and no free"
-        f" port was found in the next {WEB_PORT_SCAN_LIMIT}; stop the previous"
-        " install and start OpenTalos again."
+        f"web port {config.web_port} is served by {served or 'another build'} and"
+        f" no free port was found in the next {WEB_PORT_SCAN_LIMIT}; stop the"
+        " previous install and start OpenTalos again."
     )
+
+
+def _static_root(config: DesktopConfig) -> Path:
+    if config.frozen:
+        return config.resource_root / "runtime" / "web" / "apps" / "web" / ".next" / "static"
+    return config.root / "apps" / "web" / ".next" / "static"
+
+
+def _served_assets_match(web_url: str, static_root: Path) -> bool | None:
+    """Whether the page served on the port references chunks this build ships.
+
+    Returns None when the check cannot decide (no HTML, no chunk references).
+    """
+    try:
+        with urllib.request.urlopen(web_url, timeout=3) as response:
+            html = response.read().decode("utf-8", errors="replace")
+    except (OSError, ValueError, urllib.error.URLError):
+        return None
+    references = re.findall(r"/_next/static/([^\"'\\s>]+\.js)", html)
+    if not references:
+        return None
+    for relative in references:
+        if (static_root / relative).is_file():
+            return True
+    return False
 
 
 def _port_is_free(host: str, port: int) -> bool:

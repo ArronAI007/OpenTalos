@@ -176,6 +176,7 @@ def test_resolve_web_config_moves_off_a_stale_listener(tmp_path: Path) -> None:
     resolved = resolve_web_config(
         config,
         identity_check=lambda _url: {"version": "0.9.36"},
+        assets_match=lambda _url, _root: True,
         port_is_free=lambda _host, port: port == 3012,
     )
 
@@ -194,6 +195,7 @@ def test_resolve_web_config_keeps_a_listener_from_the_same_build(
     resolved = resolve_web_config(
         config,
         identity_check=lambda _url: {"version": "0.9.39"},
+        assets_match=lambda _url, _root: True,
         port_is_free=lambda _host, _port: True,
     )
 
@@ -206,6 +208,7 @@ def test_resolve_web_config_ignores_a_source_checkout(tmp_path: Path) -> None:
     resolved = resolve_web_config(
         config,
         identity_check=lambda _url: {"version": "0.9.36"},
+        assets_match=lambda _url, _root: True,
         port_is_free=lambda _host, _port: True,
     )
 
@@ -219,5 +222,36 @@ def test_resolve_web_config_reports_when_no_port_is_free(tmp_path: Path) -> None
         resolve_web_config(
             config,
             identity_check=lambda _url: {"version": "0.9.36"},
+            assets_match=lambda _url, _root: True,
             port_is_free=lambda _host, _port: False,
         )
+
+
+def test_resolve_web_config_moves_off_assets_this_build_does_not_ship(
+    tmp_path: Path,
+) -> None:
+    # A replaced install can leave a server behind that reports no version; the
+    # chunk names it serves give it away.
+    config = _versioned_config(tmp_path, "0.9.41")
+
+    resolved = resolve_web_config(
+        config,
+        identity_check=lambda _url: None,
+        assets_match=lambda _url, _root: False,
+        port_is_free=lambda _host, port: port == 3011,
+    )
+
+    assert resolved.web_port == 3011
+
+
+def test_resolve_web_config_keeps_a_matching_listener(tmp_path: Path) -> None:
+    config = _versioned_config(tmp_path, "0.9.41")
+
+    resolved = resolve_web_config(
+        config,
+        identity_check=lambda _url: None,
+        assets_match=lambda _url, _root: True,
+        port_is_free=lambda _host, _port: True,
+    )
+
+    assert resolved.web_port == config.web_port
