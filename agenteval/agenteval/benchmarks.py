@@ -38,6 +38,9 @@ class BenchmarkSpec(BaseModel):
     target_kinds: list[Literal["opentalos", "external"]] = Field(
         default_factory=lambda: ["opentalos", "external"]
     )
+    # Public dataset this service can fetch on demand. ``None`` means the
+    # official corpus must be converted and imported locally.
+    remote_dataset: str | None = None
 
 
 class BenchmarkListing(BenchmarkSpec):
@@ -58,6 +61,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="文件与网络工具；官方数据访问需遵守数据集许可。",
         scoring="最终答案精确匹配；按 Level 1-3 分层报告。",
         install_hint="将官方数据适配为 EvalTask JSONL 后导入 validation 或 test 套件。",
+        remote_dataset="hf:gaia-text-only",
     ),
     BenchmarkSpec(
         id="swe-bench",

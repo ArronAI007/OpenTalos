@@ -615,3 +615,61 @@ async def test_failures_endpoint_labels_slow_runs_apart_from_wrong_ones(
     assert "预算 600s" in level_two["reason"]
 
     await service.aclose()
+
+
+async def test_download_dataset_only_fetches_the_selected_benchmark(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    async def fake_import(catalog, *, split: str = "all"):
+        calls.append(f"gaia:{split}")
+        return {"validation": 2, "test": 3}
+
+    monkeypatch.setattr("agenteval.service.import_gaia_text_tasks", fake_import)
+    service = _service(tmp_path)
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        gaia = await client.post("/benchmarks/gaia/import-dataset")
+        swe = await client.post("/benchmarks/swe-bench/import-dataset")
+
+    assert gaia.status_code == 200
+    assert gaia.json()["task_count"] == 5
+    assert gaia.json()["splits"] == {"validation": 2, "test": 3}
+    # Only the selected catalog was fetched.
+    assert calls == ["gaia:all"]
+
+    # Catalogs without a public remote source ask for a normalized JSONL import.
+    assert swe.status_code == 422
+    assert "没有可自动下载的公共数据源" in swe.json()["detail"]
+
+    await service.aclose()
+
+
+async def test_benchmark_runs_accept_the_full_task_count_as_limit(
+    tmp_path: Path,
+) -> None:
+    service = _service(tmp_path)
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+    tasks = [
+        {**_task(), "id": f"limit-{index}", "name": f"limit {index}"}
+        for index in range(3)
+    ]
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        await client.put("/benchmarks/gaia/tasks", json={"tasks": tasks})
+        created = await client.post(
+            "/benchmarks/gaia/runs",
+            json={"targets": [{"kind": "opentalos", "target_id": "opentalos"}], "limit": 3},
+        )
+        payload = created.json()
+        for run in payload["runs"]:
+            await service.wait(run["id"])
+
+    assert payload["task_count"] == 3
+
+    await service.aclose()

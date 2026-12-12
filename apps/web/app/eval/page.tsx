@@ -16,7 +16,7 @@ import {
   getAgentEvalFailures,
   getAgentEvalLeaderboard,
   getAgentEvalReport,
-  importGaiaTextTasks,
+  importBenchmarkDataset,
   installAgentEvalBenchmarkTasks,
   listAgentEvalBenchmarks,
   listAgentEvalRuns,
@@ -65,6 +65,7 @@ const EMPTY_FINAL_STATE = JSON.stringify(
 );
 
 const BENCHMARK_STORAGE_KEY = "opentalos.eval.benchmark";
+const EVAL_LIMIT_STORAGE_KEY = "opentalos.eval.limit";
 const TARGETS_STORAGE_KEY = "opentalos.eval.targets";
 
 function readStoredString(key: string): string | null {
@@ -415,7 +416,8 @@ function EvaluationCenterPage({
     useState<AgentEvalFailureReport["summary"] | null>(null);
   const [failureBusy, setFailureBusy] = useState(false);
   const [showSelectedOnly, setShowSelectedOnly] = useState(false);
-  const [limit, setLimit] = useState("20");
+  const [limit, setLimit] = useState(() => readStoredString(EVAL_LIMIT_STORAGE_KEY) ?? "20");
+  const [runAllTasks, setRunAllTasks] = useState(false);
   const [customAgentId, setCustomAgentId] = useState("custom-agent");
   const [customCommand, setCustomCommand] = useState("[]");
   const [customName, setCustomName] = useState("");
@@ -439,6 +441,10 @@ function EvaluationCenterPage({
       writeStoredString(TARGETS_STORAGE_KEY, [...selectedTargetKeys].join(","));
     }
   }, [selectedTargetKeys]);
+
+  useEffect(() => {
+    if (limit.trim()) writeStoredString(EVAL_LIMIT_STORAGE_KEY, limit.trim());
+  }, [limit]);
 
   const refreshBenchmarks = useCallback(async () => {
     const [nextBenchmarks, nextTargets] = await Promise.all([
@@ -641,6 +647,16 @@ function EvaluationCenterPage({
   );
   const installedCount = benchmarks.filter((item) => item.installed).length;
 
+  // How many tasks of the selected benchmark this run will evaluate.
+  const plannedTaskCount = (() => {
+    const available = selectedBenchmark?.task_count ?? 0;
+    if (runAllTasks) return available;
+    const requested = Number(limit);
+    if (!Number.isFinite(requested) || requested < 1) return available || 1;
+    const clamped = Math.floor(requested);
+    return available ? Math.min(clamped, available) : clamped;
+  })();
+
   const handleImport = async (file: File) => {
     if (!selectedBenchmark) return;
     setBusy(true);
@@ -753,19 +769,26 @@ function EvaluationCenterPage({
     }
   };
 
-  const handleImportGaia = async () => {
+  const handleDownloadDataset = async () => {
+    if (!selectedBenchmark) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const result = await importGaiaTextTasks("all");
+      // Only the selected benchmark is downloaded; other catalogs are untouched.
+      const result = await importBenchmarkDataset(selectedBenchmark.id);
       await refreshBenchmarks();
-      await refreshLeaderboard("gaia");
+      await refreshLeaderboard(selectedBenchmark.id);
+      const splits = Object.entries(result.splits)
+        .map(([split, count]) => `${split} ${count}`)
+        .join(" · ");
       setNotice(
-        `已加载 GAIA 纯文本数据 ${result.task_count} 条（validation ${result.splits.validation ?? 0} · test ${result.splits.test ?? 0}）`
+        `已下载 ${selectedBenchmark.name} 全部数据 ${result.task_count} 条${splits ? `（${splits}）` : ""}`
       );
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "GAIA 数据加载失败");
+      setError(
+        reason instanceof Error ? reason.message : "数据集下载失败"
+      );
     } finally {
       setBusy(false);
     }
@@ -852,7 +875,7 @@ function EvaluationCenterPage({
       const response = await createAgentEvalBenchmarkRuns(
         selectedBenchmark.id,
         requestTargets,
-        Math.max(1, Number(limit) || 1)
+        plannedTaskCount
       );
       setActiveRuns(response.runs);
       setNotice(
@@ -1014,25 +1037,68 @@ function EvaluationCenterPage({
                         安装示例任务
                       </button>
                     )}
-                    {selectedBenchmark.id === "gaia" && (
+                    {selectedBenchmark.remote_dataset && (
                       <button
                         type="button"
-                        onClick={() => void handleImportGaia()}
+                        onClick={() => void handleDownloadDataset()}
                         disabled={busy}
                         className="rounded-lg border border-border px-3 py-1.5 hover:bg-sidebar disabled:opacity-40"
                       >
-                        加载 GAIA 全部数据
+                        下载 {selectedBenchmark.name} 全部数据
                       </button>
                     )}
-                    <label>
-                      本次任务数
-                      <input
-                        value={limit}
-                        onChange={(event) => setLimit(event.target.value)}
-                        inputMode="numeric"
-                        className="ml-2 w-20 rounded border border-border bg-surface px-2 py-1"
-                      />
-                    </label>
+                  </div>
+                  <div className="rounded-lg border border-border bg-sidebar/40 p-3">
+                    <div className="flex flex-wrap items-center gap-3 text-xs">
+                      <span className="font-medium">评估数据量</span>
+                      <label className="flex items-center gap-1.5">
+                        <input
+                          type="radio"
+                          name="eval-size"
+                          checked={!runAllTasks}
+                          onChange={() => setRunAllTasks(false)}
+                        />
+                        前
+                        <input
+                          value={limit}
+                          onChange={(event) => {
+                            setLimit(event.target.value);
+                            setRunAllTasks(false);
+                          }}
+                          onFocus={() => setRunAllTasks(false)}
+                          inputMode="numeric"
+                          aria-label="评估任务条数"
+                          className="w-16 rounded border border-border bg-surface px-2 py-1"
+                        />
+                        条
+                      </label>
+                      <label className="flex items-center gap-1.5">
+                        <input
+                          type="radio"
+                          name="eval-size"
+                          checked={runAllTasks}
+                          disabled={!selectedBenchmark.task_count}
+                          onChange={() => setRunAllTasks(true)}
+                        />
+                        全部 {selectedBenchmark.task_count} 条
+                      </label>
+                      {selectedBenchmark.task_count > 0 && (
+                        <span className="text-text-secondary">
+                          将运行 {plannedTaskCount} 个任务 ×{" "}
+                          {selectedTargets.length} 个 Agent ={" "}
+                          {plannedTaskCount * selectedTargets.length} 次评估
+                        </span>
+                      )}
+                    </div>
+                    {selectedBenchmark.task_count > 0 &&
+                      !runAllTasks &&
+                      plannedTaskCount < selectedBenchmark.task_count && (
+                        <p className="mt-1 text-[11px] text-text-secondary">
+                          仅评估前 {plannedTaskCount} 条，其余{" "}
+                          {selectedBenchmark.task_count - plannedTaskCount}{" "}
+                          条本次跳过。
+                        </p>
+                      )}
                   </div>
                 </div>
               )}

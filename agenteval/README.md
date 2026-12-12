@@ -97,6 +97,7 @@ GET  /targets
 GET  /benchmarks
 GET  /benchmarks/{benchmark_id}/tasks
 PUT  /benchmarks/{benchmark_id}/tasks
+POST /benchmarks/{benchmark_id}/import-dataset
 POST /benchmarks/{benchmark_id}/runs
 GET  /benchmarks/{benchmark_id}/leaderboard
 POST /evaluation-tasks
@@ -156,6 +157,17 @@ uv run opentalos-eval benchmarks install \
   --benchmark swe-bench \
   --dataset /data/swe-bench-verified/tasks.jsonl
 ```
+
+`POST /benchmarks/{benchmark_id}/import-dataset` downloads the public dataset of
+that one benchmark into its task set (currently GAIA, from the Hugging Face
+text-only mirror). Catalogs without a public remote source answer 422 with the
+import hint for that suite; nothing else is downloaded.
+
+A run only evaluates part of a task set. `POST /benchmarks/{benchmark_id}/runs`
+takes `limit` (how many tasks of the selected benchmark, newest-first order of
+the file) and the UI offers "前 N 条" or "全部 N 条"; the response reports the
+`task_count` actually queued. Runs are capped at 2000 evaluations per request
+(`task_count x targets`).
 
 Installed task sets are stored below
 `OPENTALOS_EVAL_DATA_DIR/benchmarks/<benchmark-id>/tasks.jsonl` and are synced

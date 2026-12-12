@@ -75,6 +75,8 @@ export interface AgentEvalBenchmark {
   environment: string;
   scoring: string;
   install_hint: string;
+  /** Public dataset the service can download on demand, null when local only. */
+  remote_dataset: string | null;
   target_kinds: Array<"opentalos" | "external">;
   installed: boolean;
   task_count: number;
@@ -357,6 +359,16 @@ export async function importGaiaTextTasks(
 ): Promise<{ task_count: number; splits: Record<string, number> }> {
   return fetchJson(
     `${AGENTEVAL_URL}/benchmarks/gaia/import-text?split=${encodeURIComponent(split)}`,
+    { method: "POST" }
+  );
+}
+
+/** Download the full public dataset of the selected benchmark only. */
+export async function importBenchmarkDataset(
+  benchmarkId: string
+): Promise<{ task_count: number; splits: Record<string, number> }> {
+  return fetchJson(
+    `${AGENTEVAL_URL}/benchmarks/${encodeURIComponent(benchmarkId)}/import-dataset`,
     { method: "POST" }
   );
 }

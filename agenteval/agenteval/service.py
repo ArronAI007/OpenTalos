@@ -80,7 +80,9 @@ class InstallBenchmarkTasksRequest(BaseModel):
 class BenchmarkRunRequest(BaseModel):
     targets: list[EvaluationTarget] = Field(min_length=1)
     task_ids: list[str] = Field(default_factory=list)
-    limit: int = Field(default=20, ge=1, le=1000)
+    # ``limit`` is how many tasks of the selected benchmark to evaluate; the UI
+    # sends the full task count when the operator picks "全部".
+    limit: int = Field(default=20, ge=1, le=5000)
 
 
 RunnerFactory = Callable[[OpenTalosClient], Any]
@@ -423,6 +425,31 @@ def create_app(
                     pass
         return {"deleted": len(deleted)}
 
+    @app.post("/benchmarks/{benchmark_id}/import-dataset")
+    async def import_benchmark_dataset(benchmark_id: str) -> dict[str, Any]:
+        """Download the public dataset of one benchmark, not every benchmark."""
+        try:
+            spec = benchmarks.get(benchmark_id)
+        except KeyError as error:
+            raise HTTPException(404, "benchmark not found") from error
+        if not spec.remote_dataset:
+            raise HTTPException(
+                422,
+                f"{spec.name} 没有可自动下载的公共数据源：{spec.install_hint}",
+            )
+        if spec.remote_dataset != "hf:gaia-text-only":
+            raise HTTPException(501, f"unsupported dataset source: {spec.remote_dataset}")
+        try:
+            counts = await import_gaia_text_tasks(benchmarks, split="all")
+        except Exception as error:  # noqa: BLE001 - surface upstream/network errors
+            raise HTTPException(502, f"{spec.name} 下载失败: {error}") from error
+        return {
+            "benchmark_id": benchmark_id,
+            "dataset": spec.remote_dataset,
+            "task_count": sum(counts.values()),
+            "splits": counts,
+        }
+
     @app.post("/benchmarks/gaia/import-text")
     async def import_gaia_text(split: str = Query(default="all")) -> dict[str, Any]:
         if split not in {"all", "validation", "test"}:
@@ -469,7 +496,11 @@ def create_app(
             tasks = tasks[: request.limit]
         targets = _deduplicate_targets(request.targets)
         if len(tasks) * len(targets) > 2000:
-            raise HTTPException(422, "benchmark run would exceed 2000 evaluations")
+            raise HTTPException(
+                422,
+                f"{len(tasks)} tasks x {len(targets)} agents exceeds the 2000"
+                " evaluation cap; reduce 评估数据量 or the number of agents",
+            )
         runs = [
             evaluation.create_run(task, target)
             for target in targets
