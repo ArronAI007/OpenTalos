@@ -22,6 +22,11 @@ from .domain import (
     ToolScore,
     now,
 )
+from .policy import (
+    resolve_timeout_seconds,
+    tool_evidence_required,
+)
+from .policy import is_gaia as _is_gaia_task
 from .workspace import Workspace
 
 
@@ -87,6 +92,7 @@ async def run_evaluation_task(
         or task.final_state.pages
     )
     benchmark_id = task.metadata.get("benchmark_id")
+    timeout_seconds = resolve_timeout_seconds(task, target)
     manifest = EvalRunManifest(
         task_id=task.id,
         task_name=task.name,
@@ -101,12 +107,13 @@ async def run_evaluation_task(
         model_name=model_name,
         turn_count=len(task.turns),
         workspace_enabled=workspace_enabled,
+        timeout_seconds=timeout_seconds,
     )
     with Workspace(task) as workspace:
         result = await execute(
             workspace,
             workspace.render_turns(),
-            task.timeout_seconds,
+            timeout_seconds,
         )
         final_state_score = await workspace.evaluate(
             task.final_state,
@@ -124,9 +131,7 @@ async def run_evaluation_task(
 
 
 def _gaia_task(task: EvalTask) -> bool:
-    return task.metadata.get("benchmark_id") == "gaia" or str(
-        task.metadata.get("source") or ""
-    ).startswith("hf:gaia")
+    return _is_gaia_task(task)
 
 
 def _normalize_answer(text: str, *, gaia: bool, case_sensitive: bool) -> str:
@@ -179,12 +184,15 @@ def score_tools(result: AgentTurnResult, task: EvalTask) -> ToolScore:
     max_failures_exceeded = (
         expectation.max_failures is not None and failure_count > expectation.max_failures
     )
+    verification_required = tool_evidence_required(task)
+    verification_missing = verification_required and call_count == 0
     return ToolScore(
         passed=(
             not missing
             and not forbidden
             and not max_calls_exceeded
             and not max_failures_exceeded
+            and not verification_missing
         ),
         missing=missing,
         forbidden=forbidden,
@@ -192,6 +200,8 @@ def score_tools(result: AgentTurnResult, task: EvalTask) -> ToolScore:
         failure_count=failure_count,
         max_calls_exceeded=max_calls_exceeded,
         max_failures_exceeded=max_failures_exceeded,
+        verification_required=verification_required,
+        verification_missing=verification_missing,
     )
 
 

@@ -86,6 +86,23 @@ def _pi_model_args() -> list[str]:
     return []
 
 
+def _preset_timeout(target_id: str) -> float | None:
+    """Optional per-preset budget, e.g. ``AGENTEVAL_EXTERNAL_PI_TIMEOUT=900``.
+
+    Unset means "use the task budget (level-aware for GAIA)", so a slow CLI
+    agent is never compared against a hard-coded guess about its speed.
+    """
+    env_name = f"AGENTEVAL_EXTERNAL_{target_id.upper().replace('-', '_')}_TIMEOUT"
+    raw = os.environ.get(env_name, "").strip()
+    if not raw:
+        return None
+    try:
+        seconds = float(raw)
+    except ValueError:
+        return None
+    return seconds if 0 < seconds <= 3600 else None
+
+
 def target_catalog() -> list[dict[str, Any]]:
     targets: list[dict[str, Any]] = [
         {
@@ -95,6 +112,8 @@ def target_catalog() -> list[dict[str, Any]]:
             "available": True,
             "command": None,
             "agent_id": None,
+            "env_name": None,
+            "timeout_seconds": None,
         }
     ]
     for target_id, label, env_name in _EXTERNAL_PRESETS:
@@ -109,6 +128,7 @@ def target_catalog() -> list[dict[str, Any]]:
                 "command": command,
                 "env_name": env_name,
                 "agent_id": target_id,
+                "timeout_seconds": _preset_timeout(target_id),
             }
         )
     return targets

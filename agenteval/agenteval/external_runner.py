@@ -72,6 +72,10 @@ class ExternalAgentRunner:
             "OPENTALOS_EVAL_TARGET_ID": self.target.target_id,
         }
         process: asyncio.subprocess.Process | None = None
+        stdout_chunks: list[bytes] = []
+        stderr_chunks: list[bytes] = []
+        readers: list[asyncio.Task[None]] = []
+        timed_out = False
         try:
             process = await asyncio.create_subprocess_exec(
                 *command,
@@ -81,23 +85,23 @@ class ExternalAgentRunner:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                process.communicate(
-                    None if uses_prompt_argument else prompt.encode("utf-8")
-                ),
-                timeout=timeout_seconds,
-            )
+            # Streams are drained into buffers instead of being handed to
+            # ``communicate``: when the deadline hits, the bytes the target has
+            # already written are kept instead of being discarded with the task.
+            readers = [
+                asyncio.create_task(_drain(process.stdout, stdout_chunks)),
+                asyncio.create_task(_drain(process.stderr, stderr_chunks)),
+            ]
+            if not uses_prompt_argument and process.stdin is not None:
+                readers.append(
+                    asyncio.create_task(_feed(process.stdin, prompt.encode("utf-8")))
+                )
+            await asyncio.wait_for(process.wait(), timeout=timeout_seconds)
         except TimeoutError:
+            timed_out = True
             if process is not None and process.returncode is None:
                 process.kill()
                 await process.wait()
-            return AgentTurnResult(
-                task_id="",
-                session_id=f"external:{self.target.target_id}:{uuid4().hex}",
-                status="failed",
-                latency_ms=_elapsed_ms(started),
-                error=f"external Agent exceeded {timeout_seconds:g}s",
-            )
         except OSError as error:
             return AgentTurnResult(
                 task_id="",
@@ -106,10 +110,37 @@ class ExternalAgentRunner:
                 latency_ms=_elapsed_ms(started),
                 error=f"could not start external Agent: {error}",
             )
+        finally:
+            if readers:
+                await asyncio.gather(*readers, return_exceptions=True)
 
-        stdout = stdout_bytes.decode("utf-8", errors="replace").strip()
-        stderr = stderr_bytes.decode("utf-8", errors="replace").strip()
+        stdout = b"".join(stdout_chunks).decode("utf-8", errors="replace").strip()
+        stderr = b"".join(stderr_chunks).decode("utf-8", errors="replace").strip()
         assert process is not None
+        if timed_out:
+            # Keep whatever the target produced before the deadline: the reply
+            # is evidence even when the run cannot be scored as a pass.
+            return AgentTurnResult(
+                task_id="",
+                session_id=f"external:{self.target.target_id}:{uuid4().hex}",
+                reply=stdout or None,
+                status="failed",
+                latency_ms=_elapsed_ms(started),
+                turns=[
+                    TurnResult(
+                        index=0,
+                        instruction=prompt,
+                        reply=stdout or None,
+                        status="failed",
+                        latency_ms=_elapsed_ms(started),
+                        error=stderr or None,
+                        timed_out=True,
+                    )
+                ],
+                error=f"external Agent exceeded {timeout_seconds:g}s",
+                timed_out=True,
+            )
+
         completed = process.returncode == 0
         reply = stdout or (
             "external Agent completed successfully."
@@ -162,3 +193,32 @@ def _render_command(
 
 def _elapsed_ms(started: float) -> int:
     return int((time.monotonic() - started) * 1000)
+
+
+async def _drain(
+    stream: asyncio.StreamReader | None,
+    sink: list[bytes],
+) -> None:
+    if stream is None:
+        return
+    while True:
+        try:
+            chunk = await stream.read(65536)
+        except (ValueError, asyncio.CancelledError):
+            return
+        if not chunk:
+            return
+        sink.append(chunk)
+
+
+async def _feed(stream: asyncio.StreamWriter, payload: bytes) -> None:
+    try:
+        stream.write(payload)
+        await stream.drain()
+    except (BrokenPipeError, ConnectionResetError, RuntimeError, ValueError):
+        return
+    finally:
+        try:
+            stream.close()
+        except (BrokenPipeError, RuntimeError):
+            pass

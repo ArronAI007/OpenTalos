@@ -73,3 +73,64 @@ async def test_external_agent_failure_preserves_stderr() -> None:
     assert run.result.status == "failed"
     assert run.result.error == "boom"
     assert run.passed is False
+
+
+async def test_external_agent_timeout_keeps_the_partial_reply() -> None:
+    task = EvalTask.model_validate(
+        {
+            "id": "external-timeout",
+            "name": "external timeout",
+            "turns": [{"content": "think slowly"}],
+            "timeout_seconds": 1,
+        }
+    )
+    target = EvaluationTarget(
+        kind="external",
+        target_id="slow-agent",
+        command=[
+            sys.executable,
+            "-c",
+            (
+                "import sys,time; "
+                "sys.stdin.read(); "
+                "print('partial answer', flush=True); "
+                "time.sleep(30)"
+            ),
+        ],
+    )
+
+    run = await ExternalAgentRunner(target).run(task)
+
+    assert run.result.status == "failed"
+    assert run.result.timed_out is True
+    assert "exceeded 1s" in (run.result.error or "")
+    # The bytes written before the deadline survive instead of being dropped.
+    assert run.result.reply == "partial answer"
+    assert run.result.turns[0].timed_out is True
+
+
+async def test_external_agent_honours_a_per_target_timeout_override() -> None:
+    task = EvalTask.model_validate(
+        {
+            "id": "external-override",
+            "name": "external override",
+            "turns": [{"content": "hi"}],
+            "timeout_seconds": 1,
+        }
+    )
+    target = EvaluationTarget(
+        kind="external",
+        target_id="patient-agent",
+        timeout_seconds=30,
+        command=[
+            sys.executable,
+            "-c",
+            "import sys,time; sys.stdin.read(); time.sleep(2); print('SLOW-OK')",
+        ],
+    )
+
+    run = await ExternalAgentRunner(target).run(task)
+
+    assert run.manifest.timeout_seconds == 30
+    assert run.result.status == "completed"
+    assert run.result.reply == "SLOW-OK"

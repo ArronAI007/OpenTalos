@@ -21,7 +21,8 @@ from .gaia import import_gaia_text_tasks
 from .client import OpenTalosClient
 from .domain import EvalRun, EvalTask, EvaluationTarget
 from .external_runner import ExternalAgentRunner
-from .leaderboard import _run_passed, build_leaderboard, latest_target_runs
+from .leaderboard import build_leaderboard, latest_target_runs
+from .policy import classify_run, failure_label
 from .runner import EvalRunner
 from .runner import write_report
 from .service_store import EvalServiceStore
@@ -332,15 +333,27 @@ def create_app(
         )
         failures = []
         for run in runs:
-            if _run_passed(run.get("status", ""), run.get("result")):
-                continue
             report = run.get("result") if isinstance(run.get("result"), dict) else {}
+            kind = classify_run(str(run.get("status") or ""), report)
+            if kind == "passed":
+                continue
             result = report.get("result") if isinstance(report.get("result"), dict) else {}
             reply_score = report.get("score") if isinstance(report.get("score"), dict) else {}
             tool_score = report.get("tool_score") if isinstance(report.get("tool_score"), dict) else {}
             final_score = report.get("final_state_score") if isinstance(report.get("final_state_score"), dict) else {}
+            manifest = report.get("manifest") if isinstance(report.get("manifest"), dict) else {}
+            latency_ms = result.get("latency_ms")
             reasons: list[str] = []
-            if run.get("status") != "completed":
+            if kind == "timeout":
+                # Naming the failure mode keeps "too slow" out of the answer
+                # quality numbers.
+                budget = manifest.get("timeout_seconds")
+                suffix = f"（预算 {budget:g}s）" if isinstance(budget, (int, float)) else ""
+                reasons.append(
+                    f"超时{suffix}："
+                    + str(run.get("error") or result.get("error") or "未在预算内完成")
+                )
+            elif run.get("status") != "completed":
                 reasons.append(str(run.get("error") or result.get("error") or "运行失败"))
             if reply_score.get("missing"):
                 reasons.append("回复缺少：" + "、".join(map(str, reply_score["missing"])))
@@ -352,6 +365,8 @@ def create_app(
                 reasons.append("工具调用次数超限")
             if tool_score.get("max_failures_exceeded"):
                 reasons.append("工具失败次数超限")
+            if tool_score.get("verification_missing"):
+                reasons.append("未使用工具查证答案")
             checks = final_score.get("checks") if isinstance(final_score.get("checks"), list) else []
             failed_checks = [item for item in checks if isinstance(item, dict) and not item.get("passed")]
             if failed_checks:
@@ -363,14 +378,23 @@ def create_app(
                     "task_id": run["task_id"],
                     "task_name": run.get("task_name"),
                     "status": run.get("status"),
+                    "kind": kind,
+                    "kind_label": failure_label(kind),
+                    "timed_out": kind == "timeout",
+                    "timeout_seconds": manifest.get("timeout_seconds"),
                     "error": run.get("error") or result.get("error"),
                     "reason": "；".join(reasons),
                     "reply": result.get("reply"),
-                    "latency_ms": result.get("latency_ms"),
+                    "verification_missing": bool(tool_score.get("verification_missing")),
+                    "latency_ms": latency_ms,
                     "ended_at": run.get("ended_at") or run.get("created_at"),
                 }
             )
-        return {"benchmark_id": benchmark_id, "failures": failures}
+        return {
+            "benchmark_id": benchmark_id,
+            "failures": failures,
+            "summary": _failure_summary(failures),
+        }
 
     @app.delete("/benchmarks/{benchmark_id}/results")
     async def delete_benchmark_result(
@@ -526,6 +550,30 @@ def _deduplicate_targets(
             target,
         )
     return list(unique.values())
+
+
+def _failure_summary(failures: list[dict[str, Any]]) -> dict[str, Any]:
+    """Split failures by mode so latency and capability never get mixed up."""
+    counts = {"timeout": 0, "error": 0, "incorrect": 0}
+    for failure in failures:
+        kind = str(failure.get("kind") or "")
+        if kind in counts:
+            counts[kind] += 1
+    latencies = [
+        int(failure["latency_ms"])
+        for failure in failures
+        if isinstance(failure.get("latency_ms"), (int, float))
+    ]
+    return {
+        "total": len(failures),
+        "timeouts": counts["timeout"],
+        "errors": counts["error"],
+        "incorrect": counts["incorrect"],
+        "unverified": sum(
+            1 for failure in failures if failure.get("verification_missing")
+        ),
+        "avg_latency_ms": round(sum(latencies) / len(latencies), 1) if latencies else 0.0,
+    }
 
 
 app = create_app()

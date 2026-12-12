@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .policy import classify_run
+
 
 def build_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     latest: dict[tuple[str, str, str, str], dict[str, Any]] = {}
@@ -42,7 +44,11 @@ def build_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "runs": 0,
                 "passed": 0,
                 "failed": 0,
+                "timeouts": 0,
+                "incorrect": 0,
+                "errors": 0,
                 "pass_rate": 0.0,
+                "timeout_rate": 0.0,
                 "avg_latency_ms": 0.0,
                 "total_tokens": 0,
                 "last_run_at": None,
@@ -51,11 +57,17 @@ def build_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         )
         group["runs"] += 1
         report = run.get("result")
-        passed = _run_passed(run["status"], report)
-        if passed:
+        kind = classify_run(str(run.get("status") or ""), report)
+        if kind == "passed":
             group["passed"] += 1
         else:
             group["failed"] += 1
+            if kind == "timeout":
+                group["timeouts"] += 1
+            elif kind == "error":
+                group["errors"] += 1
+            else:
+                group["incorrect"] += 1
         latency = _latency_ms(report)
         group["_latency_total"] += latency
         group["total_tokens"] += _total_tokens(report)
@@ -76,22 +88,13 @@ def build_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for rank, item in enumerate(ordered, start=1):
         item["rank"] = rank
         item["pass_rate"] = round(item["passed"] / item["runs"], 4)
+        item["timeout_rate"] = round(item["timeouts"] / item["runs"], 4)
         item["avg_latency_ms"] = round(
             item["_latency_total"] / item["runs"],
             1,
         )
         item.pop("_latency_total", None)
     return ordered
-
-
-def _run_passed(status: str, report: object) -> bool:
-    if status != "completed" or not isinstance(report, dict):
-        return False
-    return all(
-        isinstance(report.get(key), dict)
-        and bool(report[key].get("passed"))
-        for key in ("score", "tool_score", "final_state_score")
-    )
 
 
 def _latency_ms(report: object) -> int:

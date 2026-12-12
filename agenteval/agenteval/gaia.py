@@ -6,6 +6,7 @@ import httpx
 
 from .benchmarks import BenchmarkCatalog
 from .domain import EvalTask
+from .policy import GAIA_LEVEL_TIMEOUTS, DEFAULT_TIMEOUT_SECONDS
 
 _ROWS_URL = "https://datasets-server.huggingface.co/rows"
 _DATASET = "sayan1101/gaia_filtered_text_only"
@@ -26,7 +27,9 @@ def _task_from_row(split: str, row: dict) -> EvalTask | None:
             "name": f"GAIA {split} · Level {level} · {task_id[:8]}",
             "description": f"GAIA 2023 {split} text-only task",
             "turns": [{"content": question}],
-            "timeout_seconds": 300,
+            "timeout_seconds": GAIA_LEVEL_TIMEOUTS.get(
+                level.strip(), DEFAULT_TIMEOUT_SECONDS
+            ),
             "expected_reply": {
                 "contains": [answer],
                 "not_contains": [],
@@ -46,6 +49,9 @@ def _task_from_row(split: str, row: dict) -> EvalTask | None:
                 "split": split,
                 "level": level,
                 "task_id": task_id,
+                "answer_policy": "verify-with-tools"
+                if level.strip() == "1"
+                else "answer-directly",
             },
         }
     )

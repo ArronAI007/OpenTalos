@@ -2,8 +2,21 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agenteval.domain import AgentTurnResult, EvalTask, ToolCallSummary, TurnResult
-from agenteval.runner import EvalRunner, load_report, score_reply, score_tools, write_report
+from agenteval.domain import (
+    AgentTurnResult,
+    EvalTask,
+    EvaluationTarget,
+    ToolCallSummary,
+    TurnResult,
+)
+from agenteval.runner import (
+    EvalRunner,
+    load_report,
+    score_reply,
+    score_run,
+    score_tools,
+    write_report,
+)
 
 
 class FakeClient:
@@ -173,3 +186,134 @@ def test_gaia_scoring_normalizes_case_dashes_and_markdown() -> None:
         }
     )
     assert score_reply("Backtick (`)", backtick, completed=True).passed is True
+
+
+def _gaia_level_one_task() -> EvalTask:
+    return EvalTask.model_validate(
+        {
+            "id": "gaia-level-1",
+            "name": "GAIA validation · Level 1",
+            "turns": [{"content": "How many players were on the field?"}],
+            "timeout_seconds": 300,
+            "expected_reply": {"contains": ["3"], "case_sensitive": True},
+            "metadata": {
+                "benchmark_id": "gaia",
+                "source": "hf:gaia-text-only",
+                "level": "1",
+            },
+        }
+    )
+
+
+class RecordingClient:
+    """Minimal client that records the prompt and the resolved budget."""
+
+    base_url = "http://opentalos.test"
+
+    def __init__(self) -> None:
+        self.turns: list[str] = []
+        self.timeout_seconds: float | None = None
+
+    async def model_name(self) -> str:
+        return "mock-model"
+
+    async def run_turns(self, turns: list[str], **kwargs) -> AgentTurnResult:
+        self.turns = list(turns)
+        self.timeout_seconds = kwargs["timeout_seconds"]
+        return AgentTurnResult(
+            task_id="task-1",
+            reply="3",
+            status="completed",
+            turns=[
+                TurnResult(
+                    index=index,
+                    instruction=turn,
+                    reply="3",
+                    status="completed",
+                )
+                for index, turn in enumerate(turns)
+            ],
+        )
+
+
+async def test_gaia_level_one_prompt_asks_for_a_verified_lookup() -> None:
+    client = RecordingClient()
+
+    await EvalRunner(client).run(_gaia_level_one_task())
+
+    assert client.turns[0].startswith("How many players were on the field?")
+    assert "tool call" in client.turns[0]
+
+
+async def test_gaia_level_two_run_records_the_resolved_timeout() -> None:
+    task = _gaia_level_one_task()
+    task.metadata["level"] = "2"
+    client = RecordingClient()
+
+    run = await EvalRunner(client).run(task)
+
+    # The import wrote a flat 300s; the level floor raises it at run time.
+    assert run.manifest.timeout_seconds == 600
+    assert client.timeout_seconds == 600
+
+
+async def test_external_target_timeout_override_reaches_the_report() -> None:
+    task = _gaia_level_one_task()
+    task.metadata["level"] = "3"
+    client = RecordingClient()
+    target = EvaluationTarget(
+        kind="opentalos",
+        target_id="opentalos",
+        timeout_seconds=1200,
+    )
+
+    run = await EvalRunner(client, target=target).run(task)
+
+    assert run.manifest.timeout_seconds == 1200
+    assert client.timeout_seconds == 1200
+
+
+def test_score_tools_flags_unverified_answers_without_failing_by_default(
+    monkeypatch,
+) -> None:
+    monkeypatch.delenv("AGENTEVAL_REQUIRE_TOOL_EVIDENCE", raising=False)
+    task = _gaia_level_one_task()
+    result = AgentTurnResult(task_id="task-1", status="completed", reply="3")
+
+    diagnostic = score_tools(result, task)
+
+    assert diagnostic.verification_required is False
+    assert diagnostic.verification_missing is False
+    assert diagnostic.passed is True
+
+    monkeypatch.setenv("AGENTEVAL_REQUIRE_TOOL_EVIDENCE", "1")
+    enforced = score_tools(result, task)
+
+    assert enforced.verification_required is True
+    assert enforced.verification_missing is True
+    assert enforced.passed is False
+
+
+def test_timed_out_run_keeps_its_partial_reply_for_the_report() -> None:
+    task = _gaia_level_one_task()
+    result = AgentTurnResult(
+        task_id="task-1",
+        status="failed",
+        reply="partial reasoning",
+        error="external Agent exceeded 300s",
+        timed_out=True,
+        turns=[
+            TurnResult(
+                index=0,
+                instruction="q",
+                reply="partial reasoning",
+                status="failed",
+                timed_out=True,
+            )
+        ],
+    )
+
+    reply_score, _ = score_run(task, result)
+
+    assert reply_score.passed is False
+    assert result.reply == "partial reasoning"

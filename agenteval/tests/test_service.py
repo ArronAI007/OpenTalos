@@ -498,3 +498,120 @@ def test_store_marks_incomplete_runs_failed_after_restart(tmp_path: Path) -> Non
     assert recovered is not None
     assert recovered["status"] == "failed"
     assert "service restarted" in recovered["error"]
+
+
+class _MisbehavingRunner:
+    """One wrong answer, two timeouts over the same GAIA task set."""
+
+    def __init__(self, task: EvalTask) -> None:
+        self.task = task
+
+    async def run(self, task: EvalTask) -> EvalRun:
+        if task.metadata.get("level") == "1":
+            return EvalRun(
+                manifest=EvalRunManifest(
+                    task_id=task.id,
+                    task_name=task.name,
+                    task_schema_version=task.schema_version,
+                    base_url="http://opentalos.test",
+                    timeout_seconds=300,
+                ),
+                result=AgentTurnResult(
+                    task_id="task-1",
+                    reply="**100**",
+                    status="completed",
+                    latency_ms=41_000,
+                ),
+                score=ReplyScore(passed=False, missing=["3"]),
+                tool_score=ToolScore(
+                    passed=True,
+                    verification_required=True,
+                    verification_missing=True,
+                ),
+            )
+        return EvalRun(
+            manifest=EvalRunManifest(
+                task_id=task.id,
+                task_name=task.name,
+                task_schema_version=task.schema_version,
+                base_url="external://pi",
+                target_kind="external",
+                target_id="pi",
+                timeout_seconds=600,
+            ),
+            result=AgentTurnResult(
+                task_id="",
+                status="failed",
+                latency_ms=600_000,
+                error="external Agent exceeded 600s",
+                timed_out=True,
+            ),
+            score=ReplyScore(passed=False),
+        )
+
+
+async def test_failures_endpoint_labels_slow_runs_apart_from_wrong_ones(
+    tmp_path: Path,
+) -> None:
+    settings = ServiceSettings(
+        base_url="http://opentalos.test",
+        data_dir=tmp_path / "data",
+        max_concurrency=1,
+    )
+    store = EvalServiceStore(settings.data_dir / "service.db")
+    service = EvaluationService(
+        settings,
+        store=store,
+        runner_factory=lambda _client: _MisbehavingRunner(EvalTask.model_validate(_task())),
+    )
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+    tasks = [
+        {
+            **_task(),
+            "id": "gaia-level-1",
+            "name": "GAIA validation · Level 1 · ec09fa32",
+            "metadata": {"benchmark_id": "gaia", "level": "1"},
+            "expected_reply": {"contains": ["3"], "case_sensitive": True},
+        },
+        {
+            **_task(),
+            "id": "gaia-level-2",
+            "name": "GAIA validation · Level 2 · 04a04a9b",
+            "metadata": {"benchmark_id": "gaia", "level": "2"},
+        },
+    ]
+    # Injected runner factories only work with OpenTalos targets; the point of
+    # this test is the failure labelling, not the transport.
+    target = {"kind": "opentalos", "target_id": "opentalos"}
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        await client.put("/benchmarks/gaia/tasks", json={"tasks": tasks})
+        created = await client.post(
+            "/benchmarks/gaia/runs",
+            json={"targets": [target], "limit": 2},
+        )
+        for run in created.json()["runs"]:
+            await service.wait(run["id"])
+        response = await client.get(
+            "/benchmarks/gaia/failures",
+            params={"target_kind": "opentalos", "target_id": "opentalos"},
+        )
+
+    payload = response.json()
+    kinds = {failure["task_id"]: failure["kind"] for failure in payload["failures"]}
+    assert kinds == {"gaia-level-1": "incorrect", "gaia-level-2": "timeout"}
+    assert payload["summary"]["timeouts"] == 1
+    assert payload["summary"]["incorrect"] == 1
+    assert payload["summary"]["unverified"] == 1
+    level_two = next(
+        failure
+        for failure in payload["failures"]
+        if failure["task_id"] == "gaia-level-2"
+    )
+    assert level_two["timed_out"] is True
+    assert level_two["kind_label"] == "超时"
+    assert "超时" in level_two["reason"]
+    assert "预算 600s" in level_two["reason"]
+
+    await service.aclose()

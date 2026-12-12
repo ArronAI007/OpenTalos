@@ -21,6 +21,7 @@ from .domain import (
     StateCheckResult,
     TaskTurn,
 )
+from .policy import prompt_directive
 
 
 class Workspace:
@@ -62,6 +63,11 @@ class Workspace:
             "{workspace}" in turn.content for turn in self.task.turns
         ):
             rendered[-1] += f"\n\nWorkspace path: {self.root}"
+        directive = prompt_directive(self.task)
+        if directive and directive not in rendered[-1]:
+            # Appended, never prepended: the original question stays first so
+            # the target still sees the task verbatim.
+            rendered[-1] += f"\n\n{directive}"
         return rendered
 
     async def evaluate(

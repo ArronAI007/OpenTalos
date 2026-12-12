@@ -148,6 +148,9 @@ class EvaluationTarget(BaseModel):
     agent_id: str | None = Field(default=None, max_length=128)
     command: list[str] | None = None
     env: dict[str, str] = Field(default_factory=dict)
+    # Per-target budget override: a fast target keeps the task default, a
+    # long-horizon target can buy more wall clock without patching the task.
+    timeout_seconds: float | None = Field(default=None, gt=0, le=3600)
 
     @model_validator(mode="after")
     def validate_external_target(self) -> "EvaluationTarget":
@@ -168,7 +171,7 @@ class EvalTask(BaseModel):
     description: str = ""
     turns: list[TaskTurn] = Field(min_length=1)
     agent_id: str | None = None
-    timeout_seconds: float = Field(default=120.0, gt=0, le=1800)
+    timeout_seconds: float = Field(default=120.0, gt=0, le=3600)
     expected_reply: ReplyExpectation = Field(default_factory=ReplyExpectation)
     expected_tools: ToolExpectation = Field(default_factory=ToolExpectation)
     workspace: WorkspaceConfig = Field(default_factory=WorkspaceConfig)
@@ -192,6 +195,7 @@ class TurnResult(BaseModel):
     usage: dict[str, Any] = Field(default_factory=dict)
     tool_calls: list[ToolCallSummary] = Field(default_factory=list)
     error: str | None = None
+    timed_out: bool = False
 
 
 class AgentTurnResult(BaseModel):
@@ -204,6 +208,7 @@ class AgentTurnResult(BaseModel):
     tool_calls: list[ToolCallSummary] = Field(default_factory=list)
     turns: list[TurnResult] = Field(default_factory=list)
     error: str | None = None
+    timed_out: bool = False
 
 
 class ReplyScore(BaseModel):
@@ -220,6 +225,10 @@ class ToolScore(BaseModel):
     failure_count: int = 0
     max_calls_exceeded: bool = False
     max_failures_exceeded: bool = False
+    # Diagnostic only unless the operator opts into hard enforcement: tells a
+    # guessed answer apart from a looked-up one.
+    verification_required: bool = False
+    verification_missing: bool = False
 
 
 class StateCheckResult(BaseModel):
@@ -250,6 +259,7 @@ class EvalRunManifest(BaseModel):
     model_name: str | None = None
     turn_count: int = 1
     workspace_enabled: bool = False
+    timeout_seconds: float | None = None
     started_at: str = Field(default_factory=now)
     ended_at: str | None = None
 

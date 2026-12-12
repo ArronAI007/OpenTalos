@@ -135,6 +135,7 @@ class OpenTalosClient:
                 (turn.error for turn in turn_results if turn.error is not None),
                 None,
             ),
+            timed_out=any(turn.timed_out for turn in turn_results),
         )
 
     async def _run_streamed_turn(
@@ -151,6 +152,7 @@ class OpenTalosClient:
         tool_calls: list[ToolCallSummary] = []
         error: str | None = None
         status: Literal["completed", "failed", "stopped"] = "failed"
+        timed_out = False
 
         try:
             async with asyncio.timeout(timeout_seconds):
@@ -188,6 +190,7 @@ class OpenTalosClient:
                             _finish_tool_call(tool_calls, event, turn_index=index)
         except TimeoutError:
             status = "failed"
+            timed_out = True
             error = f"OpenTalos turn {index} exceeded {timeout_seconds:g}s"
             await self._best_effort_stop(task_id)
         except (httpx.HTTPError, ValueError) as exc:
@@ -206,6 +209,7 @@ class OpenTalosClient:
             usage=usage,
             tool_calls=tool_calls,
             error=error,
+            timed_out=timed_out,
         )
 
     async def _best_effort_session_id(self, task_id: str) -> str | None:

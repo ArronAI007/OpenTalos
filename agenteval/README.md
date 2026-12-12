@@ -253,6 +253,60 @@ Evaluation is a headless process. Before importing Inspect AI it installs a
 no-op `readline` compatibility module if no module is loaded yet; this avoids
 interactive console dependencies in desktop and worker environments.
 
+## Timeouts, answer verification and failure labels
+
+Budget resolution order, applied on every run
+(`agenteval/policy.py`):
+
+1. `target.timeout_seconds` - per-target override (0 < s <= 3600),
+2. the task's own `timeout_seconds`,
+3. raised to the GAIA level floor when the imported task is behind it:
+   level 1 = 300s, level 2 = 600s, level 3 = 900s.
+
+So a GAIA task set imported with a flat 300s budget still gets 600/900s at run
+time, and a slow target can be given more (or less) wall clock without patching
+the task file:
+
+```json
+{
+  "target": {
+    "kind": "external",
+    "target_id": "pi",
+    "command": ["pi", "-p", "{prompt}"],
+    "timeout_seconds": 900
+  }
+}
+```
+
+The resolved budget is stored in `manifest.timeout_seconds`, and a deadline hit
+sets `result.timed_out = true` while keeping whatever the target had already
+written to stdout (the process is killed, not the evidence). A timed-out run is
+still a failed run, but its partial reply is preserved in the report and in the
+failure list.
+
+GAIA level 1 tasks additionally carry `answer_policy: verify-with-tools`: the
+directive appended to the final turn requires a tool lookup and a cited value
+before answering, because a single-fact question is exactly where a model is
+tempted to guess. `tool_score.verification_missing` records whether the run
+actually used a tool; it is diagnostic only unless hard enforcement is enabled
+with:
+
+```text
+AGENTEVAL_REQUIRE_TOOL_EVIDENCE=1
+```
+
+Failure reporting separates the failure *mode* from the failure *reason*, both
+in `/benchmarks/{id}/failures` and on the leaderboard:
+
+| kind | meaning |
+| --- | --- |
+| `timeout` | killed at the deadline - more time might have passed it |
+| `error` | crashed or could not start |
+| `incorrect` | finished inside the budget with a wrong answer |
+
+The leaderboard exposes `timeouts`, `incorrect`, `errors` and `timeout_rate`
+next to `pass_rate`, so a slow agent is never scored as a wrong one.
+
 ## Benchmark adapter contract
 
 Public benchmark adapters must emit normalized `EvalTask` JSONL as documented
