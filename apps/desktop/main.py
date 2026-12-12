@@ -14,7 +14,12 @@ from apps.desktop.bridge import DesktopBridge
 from apps.desktop.config import DesktopConfig, DesktopConfigError
 from apps.desktop.controller import DesktopController
 from apps.desktop.single_instance import ActivationListener, send_activation
-from apps.desktop.supervisor import ServiceStartError, ServiceSupervisor, resolve_web_config
+from apps.desktop.supervisor import (
+    ServiceStartError,
+    ServiceSupervisor,
+    reap_stale_services,
+    resolve_web_config,
+)
 from apps.desktop import platform_actions, shortcuts
 from apps.desktop.snapshot import AgentSnapshot
 from apps.desktop.tray import DesktopTray
@@ -57,8 +62,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
         config = DesktopConfig.from_env()
-        # An in-place upgrade can leave the previous build's bundled web server
-        # listening; reusing it would render the old UI under the new app.
+        # Services this app started can outlive a force quit; stop them before
+        # probing ports, otherwise the next start reuses an old build.
+        reap_stale_services(config)
         config = resolve_web_config(config)
     except (DesktopConfigError, ServiceStartError) as error:
         print(f"OpenTalos configuration error: {error}", file=sys.stderr)

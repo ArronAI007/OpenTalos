@@ -82,6 +82,9 @@ class ServiceSupervisor:
         """Start missing services in API-then-web order and wait for health."""
 
         for spec in self.config.services():
+            # A service this app started in an earlier session may still hold
+            # its port after a force quit; clean it up before probing.
+            reap_stale_service(self.config.data_dir, spec.name)
             if self._health_check(spec.health_url, spec.expect_json):
                 served = self._stale_identity(spec)
                 if served is None:
@@ -117,7 +120,7 @@ class ServiceSupervisor:
     def stop(self) -> None:
         """Terminate only processes started by this supervisor."""
 
-        for managed in reversed(tuple(self._services.values())):
+        for name, managed in reversed(tuple(self._services.items())):
             process = managed.process
             if process.poll() is None:
                 _terminate_process(process)
@@ -127,6 +130,7 @@ class ServiceSupervisor:
                     _kill_process(process)
                     process.wait(timeout=5)
             managed.log.close()
+            _remove_pidfile(self.config.data_dir, name)
         self._services.clear()
 
     def status(self) -> dict[str, bool]:
@@ -156,6 +160,7 @@ class ServiceSupervisor:
             log.close()
             raise
         self._services[spec.name] = _Managed(process=process, log=log)
+        _write_pidfile(self.config.data_dir, spec.name, process.pid)
         self._wait_until_healthy(spec, process)
 
     def _wait_until_healthy(self, spec: ServiceSpec, process: ProcessLike) -> None:
@@ -287,6 +292,124 @@ def _port_is_free(host: str, port: int) -> bool:
 
 def _port_of(url: str) -> int | None:
     return urllib.parse.urlsplit(url).port
+
+
+def _pidfile(data_dir: Path, name: str) -> Path:
+    return data_dir / "run" / f"{name}.pid"
+
+
+def _write_pidfile(data_dir: Path, name: str, pid: int) -> None:
+    path = _pidfile(data_dir, name)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(str(pid), encoding="utf-8")
+    except OSError:
+        return
+
+
+def _remove_pidfile(data_dir: Path, name: str) -> None:
+    try:
+        _pidfile(data_dir, name).unlink(missing_ok=True)
+    except OSError:
+        return
+
+
+def bind_stale_port_pid(port: int) -> int | None:
+    """PID listening on a TCP port, when the platform can report it."""
+    if os.name == "nt" or not port:
+        return None
+    try:
+        result = subprocess.run(
+            ["lsof", "-ti", f"tcp:{port}", "-sTCP:LISTEN"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in result.stdout.split():
+        if line.strip().isdigit():
+            return int(line)
+    return None
+
+
+def _is_our_service_pid(pid: int) -> bool:
+    """Refuse to kill a pid that was reused by something unrelated."""
+    if os.name == "nt":
+        return False
+    if pid == os.getpid():
+        return False
+    try:
+        result = subprocess.run(
+            ["ps", "-o", "command=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    command = result.stdout.strip()
+    if not command:
+        return False
+    markers = ("OpenTalos", "next-server", "server.js", "node", "python", "uvicorn")
+    return any(marker in command for marker in markers)
+
+
+def _signal_recorded_pid(pid: int, sig: int) -> None:
+    """Signal a recorded pid, and its group only when it leads its own group.
+
+    Services are spawned with ``start_new_session``, so their group id equals
+    their pid; anything else means we must not signal the wider group.
+    """
+    if os.name != "nt" and os.getpgid(pid) == pid:
+        os.killpg(pid, sig)
+        return
+    os.kill(pid, sig)
+
+
+def reap_stale_services(config: DesktopConfig) -> list[int]:
+    """Reap every recorded leftover before ports are probed."""
+    reaped: list[int] = []
+    for spec in config.services():
+        pid = reap_stale_service(config.data_dir, spec.name)
+        if pid is not None:
+            reaped.append(pid)
+    return reaped
+
+
+def reap_stale_service(data_dir: Path, name: str) -> int | None:
+    """Terminate a service this app left running in an earlier session.
+
+    Force-quitting the shell can orphan the bundled Node server, which then
+    holds the port and makes the next start reuse an old build. Only pids this
+    app recorded are touched, and only when their command line still looks like
+    one of our services.
+    """
+    path = _pidfile(data_dir, name)
+    try:
+        pid = int(path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        _remove_pidfile(data_dir, name)
+        return None
+    if not _is_our_service_pid(pid):
+        _remove_pidfile(data_dir, name)
+        return None
+    try:
+        _signal_recorded_pid(pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError, OSError):
+        _remove_pidfile(data_dir, name)
+        return None
+    for _ in range(40):
+        time.sleep(0.05)
+        if not _is_our_service_pid(pid):
+            break
+    else:
+        try:
+            _signal_recorded_pid(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+    _remove_pidfile(data_dir, name)
+    return pid
 
 
 def _terminate_process(process: ProcessLike) -> None:

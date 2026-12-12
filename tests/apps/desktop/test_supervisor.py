@@ -7,6 +7,7 @@ from apps.desktop.config import DesktopConfig
 from apps.desktop.supervisor import (
     ServiceStartError,
     ServiceSupervisor,
+    reap_stale_service,
     resolve_web_config,
 )
 
@@ -255,3 +256,52 @@ def test_resolve_web_config_keeps_a_matching_listener(tmp_path: Path) -> None:
     )
 
     assert resolved.web_port == config.web_port
+
+
+def test_reap_stale_service_terminates_a_recorded_leftover(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+    import time
+
+    leftover = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"]
+    )
+    try:
+        run_dir = tmp_path / "run"
+        run_dir.mkdir(parents=True)
+        (run_dir / "web.pid").write_text(str(leftover.pid), encoding="utf-8")
+
+        reaped = reap_stale_service(tmp_path, "web")
+
+        assert reaped == leftover.pid
+        deadline = time.time() + 5
+        while time.time() < deadline and leftover.poll() is None:
+            time.sleep(0.05)
+        assert leftover.poll() is not None
+        assert not (run_dir / "web.pid").exists()
+    finally:
+        if leftover.poll() is None:
+            leftover.kill()
+
+
+def test_reap_stale_service_ignores_a_reused_pid(tmp_path: Path) -> None:
+    # launchd is alive but is not one of our services.
+    run_dir = tmp_path / "run"
+    run_dir.mkdir(parents=True)
+    (run_dir / "web.pid").write_text("1", encoding="utf-8")
+
+    assert reap_stale_service(tmp_path, "web") is None
+    assert not (run_dir / "web.pid").exists()
+
+
+def test_reap_stale_service_tolerates_missing_and_broken_pidfiles(
+    tmp_path: Path,
+) -> None:
+    assert reap_stale_service(tmp_path, "web") is None
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir(parents=True)
+    (run_dir / "api.pid").write_text("not-a-pid", encoding="utf-8")
+
+    assert reap_stale_service(tmp_path, "api") is None
+    assert not (run_dir / "api.pid").exists()
