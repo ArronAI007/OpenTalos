@@ -1244,32 +1244,32 @@ function EvaluationCenterPage({
           </p>
         ) : mode === "benchmark" ? (
           <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[1140px] text-left text-sm">
+            <table className="w-full min-w-[880px] text-left text-sm">
               <thead className="border-b border-border text-xs text-text-secondary">
                 <tr>
-                  <th className="py-2 pr-3" title="按通过率排名">
+                  <th className="py-2 pr-2" title="按通过率排名">
                     排名
                   </th>
                   <th className="py-2 pr-3">Agent</th>
-                  <th className="py-2 pr-3">评估集</th>
-                  <th className="py-2 pr-3">数据条数</th>
-                  <th className="py-2 pr-3">成功</th>
-                  <th className="py-2 pr-3">失败</th>
-                  <th className="py-2 pr-3">失败构成</th>
-                  <th className="py-2 pr-3">失败原因</th>
+                  <th className="py-2 pr-3" title="本评估集下的任务数">
+                    条数
+                  </th>
+                  <th className="py-2 pr-3">通过 / 失败</th>
                   <th className="py-2 pr-3">通过率</th>
                   <th className="py-2 pr-3">平均耗时</th>
                   <th className="py-2 pr-3">Token</th>
                   <th className="py-2 pr-3" title="按最近运行时间倒序">
                     最近运行 ↓
                   </th>
-                  <th className="py-2">操作</th>
+                  <th className="sticky right-0 border-l border-border bg-surface py-2 pl-2 pr-1 text-right">
+                    操作
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {visibleLeaderboard.map((entry) => (
                   <tr key={`${entry.target.kind}:${entry.target.target_id}:${entry.target.agent_id ?? ""}`}>
-                    <td className="py-3 pr-3 font-mono">#{entry.rank}</td>
+                    <td className="py-3 pr-2 font-mono">#{entry.rank}</td>
                     <td className="py-3 pr-3">
                       <p className="flex flex-wrap items-center gap-1.5 font-medium">
                         {entry.target.label || entry.target.target_id}
@@ -1287,26 +1287,34 @@ function EvaluationCenterPage({
                           : "External Agent"}
                       </p>
                     </td>
-                    <td className="py-3 pr-3">
-                      {entry.benchmark_name ?? selectedBenchmark?.name ?? "—"}
-                    </td>
                     <td className="py-3 pr-3 tabular-nums">{entry.runs}</td>
-                    <td className="py-3 pr-3 tabular-nums text-emerald-700">{entry.passed}</td>
-                    <td className="py-3 pr-3 tabular-nums text-red-600">{entry.failed}</td>
                     <td className="py-3 pr-3">
-                      <FailureBreakdown entry={entry} />
-                    </td>
-                    <td className="py-3 pr-3">
-                      {entry.failed > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => void openFailures(entry)}
-                          className="rounded-md border border-border px-2 py-1 text-xs hover:bg-sidebar"
+                      <div className="flex items-baseline gap-1 tabular-nums">
+                        <span className="font-medium text-emerald-700">
+                          {entry.passed}
+                        </span>
+                        <span className="text-text-secondary">/</span>
+                        <span
+                          className={
+                            entry.failed > 0
+                              ? "font-medium text-red-600"
+                              : "text-text-secondary"
+                          }
                         >
-                          查看 {entry.failed} 条
-                        </button>
-                      ) : (
-                        "—"
+                          {entry.failed}
+                        </span>
+                      </div>
+                      {entry.failed > 0 && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          <FailureBreakdown entry={entry} />
+                          <button
+                            type="button"
+                            onClick={() => void openFailures(entry)}
+                            className="rounded border border-border px-1.5 py-0.5 text-[10px] text-text-secondary hover:bg-sidebar"
+                          >
+                            查看 {entry.failed} 条
+                          </button>
+                        </div>
                       )}
                     </td>
                     <td className="py-3 pr-3 font-medium text-emerald-700">
@@ -1321,7 +1329,7 @@ function EvaluationCenterPage({
                     <td className="py-3 pr-3 text-xs text-text-secondary">
                       {formatTime(entry.last_run_at)}
                     </td>
-                    <td className="py-3">
+                    <td className="sticky right-0 border-l border-border bg-surface py-3 pl-2 pr-1 text-right">
                       <button
                         type="button"
                         onClick={() => void handleDeleteResult(entry)}
