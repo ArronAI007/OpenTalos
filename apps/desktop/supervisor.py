@@ -8,6 +8,7 @@ import signal
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -31,6 +32,7 @@ class ProcessLike(Protocol):
 
 ProcessFactory = Callable[..., ProcessLike]
 HealthCheck = Callable[[str, bool], bool]
+IdentityCheck = Callable[[str], "dict[str, object] | None"]
 
 
 class ServiceStartError(RuntimeError):
@@ -52,12 +54,14 @@ class ServiceSupervisor:
         *,
         process_factory: ProcessFactory = subprocess.Popen,
         health_check: HealthCheck | None = None,
+        identity_check: IdentityCheck | None = None,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.config = config
         self._process_factory = process_factory
         self._health_check = health_check or _http_health
+        self._identity_check = identity_check or _http_identity
         self._sleep = sleep
         self._clock = clock
         self._services: dict[str, _Managed] = {}
@@ -71,12 +75,36 @@ class ServiceSupervisor:
 
         for spec in self.config.services():
             if self._health_check(spec.health_url, spec.expect_json):
-                continue
+                served = self._stale_identity(spec)
+                if served is None:
+                    continue
+                raise ServiceStartError(
+                    f"{spec.name} port {_port_of(spec.health_url)} is served by"
+                    f" OpenTalos {served}, but this app is {self.config.version}."
+                    " A previous install is probably still running; quit it"
+                    " (or stop the process on that port) and start OpenTalos"
+                    " again."
+                )
             try:
                 self._start_one(spec)
             except Exception:
                 self.stop()
                 raise
+
+    def _stale_identity(self, spec: ServiceSpec) -> str | None:
+        """Version of the process answering the port when it is not our build."""
+        expected = (self.config.version or "").strip()
+        if not spec.identity_url or not expected:
+            return None
+        payload = self._identity_check(spec.identity_url)
+        if not isinstance(payload, dict):
+            # Unreachable or unknown identity (source checkouts): keep the
+            # previous permissive behaviour instead of blocking startup.
+            return None
+        served = str(payload.get("version") or "").strip()
+        if not served or served == expected:
+            return None
+        return served
 
     def stop(self) -> None:
         """Terminate only processes started by this supervisor."""
@@ -149,6 +177,21 @@ def _http_health(url: str, expect_json: bool) -> bool:
             return payload.get("status") == "ok"
     except (OSError, ValueError, urllib.error.URLError):
         return False
+
+
+def _http_identity(url: str) -> dict[str, object] | None:
+    try:
+        with urllib.request.urlopen(url, timeout=2) as response:
+            if not 200 <= response.status < 400:
+                return None
+            payload = json.loads(response.read().decode("utf-8"))
+    except (OSError, ValueError, urllib.error.URLError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _port_of(url: str) -> int | None:
+    return urllib.parse.urlsplit(url).port
 
 
 def _terminate_process(process: ProcessLike) -> None:

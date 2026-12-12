@@ -542,6 +542,21 @@ function EvaluationCenterPage({
     [activeRuns]
   );
 
+  // In-flight runs never appear in the leaderboard (the API only aggregates
+  // finished runs), so the result section lists them explicitly. Without this
+  // the batch looks lost after switching sections and coming back.
+  const inFlightRuns = useMemo(
+    () =>
+      activeRuns.filter(
+        (run) =>
+          isActiveRun(run) &&
+          (mode === "benchmark"
+            ? run.benchmark_id === selectedBenchmarkId
+            : run.benchmark_id === null)
+      ),
+    [activeRuns, mode, selectedBenchmarkId]
+  );
+
   // Runs continue inside the evaluation service while this page is unmounted
   // (the sidebar switched sections and came back, or the tab was reloaded), so
   // in-flight runs are re-discovered from the server on every tick instead of
@@ -1190,6 +1205,39 @@ function EvaluationCenterPage({
             </div>
           )}
         </div>
+        {mode === "benchmark" && inFlightRuns.length > 0 && (
+          <div className="mt-3 rounded-lg border border-border bg-sidebar/40 p-3">
+            <p className="text-xs text-text-secondary">
+              进行中的运行 {inFlightRuns.length} 条 · 完成后会并入下方结果表
+            </p>
+            <ul className="mt-2 space-y-1">
+              {inFlightRuns.slice(0, 12).map((run) => (
+                <li
+                  key={run.id}
+                  className="flex flex-wrap items-center gap-2 text-xs"
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    {run.task_name || run.task_id}
+                  </span>
+                  <span className="text-text-secondary">
+                    {run.target?.label ||
+                      (run.target?.kind === "external"
+                        ? run.target.target_id
+                        : "OpenTalos")}
+                  </span>
+                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-700">
+                    {run.status === "running" ? "进行中" : "排队中"}
+                  </span>
+                </li>
+              ))}
+              {inFlightRuns.length > 12 && (
+                <li className="text-xs text-text-secondary">
+                  …另有 {inFlightRuns.length - 12} 条排队中
+                </li>
+              )}
+            </ul>
+          </div>
+        )}
         {mode === "benchmark" && visibleLeaderboard.length === 0 ? (
           <p className="mt-4 text-sm text-text-secondary">
             尚无排行榜成绩。导入任务并运行至少一个 Agent 后会显示排名。

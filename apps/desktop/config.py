@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from dataclasses import dataclass
@@ -26,6 +27,9 @@ class ServiceSpec:
     health_url: str
     expect_json: bool
     startup_timeout: float
+    # Optional endpoint that reports which build is actually serving the port,
+    # so a leftover process from a previous install is not silently reused.
+    identity_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -44,6 +48,9 @@ class DesktopConfig:
     web_mode: str
     startup_timeout: float
     web_startup_timeout: float
+    # Version baked into the bundled runtime/version.json, used to verify that a
+    # listening service belongs to this build.
+    version: str | None = None
 
     @classmethod
     def from_env(
@@ -111,6 +118,7 @@ class DesktopConfig:
             web_startup_timeout=float(
                 source.get("OPENTALOS_DESKTOP_WEB_STARTUP_TIMEOUT", "240")
             ),
+            version=_bundled_version(resources),
         )
 
     @property
@@ -341,8 +349,21 @@ class DesktopConfig:
                 health_url=self.web_url,
                 expect_json=False,
                 startup_timeout=self.web_startup_timeout,
+                identity_url=f"{self.web_url}/api/version",
             ),
         )
+
+
+def _bundled_version(resources: Path) -> str | None:
+    """Version of the packaged runtime, or None for a source checkout."""
+    try:
+        payload = json.loads(
+            (resources / "runtime" / "version.json").read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return None
+    version = payload.get("version")
+    return str(version) if version else None
 
 
 def _read_int(env: Mapping[str, str], name: str, default: int) -> int:

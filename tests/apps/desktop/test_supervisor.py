@@ -1,7 +1,10 @@
+from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 from apps.desktop.config import DesktopConfig
-from apps.desktop.supervisor import ServiceSupervisor
+from apps.desktop.supervisor import ServiceStartError, ServiceSupervisor
 
 
 class FakeProcess:
@@ -54,6 +57,7 @@ def test_supervisor_reuses_healthy_services(tmp_path: Path) -> None:
         _config(tmp_path),
         process_factory=factory,
         health_check=lambda *_args: True,
+        identity_check=lambda _url: None,
         sleep=lambda _seconds: None,
     )
 
@@ -77,6 +81,7 @@ def test_supervisor_starts_and_stops_api_then_web(tmp_path: Path) -> None:
         _config(tmp_path),
         process_factory=factory,
         health_check=health_check,
+        identity_check=lambda _url: None,
         sleep=lambda _seconds: None,
     )
 
@@ -104,6 +109,7 @@ def test_supervisor_status_reports_process_health(tmp_path: Path) -> None:
         _config(tmp_path),
         process_factory=FakeProcessFactory(),
         health_check=lambda url, _expect_json: url.endswith("/health"),
+        identity_check=lambda _url: None,
         sleep=lambda _seconds: None,
     )
 
@@ -113,3 +119,48 @@ def test_supervisor_status_reports_process_health(tmp_path: Path) -> None:
     assert status["gateway"] is True
     assert status["agenteval"] is True
     assert status["web"] is False
+
+
+def _versioned_config(tmp_path: Path, version: str) -> DesktopConfig:
+    runtime = tmp_path / "runtime"
+    runtime.mkdir(parents=True, exist_ok=True)
+    (runtime / "version.json").write_text(
+        f'{{"version": "{version}", "build_number": "938"}}',
+        encoding="utf-8",
+    )
+    config = _config(tmp_path)
+    return replace(config, version=version)
+
+
+def test_supervisor_rejects_a_listener_from_another_build(tmp_path: Path) -> None:
+    # Leftover web server from a previous install still answers the port.
+    supervisor = ServiceSupervisor(
+        _versioned_config(tmp_path, "0.9.38"),
+        process_factory=FakeProcessFactory(),
+        health_check=lambda *_args: True,
+        identity_check=lambda _url: {"version": "0.9.36"},
+        sleep=lambda _seconds: None,
+    )
+
+    with pytest.raises(ServiceStartError) as error:
+        supervisor.start()
+
+    message = str(error.value)
+    assert "served by OpenTalos 0.9.36" in message
+    assert "this app is 0.9.38" in message
+
+
+def test_supervisor_reuses_a_listener_from_the_same_build(tmp_path: Path) -> None:
+    factory = FakeProcessFactory()
+    supervisor = ServiceSupervisor(
+        _versioned_config(tmp_path, "0.9.38"),
+        process_factory=factory,
+        health_check=lambda *_args: True,
+        identity_check=lambda _url: {"version": "0.9.38"},
+        sleep=lambda _seconds: None,
+    )
+
+    supervisor.start()
+
+    assert factory.processes == []
+    assert supervisor.managed_services == ()
