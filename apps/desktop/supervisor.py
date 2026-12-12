@@ -5,13 +5,15 @@ from __future__ import annotations
 import json
 import os
 import signal
+import socket
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import IO, Protocol
 
@@ -33,6 +35,10 @@ class ProcessLike(Protocol):
 ProcessFactory = Callable[..., ProcessLike]
 HealthCheck = Callable[[str, bool], bool]
 IdentityCheck = Callable[[str], "dict[str, object] | None"]
+PortCheck = Callable[[str, int], bool]
+
+# How many ports to scan when the configured web port is held by another build.
+WEB_PORT_SCAN_LIMIT = 20
 
 
 class ServiceStartError(RuntimeError):
@@ -188,6 +194,58 @@ def _http_identity(url: str) -> dict[str, object] | None:
     except (OSError, ValueError, urllib.error.URLError):
         return None
     return payload if isinstance(payload, dict) else None
+
+
+def resolve_web_config(
+    config: DesktopConfig,
+    *,
+    identity_check: IdentityCheck | None = None,
+    port_is_free: PortCheck | None = None,
+) -> DesktopConfig:
+    """Move the web service off a port still held by another build.
+
+    Upgrading in place can leave the previous build's bundled server listening.
+    Reusing it silently renders the old UI, so the app takes the next free port
+    instead of showing stale screens.
+    """
+    expected = (config.version or "").strip()
+    if not expected:
+        # Source checkout: the running dev server carries no version identity.
+        return config
+    probe = identity_check or _http_identity
+    payload = probe(f"{config.web_url}/api/version")
+    if not isinstance(payload, dict):
+        return config
+    served = str(payload.get("version") or "").strip()
+    if not served or served == expected:
+        return config
+    is_free = port_is_free or _port_is_free
+    for offset in range(1, WEB_PORT_SCAN_LIMIT + 1):
+        candidate = config.web_port + offset
+        if candidate > 65535:
+            break
+        if is_free(config.host, candidate):
+            print(
+                f"OpenTalos: port {config.web_port} is served by version {served};"
+                f" using {candidate} for this build ({expected}).",
+                file=sys.stderr,
+            )
+            return replace(config, web_port=candidate)
+    raise ServiceStartError(
+        f"web port {config.web_port} is served by OpenTalos {served} and no free"
+        f" port was found in the next {WEB_PORT_SCAN_LIMIT}; stop the previous"
+        " install and start OpenTalos again."
+    )
+
+
+def _port_is_free(host: str, port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind((host, port))
+        except OSError:
+            return False
+    return True
 
 
 def _port_of(url: str) -> int | None:

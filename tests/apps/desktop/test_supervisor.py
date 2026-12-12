@@ -4,7 +4,11 @@ from pathlib import Path
 import pytest
 
 from apps.desktop.config import DesktopConfig
-from apps.desktop.supervisor import ServiceStartError, ServiceSupervisor
+from apps.desktop.supervisor import (
+    ServiceStartError,
+    ServiceSupervisor,
+    resolve_web_config,
+)
 
 
 class FakeProcess:
@@ -164,3 +168,56 @@ def test_supervisor_reuses_a_listener_from_the_same_build(tmp_path: Path) -> Non
 
     assert factory.processes == []
     assert supervisor.managed_services == ()
+
+
+def test_resolve_web_config_moves_off_a_stale_listener(tmp_path: Path) -> None:
+    config = _versioned_config(tmp_path, "0.9.39")
+
+    resolved = resolve_web_config(
+        config,
+        identity_check=lambda _url: {"version": "0.9.36"},
+        port_is_free=lambda _host, port: port == 3012,
+    )
+
+    assert resolved.web_port == 3012
+    assert resolved.web_url == "http://127.0.0.1:3012"
+    # The API/gateway/eval ports are untouched.
+    assert resolved.api_port == config.api_port
+    assert resolved.agent_eval_port == config.agent_eval_port
+
+
+def test_resolve_web_config_keeps_a_listener_from_the_same_build(
+    tmp_path: Path,
+) -> None:
+    config = _versioned_config(tmp_path, "0.9.39")
+
+    resolved = resolve_web_config(
+        config,
+        identity_check=lambda _url: {"version": "0.9.39"},
+        port_is_free=lambda _host, _port: True,
+    )
+
+    assert resolved.web_port == config.web_port
+
+
+def test_resolve_web_config_ignores_a_source_checkout(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+
+    resolved = resolve_web_config(
+        config,
+        identity_check=lambda _url: {"version": "0.9.36"},
+        port_is_free=lambda _host, _port: True,
+    )
+
+    assert resolved.web_port == config.web_port
+
+
+def test_resolve_web_config_reports_when_no_port_is_free(tmp_path: Path) -> None:
+    config = _versioned_config(tmp_path, "0.9.39")
+
+    with pytest.raises(ServiceStartError):
+        resolve_web_config(
+            config,
+            identity_check=lambda _url: {"version": "0.9.36"},
+            port_is_free=lambda _host, _port: False,
+        )
