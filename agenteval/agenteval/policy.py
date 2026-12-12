@@ -34,12 +34,13 @@ VERIFY_TOOLS_DIRECTIVE = (
     "states it and do not answer from memory."
 )
 
-FailureKind = Literal["passed", "timeout", "error", "incorrect"]
+FailureKind = Literal["passed", "timeout", "error", "incorrect", "recorded"]
 
 FAILURE_KIND_LABELS: dict[str, str] = {
     "timeout": "超时",
     "error": "运行错误",
     "incorrect": "答错",
+    "recorded": "仅记录",
 }
 
 _TIMEOUT_ERROR = re.compile(r"exceeded\s+\d+(?:\.\d+)?\s*s\b", re.IGNORECASE)
@@ -102,6 +103,22 @@ def resolve_timeout_seconds(task: Any, target: Any = None) -> float:
     return min(task_timeout_seconds(task), MAX_TIMEOUT_SECONDS)
 
 
+def scoring_mode(task: Any) -> str:
+    """``record`` means the benchmark grades with its own harness, not ours."""
+    return str(_metadata(task).get("scoring_mode") or "auto").strip() or "auto"
+
+
+def is_record_task(task: Any) -> bool:
+    return scoring_mode(task) == "record"
+
+
+def report_record(report: Any) -> bool:
+    if not isinstance(report, dict):
+        return False
+    manifest = report.get("manifest")
+    return isinstance(manifest, dict) and manifest.get("scoring_mode") == "record"
+
+
 def answer_policy(task: Any) -> str | None:
     policy = str(_metadata(task).get("answer_policy") or "").strip()
     if policy:
@@ -148,6 +165,9 @@ def report_timed_out(report: Any) -> bool:
 def report_passed(status: str, report: Any) -> bool:
     if status != "completed" or not isinstance(report, dict):
         return False
+    if report_record(report):
+        # Execution-type benchmark: only its own harness may call this a pass.
+        return False
     return all(
         isinstance(report.get(key), dict) and bool(report[key].get("passed"))
         for key in ("score", "tool_score", "final_state_score")
@@ -161,6 +181,10 @@ def classify_run(status: str, report: Any) -> FailureKind:
         return "timeout"
     if status != "completed":
         return "error"
+    if report_record(report):
+        # Execution-type benchmark: the run happened, its verdict needs the
+        # official harness, so it is neither a pass nor a failure here.
+        return "recorded"
     # The run finished inside its budget but the answer did not satisfy the
     # task: this is a capability failure, not a latency failure.
     return "incorrect"

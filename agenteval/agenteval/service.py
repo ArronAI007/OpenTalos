@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, model_validator
 
 from .benchmarks import BenchmarkCatalog, STANDARD_BENCHMARKS
+from .datasets import dataset_source, import_benchmark_dataset
 from .gaia import import_gaia_text_tasks
 from .client import OpenTalosClient
 from .domain import EvalRun, EvalTask, EvaluationTarget
@@ -266,7 +267,17 @@ def create_app(
 
     @app.get("/benchmarks")
     async def list_benchmarks() -> dict[str, Any]:
-        return {"benchmarks": [item.model_dump(mode="json") for item in benchmarks.list()]}
+        items = []
+        for listing in benchmarks.list():
+            item = listing.model_dump(mode="json")
+            source = dataset_source(listing.id)
+            item["dataset_label"] = source.label if source else None
+            item["dataset_mode"] = source.mode if source else None
+            item["dataset_license"] = source.license if source else None
+            # Why an automatic download is (not) possible, in one line.
+            item["dataset_note"] = source.note if source else listing.install_hint
+            items.append(item)
+        return {"benchmarks": items}
 
     @app.get("/benchmarks/{benchmark_id}/tasks")
     async def benchmark_tasks(
@@ -337,7 +348,7 @@ def create_app(
         for run in runs:
             report = run.get("result") if isinstance(run.get("result"), dict) else {}
             kind = classify_run(str(run.get("status") or ""), report)
-            if kind == "passed":
+            if kind in {"passed", "recorded"}:
                 continue
             result = report.get("result") if isinstance(report.get("result"), dict) else {}
             reply_score = report.get("score") if isinstance(report.get("score"), dict) else {}
@@ -426,28 +437,30 @@ def create_app(
         return {"deleted": len(deleted)}
 
     @app.post("/benchmarks/{benchmark_id}/import-dataset")
-    async def import_benchmark_dataset(benchmark_id: str) -> dict[str, Any]:
+    async def download_benchmark_dataset(benchmark_id: str) -> dict[str, Any]:
         """Download the public dataset of one benchmark, not every benchmark."""
         try:
             spec = benchmarks.get(benchmark_id)
         except KeyError as error:
             raise HTTPException(404, "benchmark not found") from error
-        if not spec.remote_dataset:
+        source = dataset_source(benchmark_id)
+        if source is None:
             raise HTTPException(
                 422,
-                f"{spec.name} 没有可自动下载的公共数据源：{spec.install_hint}",
+                f"{spec.name} 没有可自动下载的公共数据源：{spec.install_hint}"
+                f"（官方来源：{spec.source_url}）",
             )
-        if spec.remote_dataset != "hf:gaia-text-only":
-            raise HTTPException(501, f"unsupported dataset source: {spec.remote_dataset}")
         try:
-            counts = await import_gaia_text_tasks(benchmarks, split="all")
+            imported = await import_benchmark_dataset(benchmarks, benchmark_id)
         except Exception as error:  # noqa: BLE001 - surface upstream/network errors
             raise HTTPException(502, f"{spec.name} 下载失败: {error}") from error
         return {
-            "benchmark_id": benchmark_id,
-            "dataset": spec.remote_dataset,
-            "task_count": sum(counts.values()),
-            "splits": counts,
+            "benchmark_id": imported.benchmark_id,
+            "dataset": imported.dataset,
+            "mode": imported.mode,
+            "task_count": imported.task_count,
+            "splits": imported.splits,
+            "note": imported.note,
         }
 
     @app.post("/benchmarks/gaia/import-text")

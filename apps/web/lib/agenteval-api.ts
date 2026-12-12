@@ -77,6 +77,11 @@ export interface AgentEvalBenchmark {
   install_hint: string;
   /** Public dataset the service can download on demand, null when local only. */
   remote_dataset: string | null;
+  /** "scored" = our scorer decides, "record" = the official harness decides. */
+  dataset_mode: "scored" | "record" | null;
+  dataset_label: string | null;
+  dataset_license: string | null;
+  dataset_note: string;
   target_kinds: Array<"opentalos" | "external">;
   installed: boolean;
   task_count: number;
@@ -92,6 +97,8 @@ export interface AgentEvalLeaderboardEntry {
   runs: number;
   passed: number;
   failed: number;
+  /** Execution-type runs that were recorded but not graded by this service. */
+  recorded: number;
   /** Failures caused by the clock, not by the answer. */
   timeouts: number;
   /** Runs that finished but produced a wrong answer. */
@@ -178,6 +185,7 @@ export interface AgentEvalReport {
     turn_count: number;
     workspace_enabled: boolean;
     timeout_seconds: number | null;
+    scoring_mode?: "auto" | "record";
     started_at: string;
     ended_at: string | null;
   };
@@ -366,7 +374,13 @@ export async function importGaiaTextTasks(
 /** Download the full public dataset of the selected benchmark only. */
 export async function importBenchmarkDataset(
   benchmarkId: string
-): Promise<{ task_count: number; splits: Record<string, number> }> {
+): Promise<{
+  task_count: number;
+  splits: Record<string, number>;
+  mode: "scored" | "record";
+  dataset: string;
+  note: string;
+}> {
   return fetchJson(
     `${AGENTEVAL_URL}/benchmarks/${encodeURIComponent(benchmarkId)}/import-dataset`,
     { method: "POST" }

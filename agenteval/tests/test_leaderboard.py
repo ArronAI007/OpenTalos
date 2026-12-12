@@ -122,3 +122,35 @@ def test_leaderboard_separates_timeouts_from_wrong_answers() -> None:
     assert entry["incorrect"] == 1
     assert entry["errors"] == 0
     assert entry["timeout_rate"] == round(2 / 3, 4)
+
+
+def test_leaderboard_records_execution_runs_without_a_pass_rate() -> None:
+    record_run = {
+        "task_id": "swe-1",
+        "status": "completed",
+        "created_at": "2026-12-12T02:00:00",
+        "ended_at": "2026-12-12T02:00:00",
+        "target": {
+            "kind": "external",
+            "target_id": "pi",
+            "label": "pi",
+            "agent_id": "pi",
+        },
+        "result": {
+            "manifest": {"scoring_mode": "record"},
+            "score": {"passed": True},
+            "tool_score": {"passed": True},
+            "final_state_score": {"passed": True},
+            "result": {"status": "completed", "latency_ms": 90_000},
+        },
+    }
+    scored = _run("t1", "pi", passed=True, created_at="2026-12-12T01:00:00")
+
+    entry = build_leaderboard([record_run, scored])[0]
+
+    # The record-only run is counted, but never folded into pass/fail.
+    assert entry["runs"] == 1
+    assert entry["passed"] == 1
+    assert entry["failed"] == 0
+    assert entry["recorded"] == 1
+    assert entry["pass_rate"] == 1.0

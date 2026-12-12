@@ -260,6 +260,8 @@ class EvalRunManifest(BaseModel):
     turn_count: int = 1
     workspace_enabled: bool = False
     timeout_seconds: float | None = None
+    # ``record`` means pass/fail needs the benchmark's own harness.
+    scoring_mode: Literal["auto", "record"] = "auto"
     started_at: str = Field(default_factory=now)
     ended_at: str | None = None
 
@@ -274,6 +276,9 @@ class EvalRun(BaseModel):
 
     @property
     def passed(self) -> bool:
+        if self.manifest.scoring_mode == "record":
+            # Record-only benchmark: this service cannot grade it.
+            return False
         return (
             self.score.passed
             and self.tool_score.passed

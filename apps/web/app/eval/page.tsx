@@ -186,8 +186,23 @@ function ReportView({ report }: { report: AgentEvalReport }) {
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
         <Metric
           label="最终回复"
-          value={report.score.passed ? "通过" : "失败"}
-          good={report.score.passed}
+          value={
+            report.manifest.scoring_mode === "record"
+              ? "仅记录"
+              : report.score.passed
+                ? "通过"
+                : "失败"
+          }
+          detail={
+            report.manifest.scoring_mode === "record"
+              ? "执行型评估集，需官方 harness 判定"
+              : undefined
+          }
+          good={
+            report.manifest.scoring_mode === "record"
+              ? undefined
+              : report.score.passed
+          }
         />
         <Metric
           label="工具轨迹"
@@ -783,7 +798,9 @@ function EvaluationCenterPage({
         .map(([split, count]) => `${split} ${count}`)
         .join(" · ");
       setNotice(
-        `已下载 ${selectedBenchmark.name} 全部数据 ${result.task_count} 条${splits ? `（${splits}）` : ""}`
+        `已下载 ${selectedBenchmark.name} 官方数据 ${result.task_count} 条${
+          splits ? `（${splits}）` : ""
+        }${result.mode === "record" ? " · 执行型评估集，只记录运行" : ""}`
       );
     } catch (reason) {
       setError(
@@ -993,6 +1010,19 @@ function EvaluationCenterPage({
                   <p className="text-xs text-text-secondary">
                     {selectedBenchmark.scoring}
                   </p>
+                  {selectedBenchmark.dataset_label && (
+                    <p className="text-xs text-text-secondary">
+                      数据来源：{selectedBenchmark.dataset_label}
+                      {selectedBenchmark.dataset_license
+                        ? ` · ${selectedBenchmark.dataset_license}`
+                        : ""}
+                    </p>
+                  )}
+                  {selectedBenchmark.dataset_note && (
+                    <p className="text-[11px] leading-relaxed text-text-secondary">
+                      {selectedBenchmark.dataset_note}
+                    </p>
+                  )}
                   {!selectedBenchmark.installed && (
                     <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
                       <p>该评估集还没有任务数据，导入后才能运行。</p>
@@ -1044,7 +1074,10 @@ function EvaluationCenterPage({
                         disabled={busy}
                         className="rounded-lg border border-border px-3 py-1.5 hover:bg-sidebar disabled:opacity-40"
                       >
-                        下载 {selectedBenchmark.name} 全部数据
+                        下载 {selectedBenchmark.name} 官方数据
+                        {selectedBenchmark.dataset_mode === "record"
+                          ? "（仅记录）"
+                          : ""}
                       </button>
                     )}
                   </div>
@@ -1087,6 +1120,11 @@ function EvaluationCenterPage({
                           将运行 {plannedTaskCount} 个任务 ×{" "}
                           {selectedTargets.length} 个 Agent ={" "}
                           {plannedTaskCount * selectedTargets.length} 次评估
+                        </span>
+                      )}
+                      {selectedBenchmark.dataset_mode === "record" && (
+                        <span className="rounded bg-sidebar px-1.5 py-0.5 text-[10px] text-text-secondary">
+                          执行型：本服务只记录，通过率需官方 harness
                         </span>
                       )}
                     </div>
@@ -1370,6 +1408,11 @@ function EvaluationCenterPage({
                           {entry.failed}
                         </span>
                       </div>
+                      {(entry.recorded ?? 0) > 0 && (
+                        <p className="mt-1 text-[10px] text-text-secondary">
+                          另有 {entry.recorded} 条仅记录（未计入通过率）
+                        </p>
+                      )}
                       {entry.failed > 0 && (
                         <div className="mt-1 flex flex-wrap items-center gap-1">
                           <FailureBreakdown entry={entry} />

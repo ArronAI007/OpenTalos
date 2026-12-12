@@ -44,6 +44,7 @@ def build_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "runs": 0,
                 "passed": 0,
                 "failed": 0,
+                "recorded": 0,
                 "timeouts": 0,
                 "incorrect": 0,
                 "errors": 0,
@@ -55,9 +56,21 @@ def build_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "_latency_total": 0,
             },
         )
-        group["runs"] += 1
         report = run.get("result")
         kind = classify_run(str(run.get("status") or ""), report)
+        if kind == "recorded":
+            # Execution-type benchmark: recorded, never part of the pass rate.
+            group["recorded"] += 1
+            latency = _latency_ms(report)
+            group["_latency_total"] += latency
+            group["total_tokens"] += _total_tokens(report)
+            ended_at = run.get("ended_at") or run.get("created_at")
+            if ended_at and (
+                group["last_run_at"] is None or ended_at > group["last_run_at"]
+            ):
+                group["last_run_at"] = ended_at
+            continue
+        group["runs"] += 1
         if kind == "passed":
             group["passed"] += 1
         else:

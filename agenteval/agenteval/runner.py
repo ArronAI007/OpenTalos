@@ -23,6 +23,7 @@ from .domain import (
     now,
 )
 from .policy import (
+    is_record_task,
     resolve_timeout_seconds,
     tool_evidence_required,
 )
@@ -108,6 +109,7 @@ async def run_evaluation_task(
         turn_count=len(task.turns),
         workspace_enabled=workspace_enabled,
         timeout_seconds=timeout_seconds,
+        scoring_mode="record" if is_record_task(task) else "auto",
     )
     with Workspace(task) as workspace:
         result = await execute(

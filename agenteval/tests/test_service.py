@@ -627,14 +627,14 @@ async def test_download_dataset_only_fetches_the_selected_benchmark(
         calls.append(f"gaia:{split}")
         return {"validation": 2, "test": 3}
 
-    monkeypatch.setattr("agenteval.service.import_gaia_text_tasks", fake_import)
+    monkeypatch.setattr("agenteval.datasets.import_gaia_text_tasks", fake_import)
     service = _service(tmp_path)
     app = create_app(service=service)
     transport = httpx.ASGITransport(app=app)
 
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         gaia = await client.post("/benchmarks/gaia/import-dataset")
-        swe = await client.post("/benchmarks/swe-bench/import-dataset")
+        manual = await client.post("/benchmarks/terminal-bench/import-dataset")
 
     assert gaia.status_code == 200
     assert gaia.json()["task_count"] == 5
@@ -642,9 +642,10 @@ async def test_download_dataset_only_fetches_the_selected_benchmark(
     # Only the selected catalog was fetched.
     assert calls == ["gaia:all"]
 
-    # Catalogs without a public remote source ask for a normalized JSONL import.
-    assert swe.status_code == 422
-    assert "没有可自动下载的公共数据源" in swe.json()["detail"]
+    # Catalogs without a public machine-readable corpus explain where to get it.
+    assert manual.status_code == 422
+    assert "没有可自动下载的公共数据源" in manual.json()["detail"]
+    assert "官方来源" in manual.json()["detail"]
 
     await service.aclose()
 
@@ -673,3 +674,67 @@ async def test_benchmark_runs_accept_the_full_task_count_as_limit(
     assert payload["task_count"] == 3
 
     await service.aclose()
+
+
+async def test_swe_bench_dataset_downloads_official_instances_as_record_tasks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = [
+        {
+            "instance_id": "django__django-11099",
+            "repo": "django/django",
+            "base_commit": "abc123",
+            "problem_statement": "Fix the thing.",
+            "FAIL_TO_PASS": ["tests/test_x.py::test_y"],
+        }
+    ]
+
+    async def fake_rows(_client, dataset: str, split: str):
+        assert dataset == "SWE-bench/SWE-bench_Verified"
+        assert split == "test"
+        return rows
+
+    monkeypatch.setattr("agenteval.datasets._fetch_rows", fake_rows)
+    service = _service(tmp_path)
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post("/benchmarks/swe-bench/import-dataset")
+        tasks = await client.get("/benchmarks/swe-bench/tasks")
+
+    payload = response.json()
+    assert response.status_code == 200
+    assert payload["mode"] == "record"
+    assert payload["task_count"] == 1
+
+    task = tasks.json()["tasks"][0]
+    assert task["id"] == "swe-bench-django__django-11099"
+    assert task["metadata"]["scoring_mode"] == "record"
+    assert task["metadata"]["base_commit"] == "abc123"
+    assert task["expected_reply"]["contains"] == []
+    assert "Fix the thing." in task["turns"][0]["content"]
+
+    await service.aclose()
+
+
+def test_catalog_reports_the_dataset_source_of_each_benchmark(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    app = create_app(service=service)
+
+    import asyncio
+
+    async def fetch() -> dict:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            return (await client.get("/benchmarks")).json()
+
+    payload = asyncio.run(fetch())
+    by_id = {item["id"]: item for item in payload["benchmarks"]}
+    assert by_id["gaia"]["dataset_mode"] == "scored"
+    assert by_id["swe-bench"]["dataset_mode"] == "record"
+    assert by_id["terminal-bench"]["dataset_mode"] is None
+    # Manual benchmarks still explain where to get the data.
+    assert by_id["terminal-bench"]["dataset_note"]
+    asyncio.run(service.aclose())

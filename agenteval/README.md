@@ -159,9 +159,23 @@ uv run opentalos-eval benchmarks install \
 ```
 
 `POST /benchmarks/{benchmark_id}/import-dataset` downloads the public dataset of
-that one benchmark into its task set (currently GAIA, from the Hugging Face
-text-only mirror). Catalogs without a public remote source answer 422 with the
-import hint for that suite; nothing else is downloaded.
+that one benchmark from its primary source into its task set:
+
+| benchmark | source | mode |
+| --- | --- | --- |
+| GAIA | `sayan1101/gaia_filtered_text_only` (public text mirror; the official gated copy needs HF terms) | `scored` |
+| SWE-bench | `SWE-bench/SWE-bench_Verified` (official test split, 500 instances) | `record` |
+
+`scored` tasks are graded by the deterministic reply scorer. `record` tasks (the
+execution-type suites whose verdict needs the benchmark's own harness) are
+imported and tracked, but they are reported as "recorded" and stay out of the
+leaderboard pass rate instead of being guessed at. Catalogs with no public
+machine-readable corpus answer 422 with the official URL and the import hint;
+nothing else is downloaded.
+
+The catalog exposes this per benchmark as `dataset_label`, `dataset_mode`,
+`dataset_license` and `dataset_note`, so the UI can show where each task set
+comes from and what a download would do.
 
 A run only evaluates part of a task set. `POST /benchmarks/{benchmark_id}/runs`
 takes `limit` (how many tasks of the selected benchmark, newest-first order of
