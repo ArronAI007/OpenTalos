@@ -143,6 +143,10 @@ def _prepare_web(args: argparse.Namespace, resources: Path) -> None:
         )
         if not next_bin.is_file():
             raise SystemExit("Next.js executable is missing; install apps/web dependencies")
+        # Release builds always start from a clean tree: an incremental
+        # ``.next`` can keep stale client chunks, which ships a UI that does not
+        # match the server bundle.
+        shutil.rmtree(web_root / ".next", ignore_errors=True)
         _run([next_bin, "build", "--webpack"], cwd=web_root)
         node_bin = shutil.which("node")
         if not node_bin:
