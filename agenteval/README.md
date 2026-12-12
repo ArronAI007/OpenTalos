@@ -161,10 +161,26 @@ uv run opentalos-eval benchmarks install \
 `POST /benchmarks/{benchmark_id}/import-dataset` downloads the public dataset of
 that one benchmark from its primary source into its task set:
 
-| benchmark | source | mode |
-| --- | --- | --- |
-| GAIA | `sayan1101/gaia_filtered_text_only` (public text mirror; the official gated copy needs HF terms) | `scored` |
-| SWE-bench | `SWE-bench/SWE-bench_Verified` (official test split, 500 instances) | `record` |
+| benchmark | source | tasks | mode |
+| --- | --- | --- | --- |
+| GAIA | HF `sayan1101/gaia_filtered_text_only` (public mirror; the official gated copy needs terms) | 357 | `scored` |
+| SWE-bench | HF `SWE-bench/SWE-bench_Verified` (official test split) | 500 | `record` |
+| Terminal-Bench | `laude-institute/terminal-bench` → `original-tasks/*/task.yaml` | 240 | `record` |
+| BFCL | `ShishirPatil/gorilla` → `bfcl_eval/data/BFCL_v4_*.json` | 3741 | `record` |
+| τ-bench | `sierra-research/tau-bench` → `tau_bench/envs/*/tasks.py` | 165 | `record` |
+| WebArena | `web-arena-x/webarena` → `config_files/*.json` | 812 | `record` |
+| VisualWebArena | `web-arena-x/visualwebarena` → `config_files/**/*.json` | 815 | `record` |
+| OSWorld | `xlang-ai/OSWorld` → `evaluation_examples/examples/*/*.json` | 368 | `record` |
+| AndroidWorld | `google-research/android_world` → `android_world/task_metadata.json` | 116 | `record` |
+| TheAgentCompany | `TheAgentCompany/TheAgentCompany` → `workspaces/tasks/*/task.md` | 175 | `record` |
+| AgentDojo | `ethz-spylab/agentdojo` → `default_suites/*/*/user_tasks.py` | 52 | `record` |
+| MLE-bench | `openai/mle-bench` → `mlebench/competitions/*/description.md` | 82 | `record` |
+
+Repository sources use a sparse `git` checkout with gitignore-style patterns, so
+only the task files are fetched (no model weights, images or VM bundles). The
+checkout is cached under `<data-dir>/datasets/<benchmark>` and reused on the next
+import; a missing `git` binary produces an explicit error instead of a partial
+task set.
 
 `scored` tasks are graded by the deterministic reply scorer. `record` tasks (the
 execution-type suites whose verdict needs the benchmark's own harness) are

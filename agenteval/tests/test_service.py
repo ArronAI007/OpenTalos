@@ -18,6 +18,7 @@ from agenteval.domain import (
     ToolScore,
     TurnResult,
 )
+from agenteval.datasets import DatasetImport
 from agenteval.service import EvaluationService, ServiceSettings, create_app
 from agenteval.service_store import EvalServiceStore
 
@@ -617,35 +618,57 @@ async def test_failures_endpoint_labels_slow_runs_apart_from_wrong_ones(
     await service.aclose()
 
 
-async def test_download_dataset_only_fetches_the_selected_benchmark(
+async def test_download_dataset_dispatches_to_the_selected_source(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[str] = []
 
-    async def fake_import(catalog, *, split: str = "all"):
-        calls.append(f"gaia:{split}")
+    async def fake_gaia(catalog, *, split: str = "all"):
+        calls.append(f"hf:gaia:{split}")
         return {"validation": 2, "test": 3}
 
-    monkeypatch.setattr("agenteval.datasets.import_gaia_text_tasks", fake_import)
+    def fake_repo(catalog, source, data_dir):
+        calls.append(f"git:{source.benchmark_id}")
+        catalog.install_tasks(
+            source.benchmark_id,
+            [
+                EvalTask.model_validate(
+                    {
+                        "id": f"{source.benchmark_id}-1",
+                        "name": f"{source.benchmark_id} 1",
+                        "turns": [{"content": "run"}],
+                        "metadata": {"scoring_mode": "record"},
+                    }
+                )
+            ],
+        )
+        return DatasetImport(
+            benchmark_id=source.benchmark_id,
+            dataset="git:repo",
+            mode=source.mode,
+            task_count=1,
+            splits={"all": 1},
+            note=source.note,
+        )
+
+    monkeypatch.setattr("agenteval.datasets.import_gaia_text_tasks", fake_gaia)
+    monkeypatch.setattr("agenteval.datasets._import_from_repo", fake_repo)
     service = _service(tmp_path)
     app = create_app(service=service)
     transport = httpx.ASGITransport(app=app)
 
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         gaia = await client.post("/benchmarks/gaia/import-dataset")
-        manual = await client.post("/benchmarks/osworld/import-dataset")
+        terminal = await client.post("/benchmarks/terminal-bench/import-dataset")
 
     assert gaia.status_code == 200
     assert gaia.json()["task_count"] == 5
-    assert gaia.json()["splits"] == {"validation": 2, "test": 3}
-    # Only the selected catalog was fetched.
-    assert calls == ["gaia:all"]
-
-    # Catalogs without a public machine-readable corpus explain where to get it.
-    assert manual.status_code == 422
-    assert "没有可自动下载的公共数据源" in manual.json()["detail"]
-    assert "官方来源" in manual.json()["detail"]
+    assert gaia.json()["mode"] == "scored"
+    assert terminal.status_code == 200
+    assert terminal.json()["mode"] == "record"
+    # Each request only fetched the benchmark it was asked for.
+    assert calls == ["hf:gaia:all", "git:terminal-bench"]
 
     await service.aclose()
 
@@ -736,7 +759,7 @@ def test_catalog_reports_the_dataset_source_of_each_benchmark(tmp_path: Path) ->
     assert by_id["swe-bench"]["dataset_mode"] == "record"
     assert by_id["terminal-bench"]["dataset_mode"] == "record"
     assert by_id["terminal-bench"]["remote_dataset"].startswith("https://github.com/")
-    # Benchmarks whose official repo is unreachable still explain the situation.
-    assert by_id["osworld"]["remote_dataset"] is None
-    assert by_id["osworld"]["dataset_note"]
+    # Every catalog entry points at a primary source now.
+    assert all(item["remote_dataset"] for item in payload["benchmarks"])
+    assert by_id["osworld"]["remote_dataset"].endswith("OSWorld.git")
     asyncio.run(service.aclose())

@@ -264,14 +264,18 @@ DATASET_SOURCES: dict[str, DatasetSource] = {
     ),
     "osworld": RepoSource(
         benchmark_id="osworld",
-        label="OSWorld（官方仓库当前不可访问）",
+        label="OSWorld 官方任务（evaluation_examples/examples）",
         mode="record",
         license="Apache-2.0（OSWorld 仓库）",
         note=(
-            "官方仓库 xlangai/OSWorld 目前无法访问（克隆需要凭据），暂时无法自动"
-            "下载；可用 evaluation_examples 归一化后用「导入 EvalTask JSONL」导入。"
+            "指令来自官方 evaluation_examples；执行需要官方 VM 镜像与 pyautogui"
+            " 控制接口，本服务只记录运行。"
         ),
-        spec=None,
+        spec=GitSpec(
+            repo="https://github.com/xlang-ai/OSWorld.git",
+            branch="main",
+            patterns=("/evaluation_examples/examples/*/*.json",),
+        ),
     ),
 }
 
@@ -286,6 +290,7 @@ _GIT_LAYOUTS: dict[str, tuple[tuple[str, ...], str]] = {
     "agentcompany": (("workspaces/tasks/*/task.md",), "markdown"),
     "agentdojo": (("src/agentdojo/default_suites/*/*/user_tasks.py",), "python-prompts"),
     "mle-bench": (("mlebench/competitions/*/description.md",), "markdown"),
+    "osworld": (("evaluation_examples/examples/*/*.json",), "json-single-instruction"),
 }
 
 _BFCL_SKIP = ("multi_turn", "memory", "format_sensitivity", "possible_answer")
@@ -649,6 +654,28 @@ def _parse_json_intent(path: Path, root: Path) -> list[_Draft]:
     return drafts
 
 
+def _parse_json_single_instruction(path: Path, root: Path) -> list[_Draft]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except ValueError:
+        return []
+    if not isinstance(payload, dict):
+        return []
+    instruction = str(payload.get("instruction") or "").strip()
+    if not instruction:
+        return []
+    identifier = str(payload.get("id") or path.stem)
+    app = path.parent.name
+    return [
+        _Draft(
+            id=f"osworld-{_slug(identifier)}",
+            name=f"OSWorld · {app} · {identifier[:8]}",
+            instruction=instruction,
+            extra={"app": app, "related_apps": payload.get("related_apps")},
+        )
+    ]
+
+
 def _parse_json_task_metadata(path: Path, root: Path) -> list[_Draft]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8", errors="replace"))
@@ -737,6 +764,7 @@ _PARSERS = {
     "python-tasks": _parse_python_tasks,
     "json-intent-list": _parse_json_intent,
     "json-task-metadata": _parse_json_task_metadata,
+    "json-single-instruction": _parse_json_single_instruction,
     "markdown": lambda path, root: [
         draft for draft in (_parse_markdown(path, root),) if draft is not None
     ],
