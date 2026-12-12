@@ -258,22 +258,21 @@ def _static_root(config: DesktopConfig) -> Path:
 
 
 def _served_assets_match(web_url: str, static_root: Path) -> bool | None:
-    """Whether the page served on the port references chunks this build ships.
+    """Whether every asset the served page references exists in this build.
 
-    Returns None when the check cannot decide (no HTML, no chunk references).
+    A listener left behind by another build answers with chunk and stylesheet
+    names this build does not ship. Returns None when the check cannot decide
+    (no HTML, no asset references).
     """
     try:
         with urllib.request.urlopen(web_url, timeout=3) as response:
             html = response.read().decode("utf-8", errors="replace")
     except (OSError, ValueError, urllib.error.URLError):
         return None
-    references = re.findall(r"/_next/static/([^\"'\\s>]+\.js)", html)
+    references = re.findall(r"""/_next/static/([^"'\s>]+?\.(?:js|css))""", html)
     if not references:
         return None
-    for relative in references:
-        if (static_root / relative).is_file():
-            return True
-    return False
+    return all((static_root / relative).is_file() for relative in set(references))
 
 
 def _port_is_free(host: str, port: int) -> bool:
