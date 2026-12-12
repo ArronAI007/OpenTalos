@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
@@ -16,7 +16,6 @@ import {
   getAgentEvalFailures,
   getAgentEvalLeaderboard,
   getAgentEvalReport,
-  getAgentEvalRun,
   importGaiaTextTasks,
   installAgentEvalBenchmarkTasks,
   listAgentEvalBenchmarks,
@@ -26,6 +25,7 @@ import {
   type AgentEvalBenchmark,
   type AgentEvalCapabilities,
   type AgentEvalFailure,
+  type AgentEvalFailureReport,
   type AgentEvalLeaderboardEntry,
   type AgentEvalReport,
   type AgentEvalRunSummary,
@@ -34,6 +34,7 @@ import {
   type AgentEvalTask,
   type AgentEvalTaskRecord,
 } from "@/lib/agenteval-api";
+import { batchSettled, isActiveRun, mergeActiveRuns } from "@/lib/eval-runs";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { TrashIcon } from "@/components/ui/icons";
@@ -56,6 +57,27 @@ const EMPTY_FINAL_STATE = JSON.stringify(
   null,
   2
 );
+
+const BENCHMARK_STORAGE_KEY = "opentalos.eval.benchmark";
+const TARGETS_STORAGE_KEY = "opentalos.eval.targets";
+
+function readStoredString(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredString(key: string, value: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Storage may be unavailable (private mode); the selection is only a nicety.
+  }
+}
 
 function terms(value: string): string[] {
   return value
@@ -100,6 +122,55 @@ function statusLabel(status: AgentEvalRunSummary["status"]): string {
   }[status];
 }
 
+function FailureBreakdown({ entry }: { entry: AgentEvalLeaderboardEntry }) {
+  const timeouts = entry.timeouts ?? 0;
+  const incorrect = entry.incorrect ?? 0;
+  const errors = entry.errors ?? 0;
+  if (!timeouts && !incorrect && !errors) return <>—</>;
+  return (
+    <span className="flex flex-wrap gap-1 text-[10px]">
+      {timeouts > 0 && (
+        <span
+          className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-700"
+          title="超出任务预算被终止：再给时间可能就能答对"
+        >
+          超时 {timeouts}
+        </span>
+      )}
+      {incorrect > 0 && (
+        <span
+          className="rounded bg-red-500/10 px-1.5 py-0.5 text-red-700"
+          title="预算内完成，但答案不对"
+        >
+          答错 {incorrect}
+        </span>
+      )}
+      {errors > 0 && (
+        <span
+          className="rounded bg-sidebar px-1.5 py-0.5 text-text-secondary"
+          title="运行崩溃或无法启动"
+        >
+          错误 {errors}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function FailureKindBadge({ failure }: { failure: AgentEvalFailure }) {
+  const tone =
+    failure.kind === "timeout"
+      ? "bg-amber-500/15 text-amber-700"
+      : failure.kind === "error"
+        ? "bg-sidebar text-text-secondary"
+        : "bg-red-500/10 text-red-700";
+  return (
+    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${tone}`}>
+      {failure.kind_label || "失败"}
+    </span>
+  );
+}
+
 function ReportView({ report }: { report: AgentEvalReport }) {
   const stateChecks = report.final_state_score.checks;
   const tokens = report.result.usage.total_tokens;
@@ -125,7 +196,17 @@ function ReportView({ report }: { report: AgentEvalReport }) {
         />
         <Metric
           label="耗时"
-          value={`${(report.result.latency_ms / 1000).toFixed(1)}s`}
+          value={
+            report.result.timed_out
+              ? `超时 · ${(report.result.latency_ms / 1000).toFixed(1)}s`
+              : `${(report.result.latency_ms / 1000).toFixed(1)}s`
+          }
+          detail={
+            typeof report.manifest.timeout_seconds === "number"
+              ? `预算 ${report.manifest.timeout_seconds}s`
+              : undefined
+          }
+          good={report.result.timed_out ? false : undefined}
         />
         <Metric
           label="Token"
@@ -304,9 +385,19 @@ function EvaluationCenterPage({
     null
   );
   const [targets, setTargets] = useState<AgentEvalTargetPreset[]>([]);
-  const [selectedBenchmarkId, setSelectedBenchmarkId] = useState("");
+  // Selection survives a sidebar switch: /eval is unmounted every time the user
+  // leaves it, which used to reset the benchmark and agent selection.
+  const [selectedBenchmarkId, setSelectedBenchmarkId] = useState(
+    () => readStoredString(BENCHMARK_STORAGE_KEY) ?? ""
+  );
   const [selectedTargetKeys, setSelectedTargetKeys] = useState<Set<string>>(
-    new Set(["opentalos:opentalos:"])
+    () => {
+      const stored = readStoredString(TARGETS_STORAGE_KEY);
+      const keys = new Set(
+        stored ? stored.split(",").filter(Boolean) : []
+      );
+      return keys.size ? keys : new Set(["opentalos:opentalos:"]);
+    }
   );
   const [leaderboard, setLeaderboard] = useState<AgentEvalLeaderboardEntry[]>(
     []
@@ -314,6 +405,8 @@ function EvaluationCenterPage({
   const [failureEntry, setFailureEntry] =
     useState<AgentEvalLeaderboardEntry | null>(null);
   const [failures, setFailures] = useState<AgentEvalFailure[]>([]);
+  const [failureSummary, setFailureSummary] =
+    useState<AgentEvalFailureReport["summary"] | null>(null);
   const [failureBusy, setFailureBusy] = useState(false);
   const [showSelectedOnly, setShowSelectedOnly] = useState(false);
   const [limit, setLimit] = useState("20");
@@ -327,6 +420,19 @@ function EvaluationCenterPage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Selection survives a sidebar switch, so it is written back on change.
+  useEffect(() => {
+    if (selectedBenchmarkId) {
+      writeStoredString(BENCHMARK_STORAGE_KEY, selectedBenchmarkId);
+    }
+  }, [selectedBenchmarkId]);
+
+  useEffect(() => {
+    if (selectedTargetKeys.size) {
+      writeStoredString(TARGETS_STORAGE_KEY, [...selectedTargetKeys].join(","));
+    }
+  }, [selectedTargetKeys]);
 
   const refreshBenchmarks = useCallback(async () => {
     const [nextBenchmarks, nextTargets] = await Promise.all([
@@ -430,39 +536,53 @@ function EvaluationCenterPage({
     [activeRuns]
   );
 
+  // Runs continue inside the evaluation service while this page is unmounted
+  // (the sidebar switched sections and came back, or the tab was reloaded), so
+  // in-flight runs are re-discovered from the server on every tick instead of
+  // being kept only in local state.
+  const inFlightRunIds = useRef<Set<string>>(new Set());
+
+  const syncRuns = useCallback(async () => {
+    const runs = await listAgentEvalRuns();
+    const inFlight = runs.filter(isActiveRun);
+    const settled = batchSettled(inFlightRunIds.current, inFlight);
+    inFlightRunIds.current = new Set(inFlight.map((run) => run.id));
+    setActiveRuns((current) => mergeActiveRuns(current, runs));
+    if (settled) {
+      if (mode === "benchmark") {
+        await refreshLeaderboard(selectedBenchmarkId);
+      } else {
+        await refreshCustomRuns();
+      }
+    }
+  }, [mode, refreshCustomRuns, refreshLeaderboard, selectedBenchmarkId]);
+
   useEffect(() => {
-    if (!activeRunCount) return;
-    const timer = window.setInterval(() => {
-      void Promise.all(activeRuns.map((run) => getAgentEvalRun(run.id)))
-        .then((nextRuns) => {
-          setActiveRuns(nextRuns);
-          if (
-            !nextRuns.some(
-              (run) => run.status === "queued" || run.status === "running"
-            )
-          ) {
-            if (mode === "benchmark") {
-              void refreshLeaderboard(selectedBenchmarkId);
-            } else {
-              void refreshCustomRuns();
-            }
-          }
-        })
-        .catch((reason) => {
+    let cancelled = false;
+    const tick = () => {
+      void syncRuns().catch((reason) => {
+        if (!cancelled) {
           setError(
             reason instanceof Error ? reason.message : "运行状态刷新失败"
           );
-        });
-    }, 2500);
-    return () => window.clearInterval(timer);
-  }, [
-    activeRunCount,
-    activeRuns,
-    mode,
-    refreshCustomRuns,
-    refreshLeaderboard,
-    selectedBenchmarkId,
-  ]);
+        }
+      });
+    };
+    tick();
+    // Fast while a batch is running, slow while idle so a run started from
+    // another tab (or before a navigation) still shows up.
+    const timer = window.setInterval(tick, activeRunCount ? 2500 : 10000);
+    // A backgrounded tab throttles timers; resync as soon as it is visible.
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [activeRunCount, syncRuns]);
 
   if (!benchmarks) {
     return error ? (
@@ -632,9 +752,15 @@ function EvaluationCenterPage({
     if (!selectedBenchmark) return;
     setFailureEntry(entry);
     setFailures([]);
+    setFailureSummary(null);
     setFailureBusy(true);
     try {
-      setFailures(await getAgentEvalFailures(selectedBenchmark.id, entry.target));
+      const report = await getAgentEvalFailures(
+        selectedBenchmark.id,
+        entry.target
+      );
+      setFailures(report.failures);
+      setFailureSummary(report.summary);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "失败原因加载失败");
     } finally {
@@ -658,6 +784,7 @@ function EvaluationCenterPage({
         agent_id: target.agent_id,
         command: target.command,
         env: target.env,
+        timeout_seconds: target.timeout_seconds ?? null,
       }));
       if (mode === "custom") {
         const instruction = customInstruction.trim();
@@ -1061,7 +1188,7 @@ function EvaluationCenterPage({
           </p>
         ) : mode === "benchmark" ? (
           <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[1040px] text-left text-sm">
+            <table className="w-full min-w-[1140px] text-left text-sm">
               <thead className="border-b border-border text-xs text-text-secondary">
                 <tr>
                   <th className="py-2 pr-3">排名</th>
@@ -1070,6 +1197,7 @@ function EvaluationCenterPage({
                   <th className="py-2 pr-3">数据条数</th>
                   <th className="py-2 pr-3">成功</th>
                   <th className="py-2 pr-3">失败</th>
+                  <th className="py-2 pr-3">失败构成</th>
                   <th className="py-2 pr-3">失败原因</th>
                   <th className="py-2 pr-3">通过率</th>
                   <th className="py-2 pr-3">平均耗时</th>
@@ -1105,6 +1233,9 @@ function EvaluationCenterPage({
                     <td className="py-3 pr-3 tabular-nums">{entry.runs}</td>
                     <td className="py-3 pr-3 tabular-nums text-emerald-700">{entry.passed}</td>
                     <td className="py-3 pr-3 tabular-nums text-red-600">{entry.failed}</td>
+                    <td className="py-3 pr-3">
+                      <FailureBreakdown entry={entry} />
+                    </td>
                     <td className="py-3 pr-3">
                       {entry.failed > 0 ? (
                         <button
@@ -1234,6 +1365,30 @@ function EvaluationCenterPage({
             </div>
             <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto">
               {failureBusy && <p className="py-6 text-center text-sm text-text-secondary">加载中…</p>}
+              {!failureBusy && failureSummary && failureSummary.total > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-sidebar/60 p-2 text-[11px] text-text-secondary">
+                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-700">
+                    超时 {failureSummary.timeouts}
+                  </span>
+                  <span className="rounded bg-red-500/10 px-1.5 py-0.5 text-red-700">
+                    答错 {failureSummary.incorrect}
+                  </span>
+                  {failureSummary.errors > 0 && (
+                    <span className="rounded bg-surface px-1.5 py-0.5">
+                      错误 {failureSummary.errors}
+                    </span>
+                  )}
+                  {failureSummary.unverified > 0 && (
+                    <span className="rounded bg-surface px-1.5 py-0.5">
+                      未查证 {failureSummary.unverified}
+                    </span>
+                  )}
+                  <span className="ml-auto">
+                    失败耗时均值 {(failureSummary.avg_latency_ms / 1000).toFixed(1)}s
+                    {failureSummary.timeouts > 0 ? "（含超时截断）" : ""}
+                  </span>
+                </div>
+              )}
               {!failureBusy && failures.length === 0 && (
                 <p className="py-6 text-center text-sm text-text-secondary">没有失败案例。</p>
               )}
@@ -1243,11 +1398,23 @@ function EvaluationCenterPage({
                     <p className="min-w-0 truncate font-medium">
                       {failure.task_name || failure.task_id}
                     </p>
-                    <span className="shrink-0 rounded bg-red-500/10 px-1.5 py-0.5 text-[10px] text-red-700">
-                      {failure.status}
+                    <span className="flex shrink-0 items-center gap-1">
+                      <FailureKindBadge failure={failure} />
+                      <span className="rounded bg-sidebar px-1.5 py-0.5 text-[10px] text-text-secondary">
+                        {failure.status}
+                      </span>
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-red-600">{failure.reason}</p>
+                  <p className="mt-1 text-[10px] text-text-secondary">
+                    {typeof failure.latency_ms === "number"
+                      ? `耗时 ${(failure.latency_ms / 1000).toFixed(1)}s`
+                      : "耗时 —"}
+                    {failure.timeout_seconds
+                      ? ` / 预算 ${failure.timeout_seconds}s`
+                      : ""}
+                    {failure.verification_missing ? " · 未使用工具查证" : ""}
+                  </p>
                   {failure.error && (
                     <p className="mt-1 break-all font-mono text-[10px] text-text-secondary">
                       {failure.error}
@@ -1255,7 +1422,9 @@ function EvaluationCenterPage({
                   )}
                   {failure.reply && (
                     <details className="mt-2">
-                      <summary className="cursor-pointer text-xs text-text-secondary">查看回复</summary>
+                      <summary className="cursor-pointer text-xs text-text-secondary">
+                        {failure.timed_out ? "查看超时前输出" : "查看回复"}
+                      </summary>
                       <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-sidebar p-2 text-[11px]">
                         {failure.reply}
                       </pre>

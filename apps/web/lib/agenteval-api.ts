@@ -56,6 +56,8 @@ export interface AgentEvalTarget {
   agent_id?: string | null;
   command?: string[] | null;
   env?: Record<string, string>;
+  /** Per-target wall clock override; null keeps the task budget. */
+  timeout_seconds?: number | null;
 }
 
 export interface AgentEvalTargetPreset extends AgentEvalTarget {
@@ -88,21 +90,47 @@ export interface AgentEvalLeaderboardEntry {
   runs: number;
   passed: number;
   failed: number;
+  /** Failures caused by the clock, not by the answer. */
+  timeouts: number;
+  /** Runs that finished but produced a wrong answer. */
+  incorrect: number;
+  /** Runs that crashed or could not start. */
+  errors: number;
   pass_rate: number;
+  timeout_rate: number;
   avg_latency_ms: number;
   total_tokens: number;
   last_run_at: string | null;
 }
 
+export type AgentEvalFailureKind = "timeout" | "error" | "incorrect";
+
 export interface AgentEvalFailure {
   task_id: string;
   task_name: string | null;
   status: string;
+  kind: AgentEvalFailureKind;
+  kind_label: string;
+  timed_out: boolean;
+  timeout_seconds: number | null;
   error: string | null;
   reason: string;
   reply: string | null;
+  verification_missing: boolean;
   latency_ms: number;
   ended_at: string | null;
+}
+
+export interface AgentEvalFailureReport {
+  failures: AgentEvalFailure[];
+  summary: {
+    total: number;
+    timeouts: number;
+    errors: number;
+    incorrect: number;
+    unverified: number;
+    avg_latency_ms: number;
+  };
 }
 
 export interface AgentEvalToolCall {
@@ -121,6 +149,7 @@ export interface AgentEvalTurnResult {
   usage: Record<string, unknown>;
   tool_calls: AgentEvalToolCall[];
   error: string | null;
+  timed_out?: boolean;
 }
 
 export interface AgentEvalStateCheck {
@@ -146,6 +175,7 @@ export interface AgentEvalReport {
     model_name: string | null;
     turn_count: number;
     workspace_enabled: boolean;
+    timeout_seconds: number | null;
     started_at: string;
     ended_at: string | null;
   };
@@ -159,6 +189,7 @@ export interface AgentEvalReport {
     tool_calls: AgentEvalToolCall[];
     turns: AgentEvalTurnResult[];
     error: string | null;
+    timed_out?: boolean;
   };
   score: {
     passed: boolean;
@@ -173,6 +204,8 @@ export interface AgentEvalReport {
     failure_count: number;
     max_calls_exceeded: boolean;
     max_failures_exceeded: boolean;
+    verification_required?: boolean;
+    verification_missing?: boolean;
   };
   final_state_score: {
     passed: boolean;
@@ -331,16 +364,16 @@ export async function importGaiaTextTasks(
 export async function getAgentEvalFailures(
   benchmarkId: string,
   target: AgentEvalTarget
-): Promise<AgentEvalFailure[]> {
+): Promise<AgentEvalFailureReport> {
   const params = new URLSearchParams({
     target_kind: target.kind,
     target_id: target.target_id,
   });
   if (target.agent_id) params.set("agent_id", target.agent_id);
-  return fetchJson<{ failures: AgentEvalFailure[] }>(
+  return fetchJson<AgentEvalFailureReport>(
     `${AGENTEVAL_URL}/benchmarks/${encodeURIComponent(benchmarkId)}/failures?${params.toString()}`,
     { cache: "no-store" }
-  ).then((data) => data.failures);
+  );
 }
 
 export async function deleteAgentEvalLeaderboardEntry(
