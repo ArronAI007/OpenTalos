@@ -1393,24 +1393,30 @@ function EvaluationCenterPage({
                     </td>
                     <td className="py-3 pr-3 tabular-nums">{entry.runs}</td>
                     <td className="py-3 pr-3">
-                      <div className="flex items-baseline gap-1 tabular-nums">
-                        <span className="font-medium text-emerald-700">
-                          {entry.passed}
-                        </span>
-                        <span className="text-text-secondary">/</span>
-                        <span
-                          className={
-                            entry.failed > 0
-                              ? "font-medium text-red-600"
-                              : "text-text-secondary"
-                          }
-                        >
-                          {entry.failed}
-                        </span>
-                      </div>
+                      {(entry.scored ?? entry.passed + entry.failed) > 0 ? (
+                        <div className="flex items-baseline gap-1 tabular-nums">
+                          <span className="font-medium text-emerald-700">
+                            {entry.passed}
+                          </span>
+                          <span className="text-text-secondary">/</span>
+                          <span
+                            className={
+                              entry.failed > 0
+                                ? "font-medium text-red-600"
+                                : "text-text-secondary"
+                            }
+                          >
+                            {entry.failed}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-text-secondary">—</span>
+                      )}
                       {(entry.recorded ?? 0) > 0 && (
                         <p className="mt-1 text-[10px] text-text-secondary">
-                          另有 {entry.recorded} 条仅记录（未计入通过率）
+                          {entry.scored > 0
+                            ? `另有 ${entry.recorded} 条仅记录（未计入通过率）`
+                            : `仅记录 ${entry.recorded} 条 · 通过率需官方 harness`}
                         </p>
                       )}
                       {entry.failed > 0 && (
@@ -1427,7 +1433,9 @@ function EvaluationCenterPage({
                       )}
                     </td>
                     <td className="py-3 pr-3 font-medium text-emerald-700">
-                      {(entry.pass_rate * 100).toFixed(1)}%
+                      {(entry.scored ?? 1) > 0
+                        ? `${(entry.pass_rate * 100).toFixed(1)}%`
+                        : "—"}
                     </td>
                     <td className="py-3 pr-3">
                       {(entry.avg_latency_ms / 1000).toFixed(1)}s

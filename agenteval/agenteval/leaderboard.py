@@ -42,6 +42,8 @@ def build_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "agent_id": agent_id or None,
                 },
                 "runs": 0,
+                #: 参与评分的运行数（= passed + failed）；recorded 不计入
+                "scored": 0,
                 "passed": 0,
                 "failed": 0,
                 "recorded": 0,
@@ -58,8 +60,9 @@ def build_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         )
         report = run.get("result")
         kind = classify_run(str(run.get("status") or ""), report)
+        group["runs"] += 1
         if kind == "recorded":
-            # Execution-type benchmark: recorded, never part of the pass rate.
+            # Execution-type benchmark: counted as a run, never graded by us.
             group["recorded"] += 1
             latency = _latency_ms(report)
             group["_latency_total"] += latency
@@ -70,7 +73,7 @@ def build_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
             ):
                 group["last_run_at"] = ended_at
             continue
-        group["runs"] += 1
+        group["scored"] += 1
         if kind == "passed":
             group["passed"] += 1
         else:
@@ -90,20 +93,27 @@ def build_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         ):
             group["last_run_at"] = ended_at
 
+    def pass_rate(item: dict[str, Any]) -> float:
+        # 纯记录型 Agent 没有可评分运行：通过率按 0 处理，而不是除零。
+        scored = item["scored"]
+        return item["passed"] / scored if scored else 0.0
+
     ordered = sorted(
         groups.values(),
         key=lambda item: (
-            -(item["passed"] / item["runs"]),
-            item["_latency_total"] / item["runs"],
+            -pass_rate(item),
+            item["_latency_total"] / item["runs"] if item["runs"] else 0.0,
             str(item["target"]["label"] or item["target"]["target_id"]),
         ),
     )
     for rank, item in enumerate(ordered, start=1):
         item["rank"] = rank
-        item["pass_rate"] = round(item["passed"] / item["runs"], 4)
-        item["timeout_rate"] = round(item["timeouts"] / item["runs"], 4)
+        item["pass_rate"] = round(pass_rate(item), 4)
+        item["timeout_rate"] = (
+            round(item["timeouts"] / item["scored"], 4) if item["scored"] else 0.0
+        )
         item["avg_latency_ms"] = round(
-            item["_latency_total"] / item["runs"],
+            item["_latency_total"] / item["runs"] if item["runs"] else 0.0,
             1,
         )
         item.pop("_latency_total", None)

@@ -148,9 +148,48 @@ def test_leaderboard_records_execution_runs_without_a_pass_rate() -> None:
 
     entry = build_leaderboard([record_run, scored])[0]
 
-    # The record-only run is counted, but never folded into pass/fail.
-    assert entry["runs"] == 1
+    # The record-only run is counted as a run, but never graded.
+    assert entry["runs"] == 2
+    assert entry["scored"] == 1
     assert entry["passed"] == 1
     assert entry["failed"] == 0
     assert entry["recorded"] == 1
     assert entry["pass_rate"] == 1.0
+
+
+def test_leaderboard_survives_an_agent_with_only_record_runs() -> None:
+    # SWE-bench style: every run is execution-type, so there is no pass rate to
+    # divide by. The entry must still be listed instead of raising.
+    runs = [
+        {
+            "task_id": f"swe-{index}",
+            "status": "completed",
+            "created_at": f"2026-12-13T21:1{index}:00",
+            "ended_at": f"2026-12-13T21:1{index}:00",
+            "target": {
+                "kind": "external",
+                "target_id": "pi",
+                "label": "Pi",
+                "agent_id": "pi",
+            },
+            "result": {
+                "manifest": {"scoring_mode": "record"},
+                "score": {"passed": False},
+                "tool_score": {"passed": True},
+                "final_state_score": {"passed": True},
+                "result": {"status": "completed", "latency_ms": 30_000},
+            },
+        }
+        for index in range(3)
+    ]
+
+    leaderboard = build_leaderboard(runs)
+
+    assert len(leaderboard) == 1
+    entry = leaderboard[0]
+    assert entry["runs"] == 3
+    assert entry["recorded"] == 3
+    assert entry["scored"] == 0
+    assert entry["failed"] == 0
+    assert entry["pass_rate"] == 0.0
+    assert entry["avg_latency_ms"] == 30_000.0

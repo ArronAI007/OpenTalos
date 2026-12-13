@@ -95,6 +95,8 @@ export interface AgentEvalLeaderboardEntry {
   benchmark_name?: string;
   target: AgentEvalTarget;
   runs: number;
+  /** Runs this service can grade (passed + failed); excludes recorded. */
+  scored: number;
   passed: number;
   failed: number;
   /** Execution-type runs that were recorded but not graded by this service. */
