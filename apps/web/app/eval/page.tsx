@@ -1432,7 +1432,13 @@ function EvaluationCenterPage({
                         </div>
                       )}
                     </td>
-                    <td className="py-3 pr-3 font-medium text-emerald-700">
+                    <td
+                      className={`py-3 pr-3 font-medium ${
+                        (entry.scored ?? 1) > 0
+                          ? "text-emerald-700"
+                          : "text-text-secondary"
+                      }`}
+                    >
                       {(entry.scored ?? 1) > 0
                         ? `${(entry.pass_rate * 100).toFixed(1)}%`
                         : "—"}
