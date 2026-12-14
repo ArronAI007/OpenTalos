@@ -7,9 +7,12 @@ import json
 import os
 import shlex
 import shutil
+import time
 from pathlib import Path
 from typing import Any, Mapping
 from urllib.parse import urlparse
+
+import httpx
 
 from .domain import EvaluationTarget
 
@@ -279,6 +282,124 @@ def _llm_preset(
     }
 
 
+def _http_json(
+    url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    timeout: float = 2.0,
+) -> Any | None:
+    """Small GET-JSON helper used to discover local services (gateway/API)."""
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            response = client.get(url, headers=headers or {})
+            if response.status_code >= 400:
+                return None
+            return response.json()
+    except Exception:  # noqa: BLE001 - discovery must never break the catalog
+        return None
+
+
+_GATEWAY_CACHE_TTL = 30.0
+_gateway_cache: dict[tuple[str, str], tuple[float, list[str]]] = {}
+_active_model_cache: dict[str, tuple[float, str]] = {}
+
+
+def _gateway_models(gateway_url: str, token: str) -> list[str]:
+    """Models served by the local OpenAI-compatible gateway (cached briefly)."""
+    key = (gateway_url, token)
+    cached = _gateway_cache.get(key)
+    now = time.monotonic()
+    if cached is not None and now - cached[0] < _GATEWAY_CACHE_TTL:
+        return cached[1]
+    payload = _http_json(
+        f"{gateway_url}/models",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    models: list[str] = []
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if isinstance(data, list):
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            model_id = str(item.get("id") or "").strip()
+            protocol = str(item.get("protocol") or "openai-chat")
+            if model_id and protocol in {"", "openai-chat"}:
+                models.append(model_id)
+    _gateway_cache[key] = (now, models)
+    return models
+
+
+def _active_model_name(api_url: str) -> str:
+    if not api_url:
+        return ""
+    cached = _active_model_cache.get(api_url)
+    now = time.monotonic()
+    if cached is not None and now - cached[0] < _GATEWAY_CACHE_TTL:
+        return cached[1]
+    payload = _http_json(f"{api_url.rstrip('/')}/api/config")
+    name = ""
+    if isinstance(payload, dict):
+        name = str(payload.get("model_name") or "").strip()
+    _active_model_cache[api_url] = (now, name)
+    return name
+
+
+def _gateway_presets(env: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
+    """App-configured models discovered through the local gateway.
+
+    Packaged builds have no ``.env``: the model lives in the control plane and
+    is reached through the local OpenAI-compatible gateway. The active chat
+    model becomes ``app-model``; the other enabled models become selectable
+    presets so a benchmark can compare them side by side.
+    """
+    gateway_url = env_lookup("OPENTALOS_GATEWAY_URL", env).rstrip("/")
+    if not gateway_url:
+        return []
+    token = env_lookup("OPENTALOS_GATEWAY_LOCAL_TOKEN", env) or "opentalos-local"
+    models = _gateway_models(gateway_url, token)
+    if not models:
+        return []
+    active = _active_model_name(env_lookup("OPENTALOS_BASE_URL", env))
+
+    def short_name(model_id: str) -> str:
+        return model_id.rsplit("/", 1)[-1]
+
+    active_id = next(
+        (
+            model_id
+            for model_id in models
+            if active and (model_id == active or model_id.endswith(f"/{active}"))
+        ),
+        models[0],
+    )
+    presets = [
+        _llm_preset(
+            target_id="app-model",
+            label=f"{short_name(active_id)} · 应用当前模型",
+            provider="openai-compatible",
+            model=active_id,
+            base_url=gateway_url,
+            api_key_env="OPENTALOS_GATEWAY_LOCAL_TOKEN",
+            env=env,
+        )
+    ]
+    for model_id in models:
+        if model_id == active_id:
+            continue
+        presets.append(
+            _llm_preset(
+                target_id=f"gateway:{model_id}",
+                label=f"{short_name(model_id)} · 应用已配置模型",
+                provider="openai-compatible",
+                model=model_id,
+                base_url=gateway_url,
+                api_key_env="OPENTALOS_GATEWAY_LOCAL_TOKEN",
+                env=env,
+            )
+        )
+    return presets
+
+
 def llm_target_presets(env: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
     """LLM targets the operator configured: the app model + AGENTEVAL_LLM_TARGETS."""
     presets: list[dict[str, Any]] = []
@@ -299,19 +420,27 @@ def llm_target_presets(env: Mapping[str, str] | None = None) -> list[dict[str, A
     elif not model:
         note = "未配置 MODEL_NAME"
     label = f"{model} · 应用当前模型" if model else "应用当前模型（未配置）"
-    presets.append(
-        _llm_preset(
-            target_id="app-model",
-            label=label,
-            provider=provider,
-            model=model,
-            base_url=base_url,
-            api_key_env="MODEL_API_KEY",
-            temperature=temperature,
-            env=env,
-            extra_note=note,
-        )
+    app_model = _llm_preset(
+        target_id="app-model",
+        label=label,
+        provider=provider,
+        model=model,
+        base_url=base_url,
+        api_key_env="MODEL_API_KEY",
+        temperature=temperature,
+        env=env,
+        extra_note=note,
     )
+    if not app_model["available"]:
+        # Packaged builds configure the model in the control plane; discover
+        # it through the local gateway instead of env/.env.
+        gateway_presets = _gateway_presets(env)
+        if gateway_presets:
+            presets.extend(gateway_presets)
+        else:
+            presets.append(app_model)
+    else:
+        presets.append(app_model)
     raw = env_lookup("AGENTEVAL_LLM_TARGETS", env)
     if raw:
         try:

@@ -287,6 +287,9 @@ class DesktopConfig:
         environment["GATEWAY_CORS_ORIGINS"] = ",".join(
             (self.web_url, f"http://localhost:{self.web_port}")
         )
+        environment["OPENTALOS_GATEWAY_LOCAL_TOKEN"] = os.environ.get(
+            "OPENTALOS_GATEWAY_LOCAL_TOKEN", "opentalos-local"
+        )
         environment["OPENTALOS_DATA_DIR"] = str(self.data_dir)
         environment["OPENTALOS_RESOURCE_ROOT"] = str(self.resource_root)
         return environment
@@ -300,6 +303,12 @@ class DesktopConfig:
                 f"{project_path}{os.pathsep}{current}" if current else project_path
             )
         environment["OPENTALOS_BASE_URL"] = self.api_url
+        # Let agenteval offer the app's configured models as pure-LLM targets:
+        # it lists the local gateway's models and calls them with the local token.
+        environment["OPENTALOS_GATEWAY_URL"] = f"{self.gateway_url}/v1"
+        environment["OPENTALOS_GATEWAY_LOCAL_TOKEN"] = os.environ.get(
+            "OPENTALOS_GATEWAY_LOCAL_TOKEN", "opentalos-local"
+        )
         environment["OPENTALOS_EVAL_DATA_DIR"] = str(self.data_dir / "agent-eval")
         environment["OPENTALOS_EVAL_HOST"] = self.host
         environment["OPENTALOS_EVAL_PORT"] = str(self.agent_eval_port)

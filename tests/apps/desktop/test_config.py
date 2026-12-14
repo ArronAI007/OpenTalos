@@ -44,6 +44,9 @@ def test_default_config_builds_loopback_services(tmp_path: Path) -> None:
     agent_eval_env = config.agent_eval_environment()
     assert agent_eval_env["OPENTALOS_BASE_URL"] == config.api_url
     assert str(tmp_path / "agenteval") in agent_eval_env["PYTHONPATH"].split(":")
+    # agenteval discovers the app's configured models through the local gateway.
+    assert agent_eval_env["OPENTALOS_GATEWAY_URL"] == "http://127.0.0.1:3421/v1"
+    assert agent_eval_env["OPENTALOS_GATEWAY_LOCAL_TOKEN"] == "opentalos-local"
 
 
 def test_custom_api_port_forces_dev_mode_for_baked_next_build(tmp_path: Path) -> None:

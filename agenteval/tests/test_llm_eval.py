@@ -277,6 +277,66 @@ def test_preset_is_unavailable_without_model_or_key(
         resolve_llm_target(EvaluationTarget(kind="llm", target_id="app-model", model="x"))
 
 
+def test_app_model_falls_back_to_the_local_gateway(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Packaged builds have no .env: the model comes from the control plane."""
+    monkeypatch.setattr("agenteval.targets.dotenv_lookup", lambda _name: None)
+    monkeypatch.delenv("MODEL_NAME", raising=False)
+    monkeypatch.delenv("MODEL_PROVIDER", raising=False)
+    monkeypatch.delenv("MODEL_API_KEY", raising=False)
+    monkeypatch.delenv("AGENTEVAL_LLM_TARGETS", raising=False)
+    monkeypatch.setenv("OPENTALOS_GATEWAY_URL", "http://127.0.0.1:3421/v1")
+    monkeypatch.setenv("OPENTALOS_GATEWAY_LOCAL_TOKEN", "opentalos-local")
+    monkeypatch.setenv("OPENTALOS_BASE_URL", "http://127.0.0.1:8400")
+    monkeypatch.setattr("agenteval.targets._gateway_cache", {})
+    monkeypatch.setattr("agenteval.targets._active_model_cache", {})
+
+    calls: list[tuple[str, dict[str, str]]] = []
+
+    def fake_http(url: str, *, headers=None, timeout=2.0):
+        calls.append((url, dict(headers or {})))
+        if url.endswith("/models"):
+            return {
+                "data": [
+                    {"id": "deepseek/deepseek-flash", "protocol": "openai-chat"},
+                    {"id": "deepseek/deepseek-v4-pro", "protocol": "openai-chat"},
+                    {"id": "deepseek/tts-1", "protocol": "openai-audio"},
+                ]
+            }
+        if url.endswith("/api/config"):
+            return {"model_name": "deepseek-flash"}
+        return None
+
+    monkeypatch.setattr("agenteval.targets._http_json", fake_http)
+
+    presets = {item["target_id"]: item for item in llm_target_presets()}
+    app_model = presets["app-model"]
+    assert app_model["available"] is True
+    assert app_model["model"] == "deepseek/deepseek-flash"
+    assert app_model["base_url"] == "http://127.0.0.1:3421/v1"
+    assert app_model["api_key_env"] == "OPENTALOS_GATEWAY_LOCAL_TOKEN"
+    assert "deepseek-flash" in app_model["label"]
+    assert "gateway:deepseek/deepseek-v4-pro" in presets
+    assert "gateway:deepseek/deepseek-flash" not in presets
+    assert all("tts-1" not in key for key in presets)
+    assert calls[0][1]["Authorization"] == "Bearer opentalos-local"
+
+    resolved = resolve_llm_target(
+        EvaluationTarget(
+            kind="llm",
+            target_id="gateway:deepseek/deepseek-v4-pro",
+            model="ignored",
+        )
+    )
+    assert resolved.model == "deepseek/deepseek-v4-pro"
+    assert resolved.base_url == "http://127.0.0.1:3421/v1"
+
+    client = LlmClient(resolved)
+    assert client.base_url == "http://127.0.0.1:3421/v1"
+    assert client.api_key == "opentalos-local"
+
+
 def test_custom_llm_targets_validate_keys_and_endpoints(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

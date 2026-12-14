@@ -341,7 +341,9 @@ ensure_service "api" "$API_PORT" "$API_URL/health" healthy_status "$LOG_DIR/api.
   env PYTHONPATH="$SERVICE_PYTHONPATH" uv run --no-sync uvicorn main:app --app-dir apps/api --host "$HOST" --port "$API_PORT"
 
 ensure_service "gateway" "$GATEWAY_PORT" "$GATEWAY_URL/health" healthy_status "$LOG_DIR/gateway.log" 1 \
-  env PYTHONPATH="$SERVICE_PYTHONPATH" uv run --no-sync uvicorn main:app --app-dir apps/gateway --host "$HOST" --port "$GATEWAY_PORT"
+  env PYTHONPATH="$SERVICE_PYTHONPATH" \
+  OPENTALOS_GATEWAY_LOCAL_TOKEN="${OPENTALOS_GATEWAY_LOCAL_TOKEN:-opentalos-local}" \
+  uv run --no-sync uvicorn main:app --app-dir apps/gateway --host "$HOST" --port "$GATEWAY_PORT"
 
 if [ "$AGENTRL_ENABLED" = "1" ]; then
   # agentrl 启动失败也只降级（AGENTRL_UP=0），不影响 api/a2apeer/web。
@@ -356,6 +358,8 @@ fi
 if [ "$AGENTEVAL_ENABLED" = "1" ]; then
   ensure_service "agenteval" "$AGENTEVAL_PORT" "$AGENTEVAL_URL/health" healthy_status "$LOG_DIR/agenteval.log" 0 \
     env OPENTALOS_BASE_URL="$API_URL" \
+    OPENTALOS_GATEWAY_URL="$GATEWAY_URL/v1" \
+    OPENTALOS_GATEWAY_LOCAL_TOKEN="${OPENTALOS_GATEWAY_LOCAL_TOKEN:-opentalos-local}" \
     OPENTALOS_EVAL_DATA_DIR="$AGENTEVAL_DATA_DIR" \
     CORS_ORIGINS="$CORS_ORIGINS" \
     uv run --no-sync --directory agenteval uvicorn agenteval.service:app --host "$AGENTEVAL_HOST" --port "$AGENTEVAL_PORT" \
