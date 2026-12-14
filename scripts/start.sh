@@ -19,6 +19,10 @@
 #     GPU Harness/训练 Worker 通过远程适配器接入。设 SKIP_AGENTRL=1 可整体跳过。
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+REPO_ROOT="$PWD"
+# uvicorn 的 --app-dir 只把 apps/<svc> 放进 sys.path，不带 cwd；而 apps/api、apps/gateway
+# 会以顶层包形式互相引用（from apps.runtime_paths import ...），所以仓库根也必须上路径。
+SERVICE_PYTHONPATH="packages:${REPO_ROOT}"
 
 # ---------------------------------------------------------------------------
 # 可调参数（全部可用环境变量覆盖）
@@ -332,10 +336,10 @@ elif [ ! -d deepresearch/.venv ]; then
 fi
 
 ensure_service "api" "$API_PORT" "$API_URL/health" healthy_status "$LOG_DIR/api.log" 1 \
-  env PYTHONPATH=packages uv run --no-sync uvicorn main:app --app-dir apps/api --host "$HOST" --port "$API_PORT"
+  env PYTHONPATH="$SERVICE_PYTHONPATH" uv run --no-sync uvicorn main:app --app-dir apps/api --host "$HOST" --port "$API_PORT"
 
 ensure_service "gateway" "$GATEWAY_PORT" "$GATEWAY_URL/health" healthy_status "$LOG_DIR/gateway.log" 1 \
-  env PYTHONPATH=packages uv run --no-sync uvicorn main:app --app-dir apps/gateway --host "$HOST" --port "$GATEWAY_PORT"
+  env PYTHONPATH="$SERVICE_PYTHONPATH" uv run --no-sync uvicorn main:app --app-dir apps/gateway --host "$HOST" --port "$GATEWAY_PORT"
 
 if [ "$AGENTRL_ENABLED" = "1" ]; then
   # agentrl 启动失败也只降级（AGENTRL_UP=0），不影响 api/a2apeer/web。
@@ -359,7 +363,7 @@ else
 fi
 
 ensure_service "a2apeer" "$A2APEER_PORT" "$A2APEER_URL/health" healthy_status "$LOG_DIR/a2apeer.log" 1 \
-  env PYTHONPATH=packages uv run --no-sync uvicorn a2apeer.main:app --host "$HOST" --port "$A2APEER_PORT"
+  env PYTHONPATH="$SERVICE_PYTHONPATH" uv run --no-sync uvicorn a2apeer.main:app --host "$HOST" --port "$A2APEER_PORT"
 
 if [ "$DEEPRESEARCH_ENABLED" = "1" ]; then
   # deepresearch 启动失败也只降级（DEEPRESEARCH_UP=0），不影响其余服务。
