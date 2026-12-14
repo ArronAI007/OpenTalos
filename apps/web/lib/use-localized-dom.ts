@@ -1810,6 +1810,7 @@ const EN: Record<string, string> = {
   "直接调用模型 API 回答 Benchmark 题目，不经过 Agent、工具或工作区。": "Calls the model API directly on benchmark questions, with no agent, tools or workspace.",
   "类别": "Kind",
   "纯大模型": "Pure LLM",
+  "返回新对话": "Back to new chat",
   "纯大模型评估": "Pure LLM evaluation",
   "缺少模型或 API Key，配置后可用": "Missing model or API key; configure it to enable",
   "耗时 —": "Duration —",
