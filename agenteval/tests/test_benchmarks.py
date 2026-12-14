@@ -4,7 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from agenteval.benchmarks import BenchmarkCatalog, STANDARD_BENCHMARKS
+from agenteval.benchmarks import (
+    BenchmarkCatalog,
+    STANDARD_BENCHMARKS,
+    _jsonl_lines,
+)
 from agenteval.domain import EvalTask
 
 
@@ -84,3 +88,47 @@ def test_catalog_rejects_task_declared_for_another_benchmark(
 def test_unknown_benchmark_is_not_invented(tmp_path: Path) -> None:
     with pytest.raises(KeyError):
         BenchmarkCatalog(tmp_path).get("not-a-standard-benchmark")
+
+
+def test_unicode_line_separators_do_not_split_jsonl_records(
+    tmp_path: Path,
+) -> None:
+    """MMLU row #6986 contains U+0085; JSON allows it raw but splitlines() does not."""
+    task = EvalTask.model_validate(
+        {
+            "id": "mmlu-test-6986",
+            "name": "MMLU · NEL",
+            "turns": [{"content": "Functional structures create\x85\n\nA. one\nB. two"}],
+            "expected_answer": {"mode": "choice", "answer": "A", "choices": ["one", "two"]},
+        }
+    )
+    catalog = BenchmarkCatalog(tmp_path)
+    assert catalog.install_tasks("mmlu", [task]) == 1
+
+    text = catalog.tasks_path("mmlu").read_text(encoding="utf-8")
+    assert len(text.splitlines()) == 1
+    assert len(_jsonl_lines(text)) == 1
+
+    loaded = catalog.load_tasks("mmlu")
+    assert len(loaded) == 1
+    assert "\x85" in loaded[0].turns[0].content
+    listing = next(item for item in catalog.list() if item.id == "mmlu")
+    assert listing.task_count == 1
+
+
+def test_legacy_jsonl_with_raw_separator_still_loads(tmp_path: Path) -> None:
+    """Files written before escaping existed must keep working."""
+    legacy = (
+        '{"schema_version":1,"id":"mmlu-test-1","name":"MMLU · legacy",'
+        '"turns":[{"content":"a\x85b"}]}\n'
+    )
+    directory = tmp_path / "benchmarks" / "mmlu"
+    directory.mkdir(parents=True)
+    (directory / "tasks.jsonl").write_text(legacy, encoding="utf-8")
+
+    catalog = BenchmarkCatalog(tmp_path)
+    loaded = catalog.load_tasks("mmlu")
+    assert [task.id for task in loaded] == ["mmlu-test-1"]
+    assert loaded[0].turns[0].content == "a\x85b"
+    listing = next(item for item in catalog.list() if item.id == "mmlu")
+    assert listing.task_count == 1

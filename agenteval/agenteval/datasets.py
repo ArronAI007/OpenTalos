@@ -538,6 +538,13 @@ def _llm_task(
         "split": split,
         **(extra or {}),
     }
+    # Some official rows carry Unicode line separators (MMLU #6986 has U+0085);
+    # normalise them to plain newlines for a clean prompt.
+    prompt = (
+        prompt.replace("\u0085", "\n")
+        .replace("\u2028", "\n")
+        .replace("\u2029", "\n")
+    )
     return EvalTask.model_validate(
         {
             "schema_version": 1,

@@ -6,6 +6,28 @@ import os
 from pathlib import Path
 from typing import Literal
 
+# Unicode line separators that JSON allows unescaped inside strings, but that
+# ``str.splitlines()`` and many editors treat as a line break (MMLU row #6986
+# contains U+0085). They are escaped on write and JSONL is read by splitting on
+# "\n" only, so one record always stays one physical line.
+_LINE_BREAK_ESCAPES = {
+    "\u0085": "\\u0085",
+    "\u2028": "\\u2028",
+    "\u2029": "\\u2029",
+}
+
+
+def _jsonl_line(task: EvalTask) -> str:
+    line = task.model_dump_json()
+    for raw, escaped in _LINE_BREAK_ESCAPES.items():
+        line = line.replace(raw, escaped)
+    return line
+
+
+def _jsonl_lines(text: str) -> list[str]:
+    """Split JSONL on real newlines only (never on U+0085/U+2028/U+2029)."""
+    return [line for line in text.split("\n") if line.strip()]
+
 from pydantic import BaseModel, Field
 
 from .domain import EvalTask
@@ -314,11 +336,9 @@ class BenchmarkCatalog:
         tasks: list[EvalTask] = []
         seen: set[str] = set()
         for line_number, line in enumerate(
-            path.read_text(encoding="utf-8").splitlines(),
+            _jsonl_lines(path.read_text(encoding="utf-8")),
             start=1,
         ):
-            if not line.strip():
-                continue
             try:
                 task = EvalTask.model_validate_json(line)
             except ValueError as error:
@@ -348,7 +368,7 @@ class BenchmarkCatalog:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(".jsonl.tmp")
         temporary.write_text(
-            "".join(task.model_dump_json() + "\n" for task in normalized),
+            "".join(_jsonl_line(task) + "\n" for task in normalized),
             encoding="utf-8",
         )
         os.replace(temporary, path)
@@ -358,8 +378,7 @@ class BenchmarkCatalog:
         source_path = Path(source)
         tasks = [
             EvalTask.model_validate_json(line)
-            for line in source_path.read_text(encoding="utf-8").splitlines()
-            if line.strip()
+            for line in _jsonl_lines(source_path.read_text(encoding="utf-8"))
         ]
         return self.install_tasks(benchmark_id, tasks)
 
@@ -367,11 +386,7 @@ class BenchmarkCatalog:
         path = self.tasks_path(spec.id)
         count = 0
         if path.is_file():
-            count = sum(
-                1
-                for line in path.read_text(encoding="utf-8").splitlines()
-                if line.strip()
-            )
+            count = len(_jsonl_lines(path.read_text(encoding="utf-8")))
         return BenchmarkListing(
             **spec.model_dump(),
             installed=count > 0,
