@@ -70,8 +70,10 @@ DEEPRESEARCH_UP=1
 AGENTEVAL_DATA_DIR="${OPENTALOS_EVAL_DATA_DIR:-$PWD/.data/agent-eval}"
 
 # CORS 白名单默认跟随 web 端口（API 端按 Origin 精确匹配）。注意：若复用已在跑的旧 API 进程，
-# CORS 以旧进程启动时的值为准。
-export CORS_ORIGINS="${CORS_ORIGINS:-http://localhost:${WEB_PORT}}"
+# CORS 以旧进程启动时的值为准。localhost 与 127.0.0.1 都列上：桌面壳（apps/desktop）用
+# http://127.0.0.1:<web> 加载 UI，桌面壳不在场时浏览器用 http://localhost:<web>，两者都要能
+# 调 API，否则桌面窗口里所有接口都被浏览器 CORS 拦掉（页面能打开但功能全不可用）。
+export CORS_ORIGINS="${CORS_ORIGINS:-http://localhost:${WEB_PORT},http://127.0.0.1:${WEB_PORT}}"
 
 # ---------------------------------------------------------------------------
 # 基础工具
