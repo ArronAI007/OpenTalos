@@ -240,17 +240,18 @@ def create_app(
     resolved_settings = settings or ServiceSettings.from_environment()
     evaluation = service or EvaluationService(resolved_settings)
     benchmarks = BenchmarkCatalog(evaluation.settings.data_dir)
+    known_task_ids = evaluation.store.task_ids()
     for benchmark in benchmarks.list():
         if not benchmark.installed:
             continue
-        for task in benchmarks.load_tasks(
+        tasks = benchmarks.load_tasks(
             benchmark.id,
             limit=max(1, benchmark.task_count),
-        ):
-            try:
-                evaluation.store.create_task(task)
-            except sqlite3.IntegrityError:
-                pass
+        )
+        missing = [task for task in tasks if task.id not in known_task_ids]
+        if missing:
+            evaluation.store.create_tasks(missing)
+            known_task_ids.update(task.id for task in missing)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -324,11 +325,9 @@ def create_app(
             raise HTTPException(404, "benchmark not found") from error
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
-        for task in benchmarks.load_tasks(benchmark_id, limit=len(request.tasks)):
-            try:
-                evaluation.store.create_task(task)
-            except sqlite3.IntegrityError:
-                pass
+        evaluation.store.create_tasks(
+            benchmarks.load_tasks(benchmark_id, limit=len(request.tasks))
+        )
         return {"benchmark_id": benchmark_id, "task_count": count}
 
     @app.get("/benchmarks/{benchmark_id}/leaderboard")

@@ -788,3 +788,37 @@ def test_catalog_reports_the_dataset_source_of_each_benchmark(tmp_path: Path) ->
     assert all(item["remote_dataset"] for item in payload["benchmarks"])
     assert by_id["osworld"]["remote_dataset"].endswith("OSWorld.git")
     asyncio.run(service.aclose())
+
+
+async def test_installed_benchmark_tasks_preload_in_bulk(tmp_path: Path) -> None:
+    from agenteval.benchmarks import BenchmarkCatalog
+
+    settings = ServiceSettings(
+        base_url="http://opentalos.test",
+        data_dir=tmp_path / "data",
+        max_concurrency=1,
+    )
+    catalog = BenchmarkCatalog(settings.data_dir)
+    tasks = [
+        EvalTask.model_validate(
+            {
+                "id": f"mmlu-test-{index}",
+                "name": f"MMLU · {index}",
+                "turns": [{"content": f"question {index}"}],
+            }
+        )
+        for index in range(3)
+    ]
+    catalog.install_tasks("mmlu", tasks)
+
+    service = EvaluationService(settings, store=EvalServiceStore(settings.data_dir / "service.db"))
+    create_app(service=service)
+    stored = {item["id"] for item in service.store.list_tasks()}
+    assert stored == {"mmlu-test-0", "mmlu-test-1", "mmlu-test-2"}
+
+    # A second start reuses the stored rows instead of duplicating or failing.
+    again = EvaluationService(settings, store=EvalServiceStore(settings.data_dir / "service.db"))
+    create_app(service=again)
+    assert len(again.store.list_tasks()) == 3
+    await service.aclose()
+    await again.aclose()

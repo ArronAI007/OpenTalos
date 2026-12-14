@@ -119,6 +119,40 @@ class EvalServiceStore:
             raise RuntimeError("created evaluation task could not be read")
         return stored
 
+    def task_ids(self) -> set[str]:
+        with self._connect() as connection:
+            rows = connection.execute("SELECT id FROM evaluation_tasks").fetchall()
+        return {row["id"] for row in rows}
+
+    def create_tasks(self, tasks: list[EvalTask]) -> int:
+        """Bulk insert tasks, skipping ids that already exist.
+
+        One connection and one transaction: importing a large benchmark (MMLU is
+        14042 tasks) used to run one connect+commit per task and made every
+        service start wait ~a minute.
+        """
+        if not tasks:
+            return 0
+        created_at = now()
+        rows = [
+            (
+                task.id,
+                task.name,
+                task.model_dump_json(),
+                created_at,
+                created_at,
+            )
+            for task in tasks
+        ]
+        with self._connect() as connection:
+            cursor = connection.executemany(
+                "INSERT OR IGNORE INTO evaluation_tasks"
+                " (id, name, task_json, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                rows,
+            )
+            return cursor.rowcount if cursor.rowcount is not None and cursor.rowcount >= 0 else 0
+
     def get_task(self, task_id: str) -> dict[str, Any] | None:
         with self._connect() as connection:
             row = connection.execute(
