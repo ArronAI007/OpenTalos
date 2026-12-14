@@ -39,18 +39,22 @@ export interface AgentEvalTaskRecord {
   updated_at: string;
 }
 
+export type AgentEvalTargetKind = "opentalos" | "external" | "llm";
+
+export type AgentEvalLlmProvider = "openai-compatible" | "anthropic";
+
 export interface AgentEvalCapabilities {
   schema_version: number;
   adapter: string;
   base_url: string;
   inspect_available: boolean;
   max_concurrency: number;
-  target_kinds: Array<"opentalos" | "external">;
+  target_kinds: AgentEvalTargetKind[];
   benchmark_count: number;
 }
 
 export interface AgentEvalTarget {
-  kind: "opentalos" | "external";
+  kind: AgentEvalTargetKind;
   target_id: string;
   label?: string | null;
   agent_id?: string | null;
@@ -58,11 +62,22 @@ export interface AgentEvalTarget {
   env?: Record<string, string>;
   /** Per-target wall clock override; null keeps the task budget. */
   timeout_seconds?: number | null;
+  /** Pure-LLM targets (kind === "llm"): direct chat-completions call. */
+  provider?: AgentEvalLlmProvider | null;
+  model?: string | null;
+  base_url?: string | null;
+  /** Name of the env var holding the API key; the key is never sent back. */
+  api_key_env?: string | null;
+  temperature?: number | null;
+  max_tokens?: number | null;
+  system_prompt?: string | null;
 }
 
 export interface AgentEvalTargetPreset extends AgentEvalTarget {
   available: boolean;
   env_name?: string;
+  /** Why an LLM preset is unavailable (missing model or API key). */
+  reason?: string | null;
 }
 
 export interface AgentEvalBenchmark {
@@ -82,7 +97,7 @@ export interface AgentEvalBenchmark {
   dataset_label: string | null;
   dataset_license: string | null;
   dataset_note: string;
-  target_kinds: Array<"opentalos" | "external">;
+  target_kinds: AgentEvalTargetKind[];
   installed: boolean;
   task_count: number;
   tasks_path: string;
@@ -179,7 +194,7 @@ export interface AgentEvalReport {
     adapter: string;
     base_url: string;
     agent_id: string | null;
-    target_kind: "opentalos" | "external";
+    target_kind: AgentEvalTargetKind;
     target_id: string;
     target_label: string | null;
     benchmark_id: string | null;

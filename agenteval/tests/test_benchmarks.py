@@ -8,7 +8,7 @@ from agenteval.benchmarks import BenchmarkCatalog, STANDARD_BENCHMARKS
 from agenteval.domain import EvalTask
 
 
-EXPECTED_BENCHMARKS = {
+AGENT_BENCHMARKS = {
     "gaia",
     "swe-bench",
     "terminal-bench",
@@ -22,6 +22,19 @@ EXPECTED_BENCHMARKS = {
     "agentdojo",
     "mle-bench",
 }
+
+LLM_BENCHMARKS = {
+    "mmlu",
+    "mmlu-pro",
+    "gsm8k",
+    "hellaswag",
+    "arc-challenge",
+    "truthfulqa",
+    "winogrande",
+    "humaneval",
+}
+
+EXPECTED_BENCHMARKS = AGENT_BENCHMARKS | LLM_BENCHMARKS
 
 
 def _task(task_id: str = "benchmark-smoke") -> EvalTask:
@@ -37,10 +50,10 @@ def _task(task_id: str = "benchmark-smoke") -> EvalTask:
 def test_standard_catalog_is_complete_and_supports_both_targets() -> None:
     assert {item.id for item in STANDARD_BENCHMARKS} == EXPECTED_BENCHMARKS
     assert all(item.official_variants for item in STANDARD_BENCHMARKS)
-    assert all(
-        item.target_kinds == ["opentalos", "external"]
-        for item in STANDARD_BENCHMARKS
-    )
+    agent = [item for item in STANDARD_BENCHMARKS if item.id in AGENT_BENCHMARKS]
+    llm = [item for item in STANDARD_BENCHMARKS if item.id in LLM_BENCHMARKS]
+    assert all(item.target_kinds == ["opentalos", "external"] for item in agent)
+    assert all(item.target_kinds == ["llm"] for item in llm)
 
 
 def test_catalog_installs_and_tags_normalized_tasks(tmp_path: Path) -> None:

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "llm-smoke-choice",
+  "name": "LLM smoke choice",
+  "description": "One multiple-choice question graded by option letter (pure LLM target).",
+  "turns": [
+    {
+      "content": "Which number is the largest?\n\nA. 1\nB. 2\nC. 9\nD. 4\n\n请只回答正确选项的字母（A/B/C/D），不要解释。"
+    }
+  ],
+  "timeout_seconds": 60,
+  "expected_answer": {
+    "mode": "choice",
+    "answer": "C",
+    "choices": ["1", "2", "9", "4"]
+  }
+}

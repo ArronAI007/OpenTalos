@@ -11,8 +11,10 @@ from pathlib import Path
 
 from .benchmarks import BenchmarkCatalog
 from .client import OpenTalosClient
-from .domain import load_task
+from .domain import EvaluationTarget, load_task
+from .llm_runner import LlmRunner
 from .runner import EvalRunner, write_report
+from .targets import LlmConfigError
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -35,6 +37,26 @@ def _parser() -> argparse.ArgumentParser:
             os.environ.get("OPENTALOS_EVAL_DATA_DIR", ".data/agent-eval")
         ),
     )
+    run.add_argument(
+        "--target-kind",
+        choices=["opentalos", "llm"],
+        default="opentalos",
+        help="evaluate through OpenTalos or call a pure LLM endpoint",
+    )
+    run.add_argument("--model", help="model name for --target-kind llm")
+    run.add_argument(
+        "--provider",
+        choices=["openai-compatible", "anthropic"],
+        default=None,
+        help="wire protocol for --target-kind llm",
+    )
+    run.add_argument("--model-base-url", help="endpoint override for the LLM target")
+    run.add_argument(
+        "--api-key-env",
+        help="env var holding the LLM API key (default MODEL_API_KEY / provider key)",
+    )
+    run.add_argument("--temperature", type=float, default=None)
+    run.add_argument("--max-tokens", type=int, default=None)
 
     inspect_run = subparsers.add_parser(
         "inspect-run",
@@ -77,10 +99,23 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-async def _run(task_path: Path, base_url: str, output_dir: Path) -> int:
+async def _run(
+    task_path: Path,
+    base_url: str,
+    output_dir: Path,
+    *,
+    target: EvaluationTarget | None = None,
+) -> int:
     task = load_task(task_path)
-    async with OpenTalosClient(base_url) as client:
-        run = await EvalRunner(client).run(task)
+    if target is not None:
+        try:
+            run = await LlmRunner(target).run(task)
+        except LlmConfigError as error:
+            print(f"LLM target error: {error}", file=sys.stderr)
+            return 2
+    else:
+        async with OpenTalosClient(base_url) as client:
+            run = await EvalRunner(client).run(task)
     path = write_report(run, output_dir)
     print(
         json.dumps(
@@ -90,6 +125,8 @@ async def _run(task_path: Path, base_url: str, output_dir: Path) -> int:
                 "task_id": run.manifest.task_id,
                 "status": run.result.status,
                 "passed": run.passed,
+                "target_kind": run.manifest.target_kind,
+                "model": run.manifest.model_name,
                 "tool_calls": run.tool_score.call_count,
                 "tool_failures": run.tool_score.failure_count,
                 "session_id": run.result.session_id,
@@ -101,6 +138,22 @@ async def _run(task_path: Path, base_url: str, output_dir: Path) -> int:
         )
     )
     return 0 if run.passed else 1
+
+
+def _llm_target(args: argparse.Namespace) -> EvaluationTarget:
+    if not args.model:
+        raise SystemExit("--target-kind llm requires --model")
+    return EvaluationTarget(
+        kind="llm",
+        target_id=args.model,
+        label=args.model,
+        provider=args.provider,
+        model=args.model,
+        base_url=args.model_base_url,
+        api_key_env=args.api_key_env,
+        temperature=args.temperature,
+        max_tokens=args.max_tokens,
+    )
 
 
 def _run_inspect(
@@ -156,7 +209,10 @@ def main(argv: list[str] | None = None) -> int:
         print(load_task(args.task).model_dump_json(indent=2))
         return 0
     if args.command == "run":
-        return asyncio.run(_run(args.task, args.base_url, args.output_dir))
+        target = _llm_target(args) if args.target_kind == "llm" else None
+        return asyncio.run(
+            _run(args.task, args.base_url, args.output_dir, target=target)
+        )
     if args.command == "inspect-run":
         return _run_inspect(args.task, args.base_url, args.log_dir, args.display)
     if args.command == "benchmarks":

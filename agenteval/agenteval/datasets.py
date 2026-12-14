@@ -40,6 +40,7 @@ from .policy import DEFAULT_TIMEOUT_SECONDS
 _ROWS_URL = "https://datasets-server.huggingface.co/rows"
 _PAGE_SIZE = 100
 _LONG_TASK_TIMEOUT = 1800.0
+_LLM_TASK_TIMEOUT = 120.0
 
 DatasetMode = Literal["scored", "record"]
 
@@ -86,6 +87,7 @@ class DatasetSource:
 @dataclass(frozen=True)
 class HfSource(DatasetSource):
     dataset: str = ""
+    config: str = "default"
     splits: tuple[str, ...] = ()
 
     @property
@@ -277,6 +279,99 @@ DATASET_SOURCES: dict[str, DatasetSource] = {
             patterns=("/evaluation_examples/examples/*/*.json",),
         ),
     ),
+    # ------------------------------------------------------------------
+    # Pure-LLM benchmark datasets (Hugging Face rows API, deterministic
+    # graders: option letter / final number / official test script).
+    # ------------------------------------------------------------------
+    "mmlu": HfSource(
+        benchmark_id="mmlu",
+        label="MMLU · all 配置（test 划分，14042 题）",
+        mode="scored",
+        license="MIT（cais/mmlu 数据集卡）",
+        note="四选一学科题，题目与答案来自官方 cais/mmlu，选项字母匹配判分。",
+        dataset="cais/mmlu",
+        config="all",
+        splits=("test",),
+        timeout_seconds=_LLM_TASK_TIMEOUT,
+    ),
+    "mmlu-pro": HfSource(
+        benchmark_id="mmlu-pro",
+        label="MMLU-Pro（test 划分，12032 题）",
+        mode="scored",
+        license="MIT（TIGER-Lab/MMLU-Pro）",
+        note="十选项高难学科题，选项字母匹配判分。",
+        dataset="TIGER-Lab/MMLU-Pro",
+        splits=("test",),
+        timeout_seconds=_LLM_TASK_TIMEOUT,
+    ),
+    "gsm8k": HfSource(
+        benchmark_id="gsm8k",
+        label="GSM8K · main 配置（test 划分，1319 题）",
+        mode="scored",
+        license="MIT（openai/gsm8k）",
+        note="小学数学应用题，最终数值与官方 `####` 答案比对（容差 1e-4）。",
+        dataset="openai/gsm8k",
+        config="main",
+        splits=("test",),
+        timeout_seconds=_LLM_TASK_TIMEOUT,
+    ),
+    "hellaswag": HfSource(
+        benchmark_id="hellaswag",
+        label="HellaSwag（validation 划分，10042 题）",
+        mode="scored",
+        license="MIT（Rowan/hellaswag，源自 AllenAI）",
+        note="常识后续事件四选一，选项字母匹配判分。",
+        dataset="Rowan/hellaswag",
+        splits=("validation",),
+        timeout_seconds=_LLM_TASK_TIMEOUT,
+    ),
+    "arc-challenge": HfSource(
+        benchmark_id="arc-challenge",
+        label="ARC-Challenge（test 划分，1172 题）",
+        mode="scored",
+        license="CC BY 4.0（allenai/ai2_arc）",
+        note="科学常识选择题，选项字母匹配判分。",
+        dataset="allenai/ai2_arc",
+        config="ARC-Challenge",
+        splits=("test",),
+        timeout_seconds=_LLM_TASK_TIMEOUT,
+    ),
+    "truthfulqa": HfSource(
+        benchmark_id="truthfulqa",
+        label="TruthfulQA · MC1（validation 划分，817 题）",
+        mode="scored",
+        license="Apache-2.0（truthfulqa/truthful_qa）",
+        note="MC1 单轮选择，正确选项字母匹配判分。",
+        dataset="truthfulqa/truthful_qa",
+        config="multiple_choice",
+        splits=("validation",),
+        timeout_seconds=_LLM_TASK_TIMEOUT,
+    ),
+    "winogrande": HfSource(
+        benchmark_id="winogrande",
+        label="WinoGrande · winogrande_xl（validation 划分，1267 题）",
+        mode="scored",
+        license="Apache-2.0（allenai/winogrande）",
+        note="共指消解二选一，A/B 字母匹配判分。",
+        dataset="allenai/winogrande",
+        config="winogrande_xl",
+        splits=("validation",),
+        timeout_seconds=_LLM_TASK_TIMEOUT,
+    ),
+    "humaneval": HfSource(
+        benchmark_id="humaneval",
+        label="HumanEval（test 划分，164 题）",
+        mode="scored",
+        license="MIT（openai/openai_humaneval）",
+        note=(
+            "函数补全；在临时目录内用子进程执行官方 test 脚本判定，"
+            "超时 20 秒，不通过本服务以外的任何环境。"
+        ),
+        dataset="openai/openai_humaneval",
+        config="openai_humaneval",
+        splits=("test",),
+        timeout_seconds=_LLM_TASK_TIMEOUT,
+    ),
 }
 
 # Files scanned per benchmark after the sparse checkout, with the parser used.
@@ -331,6 +426,8 @@ async def _fetch_rows(
     client: httpx.AsyncClient,
     dataset: str,
     split: str,
+    *,
+    config: str = "default",
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     offset = 0
@@ -340,7 +437,7 @@ async def _fetch_rows(
             _ROWS_URL,
             params={
                 "dataset": dataset,
-                "config": "default",
+                "config": config,
                 "split": split,
                 "offset": offset,
                 "length": _PAGE_SIZE,
@@ -401,6 +498,292 @@ def _swe_task(split: str, row: dict[str, Any]) -> EvalTask | None:
     )
 
 
+_HF_OPTION_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+_GSM8K_FINAL = re.compile(r"####\s*([^\n]+)")
+_GSM8K_NUMBER = re.compile(r"^[-+]?\d+(?:\.\d+)?$")
+
+
+def _render_options(choices: list[str]) -> str:
+    return "\n".join(
+        f"{_HF_OPTION_LETTERS[index]}. {choice}"
+        for index, choice in enumerate(choices)
+    )
+
+
+def _choice_instruction(letters: str) -> str:
+    return f"请只回答正确选项的字母（{'/'.join(letters)}），不要解释。"
+
+
+def _llm_task(
+    *,
+    benchmark_id: str,
+    source: str,
+    split: str,
+    slug: str,
+    name: str,
+    prompt: str,
+    answer: dict[str, Any],
+    extra: dict[str, Any] | None = None,
+) -> EvalTask:
+    metadata = {
+        "source": source,
+        "benchmark_id": benchmark_id,
+        "split": split,
+        **(extra or {}),
+    }
+    return EvalTask.model_validate(
+        {
+            "schema_version": 1,
+            "id": f"{benchmark_id}-{slug}",
+            "name": name,
+            "description": f"{benchmark_id} ({split})",
+            "turns": [{"content": prompt}],
+            "timeout_seconds": _LLM_TASK_TIMEOUT,
+            "expected_answer": answer,
+            "metadata": metadata,
+        }
+    )
+
+
+def _choice_llm_task(
+    *,
+    benchmark_id: str,
+    source: str,
+    split: str,
+    slug: str,
+    name: str,
+    question: str,
+    choices: list[str],
+    answer_index: int,
+    extra: dict[str, Any] | None = None,
+) -> EvalTask | None:
+    if not question or len(choices) < 2 or len(choices) > len(_HF_OPTION_LETTERS):
+        return None
+    if not 0 <= answer_index < len(choices):
+        return None
+    letters = _HF_OPTION_LETTERS[: len(choices)]
+    prompt = (
+        f"{question}\n\n{_render_options(choices)}\n\n"
+        f"{_choice_instruction(letters)}"
+    )
+    return _llm_task(
+        benchmark_id=benchmark_id,
+        source=source,
+        split=split,
+        slug=slug,
+        name=name,
+        prompt=prompt,
+        answer={
+            "mode": "choice",
+            "answer": letters[answer_index],
+            "choices": choices,
+        },
+        extra=extra,
+    )
+
+
+def _mmlu_task(split: str, row: dict[str, Any], index: int) -> EvalTask | None:
+    question = str(row.get("question") or "").strip()
+    choices = [str(item) for item in (row.get("choices") or [])]
+    answer = row.get("answer")
+    if not isinstance(answer, int):
+        return None
+    subject = str(row.get("subject") or "").strip()
+    return _choice_llm_task(
+        benchmark_id="mmlu",
+        source="hf:cais/mmlu",
+        split=split,
+        slug=f"{split}-{index}",
+        name=f"MMLU · {subject or 'question'} · #{index}",
+        question=question,
+        choices=choices,
+        answer_index=answer,
+        extra={"subject": subject},
+    )
+
+
+def _mmlu_pro_task(split: str, row: dict[str, Any], index: int) -> EvalTask | None:
+    question = str(row.get("question") or "").strip()
+    choices = [str(item) for item in (row.get("options") or [])]
+    if not question or len(choices) < 2:
+        return None
+    letters = _HF_OPTION_LETTERS[: len(choices)]
+    letter = str(row.get("answer") or "").strip().upper()
+    answer_index = row.get("answer_index")
+    if len(letter) == 1 and letter in letters:
+        answer_index = letters.index(letter)
+    if not isinstance(answer_index, int) or not 0 <= answer_index < len(choices):
+        return None
+    category = str(row.get("category") or "").strip()
+    return _choice_llm_task(
+        benchmark_id="mmlu-pro",
+        source="hf:TIGER-Lab/MMLU-Pro",
+        split=split,
+        slug=f"{split}-{index}",
+        name=f"MMLU-Pro · {category or 'question'} · #{index}",
+        question=question,
+        choices=choices,
+        answer_index=answer_index,
+        extra={"category": category},
+    )
+
+
+def _gsm8k_task(split: str, row: dict[str, Any], index: int) -> EvalTask | None:
+    question = str(row.get("question") or "").strip()
+    raw_answer = str(row.get("answer") or "")
+    matches = _GSM8K_FINAL.findall(raw_answer)
+    final = (matches[-1] if matches else raw_answer).strip().replace(",", "")
+    if not question or not _GSM8K_NUMBER.match(final):
+        return None
+    prompt = (
+        f"{question}\n\n请逐步推理，并在最后一行写出 `#### <最终答案>`（只写数字）。"
+    )
+    return _llm_task(
+        benchmark_id="gsm8k",
+        source="hf:openai/gsm8k",
+        split=split,
+        slug=f"{split}-{index}",
+        name=f"GSM8K · #{index}",
+        prompt=prompt,
+        answer={"mode": "numeric", "answer": final},
+    )
+
+
+def _hellaswag_task(split: str, row: dict[str, Any], index: int) -> EvalTask | None:
+    ctx = str(row.get("ctx") or "").strip()
+    if not ctx:
+        ctx = f"{row.get('ctx_a') or ''} {row.get('ctx_b') or ''}".strip()
+    endings = [str(item) for item in (row.get("endings") or [])]
+    label = str(row.get("label") or "").strip()
+    if not ctx or not label.isdigit():
+        return None
+    activity = str(row.get("activity_label") or "").strip()
+    return _choice_llm_task(
+        benchmark_id="hellaswag",
+        source="hf:Rowan/hellaswag",
+        split=split,
+        slug=f"{split}-{index}",
+        name=f"HellaSwag · {activity or 'context'} · #{index}",
+        question=f"{ctx} ____",
+        choices=endings,
+        answer_index=int(label),
+        extra={"activity": activity},
+    )
+
+
+def _arc_challenge_task(
+    split: str,
+    row: dict[str, Any],
+    index: int,
+) -> EvalTask | None:
+    question = str(row.get("question") or "").strip()
+    raw = row.get("choices") if isinstance(row.get("choices"), dict) else {}
+    texts = [str(item) for item in (raw.get("text") or [])]
+    labels = [str(item).strip().upper() for item in (raw.get("label") or [])]
+    answer_key = str(row.get("answerKey") or "").strip().upper()
+    if not question or len(texts) < 2 or len(texts) != len(labels):
+        return None
+    if answer_key not in labels:
+        return None
+    return _choice_llm_task(
+        benchmark_id="arc-challenge",
+        source="hf:allenai/ai2_arc",
+        split=split,
+        slug=f"{split}-{index}",
+        name=f"ARC-Challenge · #{index}",
+        question=question,
+        choices=texts,
+        answer_index=labels.index(answer_key),
+    )
+
+
+def _truthfulqa_task(split: str, row: dict[str, Any], index: int) -> EvalTask | None:
+    question = str(row.get("question") or "").strip()
+    raw = row.get("mc1_targets") if isinstance(row.get("mc1_targets"), dict) else {}
+    choices = [str(item) for item in (raw.get("choices") or [])]
+    labels = [item for item in (raw.get("labels") or [])]
+    if not question or len(choices) < 2 or len(labels) != len(choices):
+        return None
+    correct = [position for position, label in enumerate(labels) if label == 1]
+    if len(correct) != 1:
+        return None
+    return _choice_llm_task(
+        benchmark_id="truthfulqa",
+        source="hf:truthfulqa/truthful_qa",
+        split=split,
+        slug=f"{split}-{index}",
+        name=f"TruthfulQA · #{index}",
+        question=question,
+        choices=choices,
+        answer_index=correct[0],
+    )
+
+
+def _winogrande_task(split: str, row: dict[str, Any], index: int) -> EvalTask | None:
+    sentence = str(row.get("sentence") or "").strip()
+    option1 = str(row.get("option1") or "").strip()
+    option2 = str(row.get("option2") or "").strip()
+    answer = str(row.get("answer") or "").strip()
+    if not sentence or not option1 or not option2 or answer not in {"1", "2"}:
+        return None
+    prompt = (
+        "请把正确的选项填入下划线处：\n\n"
+        f"{sentence}\n\n"
+        f"{_render_options([option1, option2])}\n\n"
+        f"{_choice_instruction('AB')}"
+    )
+    return _llm_task(
+        benchmark_id="winogrande",
+        source="hf:allenai/winogrande",
+        split=split,
+        slug=f"{split}-{index}",
+        name=f"WinoGrande · #{index}",
+        prompt=prompt,
+        answer={
+            "mode": "choice",
+            "answer": "A" if answer == "1" else "B",
+            "choices": [option1, option2],
+        },
+    )
+
+
+def _humaneval_task(split: str, row: dict[str, Any], index: int) -> EvalTask | None:
+    task_id = str(row.get("task_id") or "").strip()
+    prompt = str(row.get("prompt") or "")
+    test = str(row.get("test") or "").strip()
+    entry_point = str(row.get("entry_point") or "").strip()
+    if not task_id or not prompt.strip() or not test or not entry_point:
+        return None
+    content = (
+        "请补全下面的 Python 函数，只输出完整可运行的 Python 代码"
+        "（可以包含需要的 import），不要解释。\n\n" + prompt.strip()
+    )
+    slug = _slug(task_id.split("/")[-1] if "/" in task_id else task_id)
+    return _llm_task(
+        benchmark_id="humaneval",
+        source="hf:openai/openai_humaneval",
+        split=split,
+        slug=slug,
+        name=f"HumanEval · {task_id}",
+        prompt=content,
+        answer={"mode": "code", "test": test, "entry_point": entry_point},
+        extra={"task_id": task_id, "code_prompt": prompt},
+    )
+
+
+_HF_TASK_BUILDERS: dict[str, Any] = {
+    "swe-bench": lambda split, row, _index: _swe_task(split, row),
+    "mmlu": _mmlu_task,
+    "mmlu-pro": _mmlu_pro_task,
+    "gsm8k": _gsm8k_task,
+    "hellaswag": _hellaswag_task,
+    "arc-challenge": _arc_challenge_task,
+    "truthfulqa": _truthfulqa_task,
+    "winogrande": _winogrande_task,
+    "humaneval": _humaneval_task,
+}
+
+
 async def _import_hf(
     catalog: BenchmarkCatalog,
     source: DatasetSource,
@@ -415,16 +798,28 @@ async def _import_hf(
             splits=counts,
             note=source.note,
         )
+    builder = _HF_TASK_BUILDERS.get(source.benchmark_id)
+    if builder is None:
+        raise ValueError(
+            f"{source.label}: 没有可用的 Hugging Face 导入器"
+        )
     tasks: list[EvalTask] = []
     counts: dict[str, int] = {}
     async with httpx.AsyncClient(timeout=120) as client:
         for split in getattr(source, "splits", ()) or ("test",):
             imported = 0
-            for row in await _fetch_rows(client, getattr(source, "dataset", ""), split):
-                task = _swe_task(split, row)
-                if task is not None:
-                    tasks.append(task)
-                    imported += 1
+            rows = await _fetch_rows(
+                client,
+                getattr(source, "dataset", ""),
+                split,
+                config=getattr(source, "config", "default"),
+            )
+            for index, row in enumerate(rows):
+                task = builder(split, row, index)
+                if task is None:
+                    continue
+                tasks.append(task)
+                imported += 1
             counts[split] = imported
     if not tasks:
         raise ValueError(f"{getattr(source, 'dataset', '')} returned no tasks")

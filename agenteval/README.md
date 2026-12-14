@@ -130,7 +130,11 @@ with an explicit reason.
 
 ## Standard benchmark catalog and targets
 
-Twelve standard benchmark suites are built into the catalog:
+Twenty standard benchmark suites are built into the catalog: twelve Agent suites
+and eight pure-LLM suites.
+
+Agent suites (targets: `opentalos` and `external`, see
+[Pure-LLM evaluation](#pure-llm-evaluation-model-benchmarks) for `llm`):
 
 - GAIA
 - SWE-bench
@@ -144,6 +148,17 @@ Twelve standard benchmark suites are built into the catalog:
 - The AgentCompany
 - AgentDojo
 - MLE-bench
+
+Pure-LLM suites (targets: `llm` only):
+
+- MMLU
+- MMLU-Pro
+- GSM8K
+- HellaSwag
+- ARC-Challenge
+- TruthfulQA (MC1)
+- WinoGrande
+- HumanEval
 
 The catalog records official sources, variants, execution environments, scoring
 methods and adapter metadata. Official corpora and containers are not copied
@@ -175,6 +190,14 @@ that one benchmark from its primary source into its task set:
 | TheAgentCompany | `TheAgentCompany/TheAgentCompany` → `workspaces/tasks/*/task.md` | 175 | `record` |
 | AgentDojo | `ethz-spylab/agentdojo` → `default_suites/*/*/user_tasks.py` | 52 | `record` |
 | MLE-bench | `openai/mle-bench` → `mlebench/competitions/*/description.md` | 82 | `record` |
+| MMLU | HF `cais/mmlu` (config `all`, split `test`) | 14042 | `scored` |
+| MMLU-Pro | HF `TIGER-Lab/MMLU-Pro` (split `test`) | 12032 | `scored` |
+| GSM8K | HF `openai/gsm8k` (config `main`, split `test`) | 1319 | `scored` |
+| HellaSwag | HF `Rowan/hellaswag` (split `validation`) | 10042 | `scored` |
+| ARC-Challenge | HF `allenai/ai2_arc` (config `ARC-Challenge`, split `test`) | 1172 | `scored` |
+| TruthfulQA | HF `truthfulqa/truthful_qa` (config `multiple_choice`, split `validation`) | 817 | `scored` |
+| WinoGrande | HF `allenai/winogrande` (config `winogrande_xl`, split `validation`) | 1267 | `scored` |
+| HumanEval | HF `openai/openai_humaneval` (split `test`) | 164 | `scored` |
 
 Repository sources use a sparse `git` checkout with gitignore-style patterns, so
 only the task files are fetched (no model weights, images or VM bundles). The
@@ -246,6 +269,106 @@ AGENTEVAL_EXTERNAL_CLAUDE_COMMAND
 AGENTEVAL_EXTERNAL_PI_COMMAND
 AGENTEVAL_EXTERNAL_DSH_COMMAND
 AGENTEVAL_EXTERNAL_AGENT_COMMAND
+```
+
+## Pure-LLM evaluation (model benchmarks)
+
+Besides Agent runs, the service can evaluate a bare chat model: the task turns
+are sent straight to the model API (no agent loop, no tools, no workspace) and
+the reply is graded by a deterministic rule. The web UI exposes this as the
+"纯大模型" tab at `/eval?scope=llm`.
+
+### LLM targets
+
+An `EvaluationTarget` with `kind: "llm"` describes one endpoint:
+
+```json
+{
+  "target": {
+    "kind": "llm",
+    "target_id": "custom-model",
+    "label": "kimi-k3",
+    "provider": "openai-compatible",
+    "model": "kimi-k3",
+    "base_url": "https://api.moonshot.cn/v1",
+    "api_key_env": "MODEL_API_KEY",
+    "temperature": 0,
+    "max_tokens": 1024
+  }
+}
+```
+
+- `provider` is `openai-compatible` (`/chat/completions`) or `anthropic`
+  (`/v1/messages`); `base_url` defaults to the provider's public endpoint.
+- API keys are resolved from `api_key_env` (default `MODEL_API_KEY`, or the
+  provider key) in the process environment or the repo `.env`; the key value is
+  never stored in a run, report or target listing.
+- `GET /targets` also lists presets: `app-model` from the application's
+  `MODEL_PROVIDER` / `MODEL_NAME` / `MODEL_BASE_URL` / `MODEL_API_KEY`, plus any
+  entries in the `AGENTEVAL_LLM_TARGETS` JSON array
+  (`[{"target_id","label","provider","model","base_url","api_key_env",
+  "temperature","max_tokens","system_prompt"}]`). A preset `target_id` always
+  uses the operator's configured connection, never request-supplied values.
+- Ad-hoc targets may point at public hosts only. Loopback / private / `.local`
+  endpoints are rejected (SSRF guard) unless the host is listed in
+  `AGENTEVAL_LLM_ALLOWED_HOSTS` (comma separated), for example when evaluating
+  a local vLLM / Ollama server.
+
+LLM benchmarks only accept `llm` targets and Agent benchmarks keep rejecting
+them, so a mixed run is refused with 422 before any task is queued.
+
+### Deterministic answer grading
+
+A task sets `expected_answer`; when `mode` is present it replaces the legacy
+`expected_reply.contains` substring check:
+
+```json
+{
+  "expected_answer": {
+    "mode": "choice",
+    "answer": "B",
+    "choices": ["3", "4", "5", "6"]
+  }
+}
+```
+
+| mode | task fields | grading |
+| --- | --- | --- |
+| `choice` | `answer` (letter), optional `choices` | extracts the option letter from the reply (`B`, `(B)`, `答案：B`, ...) |
+| `numeric` | `answer` (number), optional `tolerance` (default 1e-4) | reads `#### 42` / `\boxed{42}` / explicit marker / last number and compares numerically |
+| `exact` | `answer`, `case_sensitive` | normalized string equality |
+| `contains` | `answer`, `case_sensitive` | normalized substring |
+| `code` | `test`, `entry_point` | runs the official test script against the completion |
+
+`code` grading writes `prompt + completion + test + check(entry_point)` into the
+task's throwaway workspace and executes it with `python -I` in a subprocess
+(timeout 20 s, minimal environment). Model-written code never runs inside the
+evaluation service process.
+
+### Running LLM benchmarks
+
+```text
+POST /benchmarks/{benchmark_id}/import-dataset   # download the public corpus
+POST /benchmarks/{benchmark_id}/runs             # {"targets":[llm...], "limit": 20}
+GET  /benchmarks/{benchmark_id}/leaderboard      # pass rate, latency, tokens
+GET  /benchmarks/{benchmark_id}/failures         # per-task failures
+```
+
+The same leaderboard/ranking, failure labels and latest-run-per-task rules
+apply as for Agent targets. A failed model call (HTTP error, missing key) is
+classified as `error`, a deadline hit as `timeout`, and only a completed reply
+with the wrong answer as `incorrect`.
+
+From the CLI:
+
+```bash
+uv run opentalos-eval run \
+  --task examples/llm_choice_task.json \
+  --target-kind llm \
+  --provider openai-compatible \
+  --model kimi-k3 \
+  --model-base-url https://api.moonshot.cn/v1 \
+  --api-key-env MODEL_API_KEY
 ```
 
 ## Workspace and final-state assertions

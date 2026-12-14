@@ -23,11 +23,12 @@ from .client import OpenTalosClient
 from .domain import EvalRun, EvalTask, EvaluationTarget
 from .external_runner import ExternalAgentRunner
 from .leaderboard import build_leaderboard, latest_target_runs
+from .llm_runner import LlmRunner
 from .policy import classify_run, failure_label
 from .runner import EvalRunner
 from .runner import write_report
 from .service_store import EvalServiceStore
-from .targets import target_catalog
+from .targets import resolve_llm_target, target_catalog
 
 
 @dataclass(frozen=True)
@@ -69,7 +70,7 @@ class CapabilitiesResponse(BaseModel):
     inspect_available: bool
     max_concurrency: int
     target_kinds: list[str] = Field(
-        default_factory=lambda: ["opentalos", "external"]
+        default_factory=lambda: ["opentalos", "external", "llm"]
     )
     benchmark_count: int = len(STANDARD_BENCHMARKS)
 
@@ -87,6 +88,7 @@ class BenchmarkRunRequest(BaseModel):
 
 
 RunnerFactory = Callable[[OpenTalosClient], Any]
+LlmClientFactory = Callable[[EvaluationTarget], Any]
 
 
 class EvaluationService:
@@ -96,10 +98,12 @@ class EvaluationService:
         *,
         store: EvalServiceStore | None = None,
         runner_factory: RunnerFactory | None = None,
+        llm_client_factory: LlmClientFactory | None = None,
     ) -> None:
         self.settings = settings
         self.store = store or EvalServiceStore(settings.data_dir / "service.db")
         self.runner_factory = runner_factory
+        self.llm_client_factory = llm_client_factory
         self._semaphore = asyncio.Semaphore(settings.max_concurrency)
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
@@ -120,6 +124,10 @@ class EvaluationService:
             target_id="opentalos",
             agent_id=task.agent_id,
         )
+        if resolved_target.kind == "llm":
+            # Fail fast: a missing key or blocked endpoint must surface here,
+            # not as N identical failed runs.
+            resolved_target = resolve_llm_target(resolved_target)
         benchmark_id = task.metadata.get("benchmark_id")
         run = self.store.create_run(
             task,
@@ -155,6 +163,11 @@ class EvaluationService:
         task: EvalTask,
         target: EvaluationTarget,
     ) -> EvalRun:
+        if target.kind == "llm":
+            return await LlmRunner(
+                target,
+                client_factory=self.llm_client_factory,
+            ).run(task)
         if target.kind == "external":
             return await ExternalAgentRunner(target).run(task)
         async with OpenTalosClient(self.settings.base_url) as client:
@@ -169,7 +182,12 @@ class EvaluationService:
         try:
             async with self._semaphore:
                 self.store.start_run(run_id)
-                if self.runner_factory is None:
+                if target.kind == "llm":
+                    # Pure-LLM calls need neither Inspect AI nor the OpenTalos
+                    # HTTP client: direct calls keep per-turn latency and token
+                    # accounting intact.
+                    run = await self._run_native(task, target)
+                elif self.runner_factory is None:
                     try:
                         from .inspect_adapter import run_inspect_eval_record
                         run = await asyncio.to_thread(
@@ -516,17 +534,30 @@ def create_app(
         if not selected_ids:
             tasks = tasks[: request.limit]
         targets = _deduplicate_targets(request.targets)
+        disallowed = [
+            target for target in targets if target.kind not in listing.target_kinds
+        ]
+        if disallowed:
+            allowed_label = "、".join(listing.target_kinds)
+            raise HTTPException(
+                422,
+                f"{listing.name} 只支持 {allowed_label} 类型的目标；"
+                f"收到：{', '.join(target.kind for target in disallowed)}",
+            )
         if len(tasks) * len(targets) > 2000:
             raise HTTPException(
                 422,
                 f"{len(tasks)} tasks x {len(targets)} agents exceeds the 2000"
                 " evaluation cap; reduce 评估数据量 or the number of agents",
             )
-        runs = [
-            evaluation.create_run(task, target)
-            for target in targets
-            for task in tasks
-        ]
+        try:
+            runs = [
+                evaluation.create_run(task, target)
+                for target in targets
+                for task in tasks
+            ]
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
         return {
             "benchmark_id": benchmark_id,
             "task_count": len(tasks),
@@ -542,7 +573,10 @@ def create_app(
             if stored is None:
                 raise HTTPException(404, "evaluation task not found")
             task = EvalTask.model_validate(stored["task"])
-        return evaluation.create_run(task, request.target)
+        try:
+            return evaluation.create_run(task, request.target)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
 
     @app.post("/evaluation-tasks", status_code=201)
     async def create_task(task: EvalTask) -> dict[str, Any]:

@@ -185,6 +185,11 @@ def classify_run(status: str, report: Any) -> FailureKind:
         # Execution-type benchmark: the run happened, its verdict needs the
         # official harness, so it is neither a pass nor a failure here.
         return "recorded"
+    result = report.get("result") if isinstance(report, dict) else None
+    if isinstance(result, dict) and str(result.get("status") or "completed") != "completed":
+        # The run slot finished but the target itself failed (crash, HTTP
+        # error, missing API key): that is an error, not a wrong answer.
+        return "error"
     # The run finished inside its budget but the answer did not satisfy the
     # task: this is a capability failure, not a latency failure.
     return "incorrect"

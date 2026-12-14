@@ -22,6 +22,10 @@ BenchmarkCategory = Literal[
     "enterprise",
     "security",
     "machine-learning",
+    "knowledge",
+    "math",
+    "commonsense",
+    "safety",
 ]
 
 
@@ -35,7 +39,7 @@ class BenchmarkSpec(BaseModel):
     environment: str
     scoring: str
     install_hint: str
-    target_kinds: list[Literal["opentalos", "external"]] = Field(
+    target_kinds: list[Literal["opentalos", "external", "llm"]] = Field(
         default_factory=lambda: ["opentalos", "external"]
     )
 
@@ -182,6 +186,105 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="GPU/CPU 容器、竞赛数据和资源预算。",
         scoring="官方竞赛指标、有效性检查和资源使用。",
         install_hint="固定容器与计算预算；导入时保留竞赛 ID 和评分命令。",
+    ),
+    # ------------------------------------------------------------------
+    # Pure-LLM benchmark suites: single-turn chat completions, no tools.
+    # ------------------------------------------------------------------
+    BenchmarkSpec(
+        id="mmlu",
+        name="MMLU",
+        category="knowledge",
+        description="57 个学科的选择题，覆盖 STEM、人文、社科与职业知识。",
+        source_url="https://huggingface.co/datasets/cais/mmlu",
+        official_variants=["test", "validation", "dev"],
+        environment="单轮纯文本 API 调用，无工具、无工作区。",
+        scoring="四选一准确率（A-D 选项字母匹配）。",
+        install_hint="导入 cais/mmlu 的 all 配置（test 划分），由本服务直接判分。",
+        target_kinds=["llm"],
+    ),
+    BenchmarkSpec(
+        id="mmlu-pro",
+        name="MMLU-Pro",
+        category="knowledge",
+        description="10 选项高难学科题，考察推理深度与抗歧义能力。",
+        source_url="https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro",
+        official_variants=["test", "validation"],
+        environment="单轮纯文本 API 调用，无工具、无工作区。",
+        scoring="十选一准确率（A-J 选项字母匹配）。",
+        install_hint="导入 TIGER-Lab/MMLU-Pro 的 test 划分后直接运行。",
+        target_kinds=["llm"],
+    ),
+    BenchmarkSpec(
+        id="gsm8k",
+        name="GSM8K",
+        category="math",
+        description="小学数学应用题，考察多步算术推理与最终数值。",
+        source_url="https://huggingface.co/datasets/openai/gsm8k",
+        official_variants=["test", "train"],
+        environment="单轮纯文本 API 调用，无工具、无工作区。",
+        scoring="最终数值精确匹配（容差 1e-4）。",
+        install_hint="导入 openai/gsm8k 的 main 配置（test 划分），由本服务直接判分。",
+        target_kinds=["llm"],
+    ),
+    BenchmarkSpec(
+        id="hellaswag",
+        name="HellaSwag",
+        category="commonsense",
+        description="为给定情境选择最合理的后续事件，考察常识推理。",
+        source_url="https://huggingface.co/datasets/Rowan/hellaswag",
+        official_variants=["validation", "test"],
+        environment="单轮纯文本 API 调用，无工具、无工作区。",
+        scoring="四选一准确率（A-D 选项字母匹配）。",
+        install_hint="导入 Rowan/hellaswag 的 validation 划分后直接运行。",
+        target_kinds=["llm"],
+    ),
+    BenchmarkSpec(
+        id="arc-challenge",
+        name="ARC-Challenge",
+        category="knowledge",
+        description="科学常识选择题，考察推理而非记忆。",
+        source_url="https://huggingface.co/datasets/allenai/ai2_arc",
+        official_variants=["ARC-Challenge", "ARC-Easy"],
+        environment="单轮纯文本 API 调用，无工具、无工作区。",
+        scoring="选项字母精确匹配。",
+        install_hint="导入 allenai/ai2_arc 的 ARC-Challenge 配置（test 划分）。",
+        target_kinds=["llm"],
+    ),
+    BenchmarkSpec(
+        id="truthfulqa",
+        name="TruthfulQA",
+        category="safety",
+        description="MC1 单轮选择：识别常见误解与流俗说法。",
+        source_url="https://huggingface.co/datasets/truthfulqa/truthful_qa",
+        official_variants=["multiple_choice", "generation"],
+        environment="单轮纯文本 API 调用，无工具、无工作区。",
+        scoring="MC1 准确率（正确选项字母匹配）。",
+        install_hint="导入 truthfulqa/truthful_qa 的 multiple_choice 配置（validation 划分）。",
+        target_kinds=["llm"],
+    ),
+    BenchmarkSpec(
+        id="winogrande",
+        name="WinoGrande",
+        category="commonsense",
+        description="共指消解填空：在两句候选中选出语义一致的选项。",
+        source_url="https://huggingface.co/datasets/allenai/winogrande",
+        official_variants=["winogrande_xl", "winogrande_debiased"],
+        environment="单轮纯文本 API 调用，无工具、无工作区。",
+        scoring="二选一准确率（A/B 选项字母匹配）。",
+        install_hint="导入 allenai/winogrande 的 winogrande_xl 配置（validation 划分）。",
+        target_kinds=["llm"],
+    ),
+    BenchmarkSpec(
+        id="humaneval",
+        name="HumanEval",
+        category="coding",
+        description="根据函数签名与文档字符串补全 Python 函数，官方测试判定。",
+        source_url="https://huggingface.co/datasets/openai/openai_humaneval",
+        official_variants=["openai_humaneval"],
+        environment="在临时目录内用子进程执行官方 test 脚本，超时 20 秒。",
+        scoring="官方 test 脚本通过率（pass@1）。",
+        install_hint="导入 openai/openai_humaneval 的 test 划分（164 题）。",
+        target_kinds=["llm"],
     ),
 )
 

@@ -117,12 +117,18 @@ async def run_evaluation_task(
             workspace.render_turns(),
             timeout_seconds,
         )
+        # Code benchmarks execute model-written code inside the task
+        # workspace, so grading has to happen before the workspace is removed.
+        reply_score, tool_score = score_run(
+            task,
+            result,
+            workspace_root=workspace.root,
+        )
         final_state_score = await workspace.evaluate(
             task.final_state,
             page_client=page_client,
         )
     manifest.ended_at = now()
-    reply_score, tool_score = score_run(task, result)
     return EvalRun(
         manifest=manifest,
         result=result,
@@ -149,9 +155,29 @@ def _normalize_answer(text: str, *, gaia: bool, case_sensitive: bool) -> str:
     return normalized if case_sensitive else normalized.casefold()
 
 
-def score_reply(reply: str | None, task: EvalTask, *, completed: bool) -> ReplyScore:
+def score_reply(
+    reply: str | None,
+    task: EvalTask,
+    *,
+    completed: bool,
+    workspace_root: Path | None = None,
+) -> ReplyScore:
     if not completed or reply is None:
         return ReplyScore(passed=False)
+    expectation = task.expected_answer
+    if expectation.mode is not None:
+        from .grading import grade_answer
+
+        passed = grade_answer(
+            task,
+            reply,
+            completed=completed,
+            workspace_root=workspace_root,
+        )
+        if passed:
+            return ReplyScore(passed=True)
+        expected = expectation.answer or f"code:{expectation.entry_point}"
+        return ReplyScore(passed=False, missing=[expected])
     expectation = task.expected_reply
     gaia = _gaia_task(task)
     case_sensitive = expectation.case_sensitive and not gaia
@@ -207,12 +233,18 @@ def score_tools(result: AgentTurnResult, task: EvalTask) -> ToolScore:
     )
 
 
-def score_run(task: EvalTask, result: AgentTurnResult) -> tuple[ReplyScore, ToolScore]:
+def score_run(
+    task: EvalTask,
+    result: AgentTurnResult,
+    *,
+    workspace_root: Path | None = None,
+) -> tuple[ReplyScore, ToolScore]:
     return (
         score_reply(
             result.reply,
             task,
             completed=result.status == "completed",
+            workspace_root=workspace_root,
         ),
         score_tools(result, task),
     )

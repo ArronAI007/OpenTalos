@@ -44,6 +44,8 @@ import {
 import { ErrorState } from "@/components/ui/ErrorState";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { TrashIcon } from "@/components/ui/icons";
+import { EvalTabs } from "./eval-tabs";
+import { LlmEvaluationCenter } from "./llm-eval";
 
 const EMPTY_WORKSPACE = JSON.stringify(
   {
@@ -336,47 +338,6 @@ function Metric({
   );
 }
 
-function EvalTabs({
-  active,
-}: {
-  active: "benchmark" | "custom" | "training";
-}) {
-  return (
-    <nav aria-label="评估视图" className="flex flex-wrap gap-2 text-sm">
-      <Link
-        href="/eval"
-        className={`rounded-full border px-3 py-1.5 ${
-          active === "benchmark"
-            ? "border-text bg-text text-white"
-            : "border-border hover:bg-sidebar"
-        }`}
-      >
-        标准评估集
-      </Link>
-      <Link
-        href="/eval?scope=custom"
-        className={`rounded-full border px-3 py-1.5 ${
-          active === "custom"
-            ? "border-text bg-text text-white"
-            : "border-border hover:bg-sidebar"
-        }`}
-      >
-        自定义任务
-      </Link>
-      <Link
-        href="/eval?scope=agentrl"
-        className={`rounded-full border px-3 py-1.5 ${
-          active === "training"
-            ? "border-text bg-text text-white"
-            : "border-border hover:bg-sidebar"
-        }`}
-      >
-        训练前后评估
-      </Link>
-    </nav>
-  );
-}
-
 function EvalScope() {
   const scope = useSearchParams().get("scope");
   if (scope === "agentrl") {
@@ -388,6 +349,9 @@ function EvalScope() {
         <AgentRLWorkspace section="evals" />
       </div>
     );
+  }
+  if (scope === "llm") {
+    return <LlmEvaluationCenter />;
   }
   if (scope === "custom") {
     return <EvaluationCenterPage mode="custom" />;

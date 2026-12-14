@@ -139,10 +139,71 @@ class FinalStateExpectation(BaseModel):
     pages: list[PageExpectation] = Field(default_factory=list)
 
 
-class EvaluationTarget(BaseModel):
-    """One agent backend evaluated through the shared task protocol."""
+class AnswerExpectation(BaseModel):
+    """Benchmark-style final-answer grading for one-turn LLM tasks.
 
-    kind: Literal["opentalos", "external"] = "opentalos"
+    ``expected_reply.contains`` still works for custom tasks; a task that sets
+    ``mode`` here is graded by the matching deterministic grader instead:
+
+    * ``choice``  - pick the correct option letter (A/B/C/...),
+    * ``numeric`` - compare the final number with ``answer`` (tolerance),
+    * ``exact``   - normalized string equality with ``answer``,
+    * ``contains``- normalized substring match of ``answer``,
+    * ``code``    - run the official test script against the completion.
+    """
+
+    mode: Literal["choice", "numeric", "exact", "contains", "code"] | None = None
+    answer: str | None = None
+    choices: list[str] = Field(default_factory=list)
+    case_sensitive: bool = False
+    tolerance: float | None = Field(default=None, ge=0)
+    # ``code`` mode: the official test body (defines ``check(candidate)``) and
+    # the entry point appended as ``check(entry_point)``.
+    test: str | None = None
+    entry_point: str | None = None
+
+    @model_validator(mode="after")
+    def validate_mode_fields(self) -> "AnswerExpectation":
+        if self.mode is None:
+            if self.answer is not None:
+                raise ValueError("expected_answer.answer requires expected_answer.mode")
+            return self
+        if self.mode == "code":
+            if not (self.test or "").strip():
+                raise ValueError("code grading requires expected_answer.test")
+            if not (self.entry_point or "").strip():
+                raise ValueError("code grading requires expected_answer.entry_point")
+            return self
+        if not (self.answer or "").strip():
+            raise ValueError(
+                f"expected_answer mode {self.mode!r} requires a non-empty answer"
+            )
+        if self.mode == "choice":
+            letter = self.answer.strip().upper()
+            if len(letter) != 1 or not letter.isalpha():
+                raise ValueError("choice answers must be a single option letter")
+            if self.choices:
+                if len(self.choices) < 2:
+                    raise ValueError("choice tasks need at least two options")
+                if ord(letter) - ord("A") >= len(self.choices):
+                    raise ValueError(
+                        f"choice answer {letter} is outside the {len(self.choices)} options"
+                    )
+            self.answer = letter
+        if self.mode == "numeric":
+            try:
+                float(self.answer.strip())
+            except ValueError as error:
+                raise ValueError(
+                    f"numeric answers must parse as a number: {self.answer!r}"
+                ) from error
+        return self
+
+
+class EvaluationTarget(BaseModel):
+    """One evaluation target: an Agent backend or a pure LLM endpoint."""
+
+    kind: Literal["opentalos", "external", "llm"] = "opentalos"
     target_id: str = Field(default="opentalos", min_length=1, max_length=128)
     label: str | None = Field(default=None, max_length=200)
     agent_id: str | None = Field(default=None, max_length=128)
@@ -151,6 +212,16 @@ class EvaluationTarget(BaseModel):
     # Per-target budget override: a fast target keeps the task default, a
     # long-horizon target can buy more wall clock without patching the task.
     timeout_seconds: float | None = Field(default=None, gt=0, le=3600)
+    # Pure-LLM targets (kind == "llm"): direct chat-completions call, no tools
+    # and no agent loop. The API key itself is never stored in a target; only
+    # the env var name that holds it.
+    provider: Literal["openai-compatible", "anthropic"] | None = None
+    model: str | None = Field(default=None, max_length=200)
+    base_url: str | None = Field(default=None, max_length=500)
+    api_key_env: str | None = Field(default=None, max_length=128)
+    temperature: float | None = Field(default=None, ge=0, le=2)
+    max_tokens: int | None = Field(default=None, ge=1, le=65536)
+    system_prompt: str | None = Field(default=None, max_length=8000)
 
     @model_validator(mode="after")
     def validate_external_target(self) -> "EvaluationTarget":
@@ -159,6 +230,15 @@ class EvaluationTarget(BaseModel):
                 raise ValueError("external evaluation targets require a command")
             if not all(part.strip() for part in self.command):
                 raise ValueError("external target command parts must not be blank")
+        if self.kind == "llm":
+            if not (self.model or "").strip():
+                raise ValueError("llm evaluation targets require a model")
+            if self.base_url is not None:
+                from urllib.parse import urlparse
+
+                parsed = urlparse(self.base_url)
+                if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+                    raise ValueError("llm target base_url must be an http(s) URL")
         return self
 
 
@@ -173,6 +253,7 @@ class EvalTask(BaseModel):
     agent_id: str | None = None
     timeout_seconds: float = Field(default=120.0, gt=0, le=3600)
     expected_reply: ReplyExpectation = Field(default_factory=ReplyExpectation)
+    expected_answer: AnswerExpectation = Field(default_factory=AnswerExpectation)
     expected_tools: ToolExpectation = Field(default_factory=ToolExpectation)
     workspace: WorkspaceConfig = Field(default_factory=WorkspaceConfig)
     final_state: FinalStateExpectation = Field(default_factory=FinalStateExpectation)
@@ -252,7 +333,7 @@ class EvalRunManifest(BaseModel):
     adapter: str = "opentalos-http-v1"
     base_url: str
     agent_id: str | None = None
-    target_kind: Literal["opentalos", "external"] = "opentalos"
+    target_kind: Literal["opentalos", "external", "llm"] = "opentalos"
     target_id: str = "opentalos"
     target_label: str | None = None
     benchmark_id: str | None = None

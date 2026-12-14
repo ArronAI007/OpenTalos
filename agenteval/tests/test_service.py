@@ -286,8 +286,8 @@ async def test_capabilities_are_scoped_to_configured_base_url(tmp_path: Path) ->
     assert response.json()["base_url"] == "http://opentalos.test"
     assert response.json()["adapter"] == "opentalos-http-v1"
     assert isinstance(response.json()["inspect_available"], bool)
-    assert response.json()["benchmark_count"] == 12
-    assert response.json()["target_kinds"] == ["opentalos", "external"]
+    assert response.json()["benchmark_count"] == 20
+    assert response.json()["target_kinds"] == ["opentalos", "external", "llm"]
 
     await service.aclose()
 
@@ -307,10 +307,9 @@ async def test_service_lists_preloaded_benchmarks_and_targets(
         targets = await client.get("/targets")
 
     assert benchmarks.status_code == 200
-    assert len(benchmarks.json()["benchmarks"]) == 12
+    assert len(benchmarks.json()["benchmarks"]) == 20
+    by_id = {item["id"]: item for item in benchmarks.json()["benchmarks"]}
     assert {
-        item["id"] for item in benchmarks.json()["benchmarks"]
-    } == {
         "gaia",
         "swe-bench",
         "terminal-bench",
@@ -323,10 +322,35 @@ async def test_service_lists_preloaded_benchmarks_and_targets(
         "agentcompany",
         "agentdojo",
         "mle-bench",
-    }
+        "mmlu",
+        "mmlu-pro",
+        "gsm8k",
+        "hellaswag",
+        "arc-challenge",
+        "truthfulqa",
+        "winogrande",
+        "humaneval",
+    } == set(by_id)
     assert all(
-        item["target_kinds"] == ["opentalos", "external"]
-        for item in benchmarks.json()["benchmarks"]
+        by_id[item]["target_kinds"] == ["opentalos", "external"]
+        for item in (
+            "gaia",
+            "swe-bench",
+            "mle-bench",
+        )
+    )
+    assert all(
+        by_id[item]["target_kinds"] == ["llm"]
+        for item in (
+            "mmlu",
+            "mmlu-pro",
+            "gsm8k",
+            "hellaswag",
+            "arc-challenge",
+            "truthfulqa",
+            "winogrande",
+            "humaneval",
+        )
     )
     assert targets.status_code == 200
     assert targets.json()["targets"][0]["kind"] == "opentalos"
@@ -713,9 +737,10 @@ async def test_swe_bench_dataset_downloads_official_instances_as_record_tasks(
         }
     ]
 
-    async def fake_rows(_client, dataset: str, split: str):
+    async def fake_rows(_client, dataset: str, split: str, *, config: str = "default"):
         assert dataset == "SWE-bench/SWE-bench_Verified"
         assert split == "test"
+        assert config == "default"
         return rows
 
     monkeypatch.setattr("agenteval.datasets._fetch_rows", fake_rows)

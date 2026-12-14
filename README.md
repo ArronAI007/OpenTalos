@@ -121,6 +121,13 @@ type, so it still shows several agent types side by side.)
   breakdown.
   Evaluation runs execute real conversations under the hood but are archived immediately, so
   they never clutter your task history.
+- **Pure-LLM evaluation** (`/eval?scope=llm`) — run standard language-model benchmarks
+  (MMLU, MMLU-Pro, GSM8K, HellaSwag, ARC-Challenge, TruthfulQA, WinoGrande, HumanEval)
+  directly against model endpoints with no agent, tools or workspace, import the official
+  datasets from Hugging Face, and rank models by pass rate, latency and token usage. Answers
+  are graded deterministically (option letter / final number / official test script); one
+  model is the application's configured model and custom OpenAI-compatible or Anthropic
+  endpoints can be added per run.
 - **AgentRL** (`/agentrl`) — a lightweight control plane for capturing real Harness episodes,
   freezing token-aligned datasets, dispatching jobs to interchangeable verl/AReaL workers,
   running regression gates, and publishing signed immutable artifacts. Agent Lightning
