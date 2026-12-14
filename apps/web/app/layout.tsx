@@ -7,7 +7,9 @@ export const metadata: Metadata = { title: "OpenTalos" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="zh-CN">
+    // The inline script below adds `.dark` before hydration, so the server
+    // markup (no class) and the client DOM legitimately differ there.
+    <html lang="zh-CN" suppressHydrationWarning>
       <body className="flex h-screen overflow-hidden">
         <Script
           id="opentalos-client-errors"

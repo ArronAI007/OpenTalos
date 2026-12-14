@@ -105,6 +105,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  mdast-util-gfm-autolink-literal@2.0.1: 539b0896672b2f5e8ee4b0c00fa18ccf89afaeddbaa06773cc5ff8db5ccb22fa
+
 importers:
 
   .:
@@ -5096,7 +5099,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  mdast-util-gfm-autolink-literal@2.0.1:
+  mdast-util-gfm-autolink-literal@2.0.1(patch_hash=539b0896672b2f5e8ee4b0c00fa18ccf89afaeddbaa06773cc5ff8db5ccb22fa):
     dependencies:
       '@types/mdast': 4.0.4
       ccount: 2.0.1
@@ -5144,7 +5147,7 @@ snapshots:
   mdast-util-gfm@3.1.0(supports-color@7.2.0):
     dependencies:
       mdast-util-from-markdown: 2.0.3(supports-color@7.2.0)
-      mdast-util-gfm-autolink-literal: 2.0.1
+      mdast-util-gfm-autolink-literal: 2.0.1(patch_hash=539b0896672b2f5e8ee4b0c00fa18ccf89afaeddbaa06773cc5ff8db5ccb22fa)
       mdast-util-gfm-footnote: 2.1.0(supports-color@7.2.0)
       mdast-util-gfm-strikethrough: 2.0.0(supports-color@7.2.0)
       mdast-util-gfm-table: 2.0.0(supports-color@7.2.0)
