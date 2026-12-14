@@ -35,6 +35,7 @@ import httpx
 from .benchmarks import BenchmarkCatalog
 from .domain import EvalTask
 from .gaia import import_gaia_text_tasks
+from .http_retry import DEFAULT_PAGE_DELAY, get_json
 from .policy import DEFAULT_TIMEOUT_SECONDS
 
 _ROWS_URL = "https://datasets-server.huggingface.co/rows"
@@ -422,6 +423,9 @@ def _slug(value: str) -> str:
 # --------------------------------------------------------------------------
 
 
+_PAGE_DELAY = DEFAULT_PAGE_DELAY
+
+
 async def _fetch_rows(
     client: httpx.AsyncClient,
     dataset: str,
@@ -433,7 +437,8 @@ async def _fetch_rows(
     offset = 0
     total: int | None = None
     while total is None or offset < total:
-        response = await client.get(
+        payload = await get_json(
+            client,
             _ROWS_URL,
             params={
                 "dataset": dataset,
@@ -443,8 +448,6 @@ async def _fetch_rows(
                 "length": _PAGE_SIZE,
             },
         )
-        response.raise_for_status()
-        payload = response.json()
         if total is None:
             total = int(payload.get("num_rows_total") or 0)
         page = payload.get("rows") or []
@@ -452,6 +455,10 @@ async def _fetch_rows(
             break
         rows.extend(item.get("row") or {} for item in page)
         offset += len(page)
+        # Pace paginated imports: a 14k-row benchmark is ~140 requests and a
+        # tight loop gets throttled (HTTP 429) halfway through.
+        if _PAGE_DELAY > 0 and (total is None or offset < total):
+            await asyncio.sleep(_PAGE_DELAY)
     return rows
 
 

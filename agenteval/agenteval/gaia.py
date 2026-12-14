@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import httpx
 
 from .benchmarks import BenchmarkCatalog
 from .domain import EvalTask
+from .http_retry import DEFAULT_PAGE_DELAY, get_json
 from .policy import GAIA_LEVEL_TIMEOUTS, DEFAULT_TIMEOUT_SECONDS
 
 _ROWS_URL = "https://datasets-server.huggingface.co/rows"
 _DATASET = "sayan1101/gaia_filtered_text_only"
 _PAGE_SIZE = 100
+_PAGE_DELAY = DEFAULT_PAGE_DELAY
 
 
 def _task_from_row(split: str, row: dict) -> EvalTask | None:
@@ -71,7 +75,8 @@ async def import_gaia_text_tasks(
             total = None
             imported = 0
             while total is None or offset < total:
-                response = await client.get(
+                payload = await get_json(
+                    client,
                     _ROWS_URL,
                     params={
                         "dataset": _DATASET,
@@ -81,8 +86,6 @@ async def import_gaia_text_tasks(
                         "length": _PAGE_SIZE,
                     },
                 )
-                response.raise_for_status()
-                payload = response.json()
                 if total is None:
                     total = int(payload.get("num_rows_total") or 0)
                 rows = payload.get("rows") or []
@@ -94,6 +97,8 @@ async def import_gaia_text_tasks(
                         tasks.append(task)
                         imported += 1
                 offset += len(rows)
+                if _PAGE_DELAY > 0 and (total is None or offset < total):
+                    await asyncio.sleep(_PAGE_DELAY)
             counts[current] = imported
     if not tasks:
         raise ValueError("GAIA text-only import returned no tasks")
