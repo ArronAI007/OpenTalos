@@ -743,6 +743,10 @@ async def test_swe_bench_dataset_downloads_official_instances_as_record_tasks(
         assert config == "default"
         return rows
 
+    async def parquet_unavailable(_client, dataset, split, *, config="default"):
+        raise ImportError("parquet disabled in this test")
+
+    monkeypatch.setattr("agenteval.datasets._fetch_rows_parquet", parquet_unavailable)
     monkeypatch.setattr("agenteval.datasets._fetch_rows", fake_rows)
     service = _service(tmp_path)
     app = create_app(service=service)

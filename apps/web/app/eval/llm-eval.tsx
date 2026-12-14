@@ -20,6 +20,7 @@ import {
   getAgentEvalLeaderboard,
   getAgentEvalReport,
   importBenchmarkDataset,
+  importBenchmarkFile,
   listAgentEvalBenchmarks,
   listAgentEvalRuns,
   listAgentEvalTargets,
@@ -429,6 +430,27 @@ export function LlmEvaluationCenter() {
     }
   }, [loadBenchmarks, selectedBenchmark]);
 
+  const handleFileImport = useCallback(
+    async (file: File) => {
+      if (!selectedBenchmark) return;
+      setBusy(true);
+      setError(null);
+      setNotice(null);
+      try {
+        const imported = await importBenchmarkFile(selectedBenchmark.id, file);
+        setNotice(
+          `已从文件导入 ${selectedBenchmark.name}：${imported.task_count} 个任务`
+        );
+        await loadBenchmarks();
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : "数据集文件导入失败");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [loadBenchmarks, selectedBenchmark]
+  );
+
   const handleRun = useCallback(async () => {
     if (!selectedBenchmark?.installed) return;
     if (selectedTargets.length === 0) return;
@@ -692,12 +714,34 @@ export function LlmEvaluationCenter() {
                 >
                   {busy ? "处理中…" : "导入公开数据集"}
                 </button>
+                <label
+                  className={`cursor-pointer rounded-lg border border-border px-3 py-1.5 text-xs ${
+                    busy ? "opacity-50" : ""
+                  }`}
+                >
+                  手动导入数据集
+                  <input
+                    type="file"
+                    accept=".json,.jsonl,.txt"
+                    className="hidden"
+                    disabled={busy}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (file) void handleFileImport(file);
+                    }}
+                  />
+                </label>
                 <span className="text-xs text-text-secondary">
                   {selectedBenchmark.installed
                     ? `已安装 ${selectedBenchmark.task_count} 个任务`
                     : "尚未导入任务"}
                 </span>
               </div>
+              <p className="text-xs text-text-secondary">
+                下载失败时可手动导入：支持该评估集官方数据行（JSON 数组 / JSONL /
+                datasets-server rows 导出）或归一化 EvalTask JSONL。
+              </p>
               {selectedBenchmark.installed && (
                 <label className="flex items-center gap-2 text-xs text-text-secondary">
                   本次评估条数

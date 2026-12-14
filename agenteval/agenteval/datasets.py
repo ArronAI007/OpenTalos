@@ -21,7 +21,9 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -35,7 +37,7 @@ import httpx
 from .benchmarks import BenchmarkCatalog
 from .domain import EvalTask
 from .gaia import import_gaia_text_tasks
-from .http_retry import DEFAULT_PAGE_DELAY, get_json
+from .http_retry import DEFAULT_PAGE_DELAY, get_bytes, get_json, hub_headers
 from .policy import DEFAULT_TIMEOUT_SECONDS
 
 _ROWS_URL = "https://datasets-server.huggingface.co/rows"
@@ -414,6 +416,111 @@ def dataset_source(benchmark_id: str) -> DatasetSource | None:
     return DATASET_SOURCES.get(benchmark_id)
 
 
+# --------------------------------------------------------------------------
+# Manual (offline) imports
+# --------------------------------------------------------------------------
+
+
+def _records_from_payload(payload: bytes | str | dict[str, Any] | list[Any]) -> list[Any]:
+    """Read a manually supplied dataset file: JSON, HF rows JSON, or JSONL."""
+    records: list[Any] | None = None
+    text: str | None = None
+    parsed: Any = None
+    if isinstance(payload, (dict, list)):
+        parsed = payload
+    else:
+        text = (
+            payload.decode("utf-8-sig", errors="replace")
+            if isinstance(payload, bytes)
+            else payload.lstrip("\ufeff")
+        )
+        if not text.strip():
+            raise ValueError("数据集文件为空")
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            parsed = None
+    if parsed is not None:
+        if isinstance(parsed, list):
+            records = parsed
+        elif isinstance(parsed, dict):
+            wrapped = parsed.get("rows")
+            if isinstance(wrapped, list):
+                records = [
+                    item.get("row", item) if isinstance(item, dict) else item
+                    for item in wrapped
+                ]
+            elif "turns" in parsed:
+                records = [parsed]
+    if records is None and text is not None:
+        records = []
+        for line_number, line in enumerate(text.split("\n"), start=1):
+            if not line.strip():
+                continue
+            try:
+                records.append(json.loads(line))
+            except ValueError as error:
+                raise ValueError(
+                    f"第 {line_number} 行不是合法 JSON：{error}"
+                ) from error
+    if not records:
+        raise ValueError("数据集文件里没有记录")
+    return records
+
+
+def parse_benchmark_payload(
+    benchmark_id: str,
+    payload: bytes | str,
+) -> list[EvalTask]:
+    """Parse a manually supplied dataset file for one benchmark.
+
+    Accepted shapes:
+
+    * normalized ``EvalTask`` JSONL / JSON (every record has ``turns``), or
+    * the benchmark's official data rows — a JSON array, a JSONL file, or a
+      Hugging Face datasets-server ``{"rows": [{"row": {...}}]}`` dump.
+    """
+    records = _records_from_payload(payload)
+    first = records[0]
+    if isinstance(first, dict) and isinstance(first.get("turns"), list):
+        tasks: list[EvalTask] = []
+        for index, record in enumerate(records, start=1):
+            try:
+                tasks.append(EvalTask.model_validate(record))
+            except ValueError as error:
+                raise ValueError(f"第 {index} 条任务无效：{error}") from error
+        return tasks
+    builder = _HF_TASK_BUILDERS.get(benchmark_id)
+    if builder is None:
+        raise ValueError(
+            "该评估集没有内置的官方数据行解析器；请导入归一化 EvalTask JSONL"
+        )
+    tasks = []
+    for index, record in enumerate(records):
+        if not isinstance(record, dict):
+            raise ValueError(f"第 {index + 1} 条记录不是 JSON 对象")
+        task = builder("manual", record, index)
+        if task is not None:
+            tasks.append(task)
+    if not tasks:
+        raise ValueError(
+            "没有从文件里解析出任何任务：请确认它是该评估集的官方数据行"
+            "（JSON 数组 / JSONL / datasets-server rows 导出）或 EvalTask JSONL"
+        )
+    return tasks
+
+
+def import_benchmark_payload(
+    catalog: BenchmarkCatalog,
+    benchmark_id: str,
+    payload: bytes | str,
+) -> int:
+    """Install a manually imported dataset file into the benchmark task set."""
+    catalog.get(benchmark_id)
+    tasks = parse_benchmark_payload(benchmark_id, payload)
+    return catalog.install_tasks(benchmark_id, tasks)
+
+
 def _slug(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-") or "task"
 
@@ -424,6 +531,32 @@ def _slug(value: str) -> str:
 
 
 _PAGE_DELAY = DEFAULT_PAGE_DELAY
+# datasets-server tolerates a few parallel pages; each request still goes
+# through retry/backoff, so a burst of 429s slows down instead of failing.
+_PAGE_CONCURRENCY = 4
+
+
+async def _fetch_page(
+    client: httpx.AsyncClient,
+    dataset: str,
+    split: str,
+    config: str,
+    offset: int,
+) -> dict[str, Any]:
+    if _PAGE_DELAY > 0:
+        await asyncio.sleep(_PAGE_DELAY)
+    return await get_json(
+        client,
+        _ROWS_URL,
+        params={
+            "dataset": dataset,
+            "config": config,
+            "split": split,
+            "offset": offset,
+            "length": _PAGE_SIZE,
+        },
+        headers=hub_headers(),
+    )
 
 
 async def _fetch_rows(
@@ -433,32 +566,32 @@ async def _fetch_rows(
     *,
     config: str = "default",
 ) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    offset = 0
-    total: int | None = None
-    while total is None or offset < total:
-        payload = await get_json(
-            client,
-            _ROWS_URL,
-            params={
-                "dataset": dataset,
-                "config": config,
-                "split": split,
-                "offset": offset,
-                "length": _PAGE_SIZE,
-            },
-        )
-        if total is None:
-            total = int(payload.get("num_rows_total") or 0)
-        page = payload.get("rows") or []
-        if not page:
-            break
+    """Fetch every row of one split, bounded-concurrently, in original order."""
+    first = await _fetch_page(client, dataset, split, config, 0)
+    total = int(first.get("num_rows_total") or 0)
+    first_rows = first.get("rows") or []
+    rows = [item.get("row") or {} for item in first_rows]
+    if not first_rows or total <= len(first_rows):
+        return rows
+
+    offsets = list(range(len(first_rows), total, _PAGE_SIZE))
+    concurrency = max(1, _PAGE_CONCURRENCY)
+    if concurrency == 1:
+        pages: list[tuple[int, list[dict[str, Any]]]] = []
+        for offset in offsets:
+            payload = await _fetch_page(client, dataset, split, config, offset)
+            pages.append((offset, payload.get("rows") or []))
+    else:
+        semaphore = asyncio.Semaphore(concurrency)
+
+        async def fetch(offset: int) -> tuple[int, list[dict[str, Any]]]:
+            async with semaphore:
+                payload = await _fetch_page(client, dataset, split, config, offset)
+                return offset, payload.get("rows") or []
+
+        pages = list(await asyncio.gather(*(fetch(offset) for offset in offsets)))
+    for _offset, page in sorted(pages, key=lambda item: item[0]):
         rows.extend(item.get("row") or {} for item in page)
-        offset += len(page)
-        # Pace paginated imports: a 14k-row benchmark is ~140 requests and a
-        # tight loop gets throttled (HTTP 429) halfway through.
-        if _PAGE_DELAY > 0 and (total is None or offset < total):
-            await asyncio.sleep(_PAGE_DELAY)
     return rows
 
 
@@ -798,6 +931,73 @@ _HF_TASK_BUILDERS: dict[str, Any] = {
 }
 
 
+_HUB_PARQUET_URL = "https://huggingface.co/api/datasets/{dataset}/parquet"
+
+
+def _parquet_rows(payload: bytes) -> list[dict[str, Any]]:
+    """Decode one parquet file from the Hub CDN into row dicts."""
+    import pyarrow.parquet as parquet  # imported lazily: optional acceleration
+
+    table = parquet.read_table(io.BytesIO(payload))
+    return [dict(row) for row in table.to_pylist()]
+
+
+async def _fetch_rows_parquet(
+    client: httpx.AsyncClient,
+    dataset: str,
+    split: str,
+    *,
+    config: str = "default",
+) -> list[dict[str, Any]]:
+    """Fetch a split straight from the Hub's parquet files (no rate limit).
+
+    ``datasets-server`` throttles the anonymous rows API aggressively for large
+    suites; the Hub exposes the same data as parquet files on its CDN, which
+    only needs the Hub API once to resolve the shard list.
+    """
+    headers = hub_headers()
+    listing = await get_json(
+        client,
+        _HUB_PARQUET_URL.format(dataset=dataset),
+        headers=headers,
+    )
+    configs = listing.get(config) if isinstance(listing, dict) else None
+    urls = configs.get(split) if isinstance(configs, dict) else None
+    if not isinstance(urls, list) or not urls:
+        raise ValueError(
+            f"{dataset}: no parquet files for config={config!r} split={split!r}"
+        )
+    rows: list[dict[str, Any]] = []
+    for url in urls:
+        payload = await get_bytes(client, str(url), headers=headers)
+        rows.extend(_parquet_rows(payload))
+    return rows
+
+
+async def _rows_for_split(
+    client: httpx.AsyncClient,
+    dataset: str,
+    split: str,
+    *,
+    config: str = "default",
+) -> list[dict[str, Any]]:
+    """Prefer Hub parquet (fast, unthrottled); fall back to the rows API."""
+    parquet_error: Exception | None = None
+    try:
+        return await _fetch_rows_parquet(client, dataset, split, config=config)
+    except Exception as error:  # noqa: BLE001 - fall back to the rows API
+        parquet_error = error
+    try:
+        return await _fetch_rows(client, dataset, split, config=config)
+    except Exception as rows_error:
+        if parquet_error is not None:
+            raise ValueError(
+                f"{dataset} 下载失败：parquet 路径错误（{parquet_error}），"
+                f"rows API 路径错误（{rows_error}）"
+            ) from rows_error
+        raise
+
+
 async def _import_hf(
     catalog: BenchmarkCatalog,
     source: DatasetSource,
@@ -819,10 +1019,10 @@ async def _import_hf(
         )
     tasks: list[EvalTask] = []
     counts: dict[str, int] = {}
-    async with httpx.AsyncClient(timeout=120) as client:
+    async with httpx.AsyncClient(timeout=120, follow_redirects=True) as client:
         for split in getattr(source, "splits", ()) or ("test",):
             imported = 0
-            rows = await _fetch_rows(
+            rows = await _rows_for_split(
                 client,
                 getattr(source, "dataset", ""),
                 split,
@@ -1275,4 +1475,6 @@ __all__ = [
     "DatasetSource",
     "dataset_source",
     "import_benchmark_dataset",
+    "import_benchmark_payload",
+    "parse_benchmark_payload",
 ]

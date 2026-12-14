@@ -404,6 +404,38 @@ export async function importBenchmarkDataset(
   );
 }
 
+/**
+ * Import a manually supplied dataset file for one benchmark (official rows
+ * JSON/JSONL or normalized EvalTask JSONL). Used when the automatic download
+ * is rate-limited or blocked.
+ */
+export async function importBenchmarkFile(
+  benchmarkId: string,
+  file: File | Blob
+): Promise<{ benchmark_id: string; task_count: number; mode: string; note: string }> {
+  const response = await fetch(
+    `${AGENTEVAL_URL}/benchmarks/${encodeURIComponent(benchmarkId)}/import-file`,
+    {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": "application/octet-stream" },
+    }
+  );
+  if (!response.ok) {
+    const detail = await response
+      .json()
+      .then((value) => (typeof value?.detail === "string" ? value.detail : null))
+      .catch(() => null);
+    throw new Error(detail ?? `API ${response.status} ${response.statusText}`);
+  }
+  return response.json() as Promise<{
+    benchmark_id: string;
+    task_count: number;
+    mode: string;
+    note: string;
+  }>;
+}
+
 export async function getAgentEvalFailures(
   benchmarkId: string,
   target: AgentEvalTarget

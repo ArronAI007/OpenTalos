@@ -8,7 +8,7 @@ import httpx
 
 from .benchmarks import BenchmarkCatalog
 from .domain import EvalTask
-from .http_retry import DEFAULT_PAGE_DELAY, get_json
+from .http_retry import DEFAULT_PAGE_DELAY, get_json, hub_headers
 from .policy import GAIA_LEVEL_TIMEOUTS, DEFAULT_TIMEOUT_SECONDS
 
 _ROWS_URL = "https://datasets-server.huggingface.co/rows"
@@ -85,6 +85,7 @@ async def import_gaia_text_tasks(
                         "offset": offset,
                         "length": _PAGE_SIZE,
                     },
+                    headers=hub_headers(),
                 )
                 if total is None:
                     total = int(payload.get("num_rows_total") or 0)

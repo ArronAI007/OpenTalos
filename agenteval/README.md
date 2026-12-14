@@ -359,6 +359,46 @@ apply as for Agent targets. A failed model call (HTTP error, missing key) is
 classified as `error`, a deadline hit as `timeout`, and only a completed reply
 with the wrong answer as `incorrect`.
 
+### Dataset downloads, retries and manual import
+
+Public datasets are fetched straight from the Hugging Face Hub's parquet files
+(`https://huggingface.co/api/datasets/<id>/parquet/<config>/<split>/0.parquet`,
+decoded with `pyarrow`): one CDN file per split instead of 141 paginated rows
+requests, and it is not subject to the `datasets-server` anonymous rate limit
+that otherwise returns HTTP 429 halfway through a large suite. Set `HF_TOKEN`
+(or `HUGGING_FACE_HUB_TOKEN`) to send a bearer token to the Hub.
+
+If the parquet path is unavailable (no `pyarrow`, Hub conversion error) the
+downloader falls back to the Hugging Face `datasets-server` rows API, page by
+page (100 rows): pages are fetched with bounded concurrency, each request
+retries 429/408/425/5xx with exponential backoff that honours `Retry-After`
+(up to 9 attempts, capped at 90 s), and a final failure names both paths'
+errors. The same retry helper covers GAIA.
+
+When a download is blocked, rate-limited for a long time, or the machine is
+offline, install the same benchmark from a local file instead:
+
+```text
+POST /benchmarks/{benchmark_id}/import-file    # request body = file bytes
+```
+
+The UI exposes this as "手动导入数据集" next to "导入公开数据集" on the pure-LLM
+page, and the CLI mirrors it:
+
+```bash
+# official data rows (JSON array, JSONL, or a datasets-server rows export)
+uv run opentalos-eval benchmarks import-file --benchmark mmlu --file mmlu.jsonl
+# normalized EvalTask JSONL also works for any benchmark id
+uv run opentalos-eval benchmarks install --benchmark mmlu --dataset tasks.jsonl
+```
+
+A file is auto-detected: records with `turns` are treated as normalized
+`EvalTask`s; otherwise the benchmark's official row parser is applied (the
+same parser the downloader uses), so a JSON/JSONL dump of the upstream rows
+produces identical task ids, prompts and grading rules. Blank files, invalid
+JSON and files that yield no usable rows are rejected with HTTP 422 / exit 1
+instead of installing an empty task set. Uploads are capped at 64 MB.
+
 From the CLI:
 
 ```bash

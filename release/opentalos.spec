@@ -48,6 +48,8 @@ else:
 hiddenimports += [
     "zstandard",
     "zstandard.backend_c",
+    "pyarrow",
+    "pyarrow.parquet",
     "apps.api.main",
     "apps.api.release_routes",
     "apps.gateway.main",

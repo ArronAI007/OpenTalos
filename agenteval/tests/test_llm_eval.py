@@ -780,6 +780,10 @@ async def test_import_llm_benchmark_from_huggingface_rows(
         seen.append((dataset, config, split))
         return rows
 
+    async def parquet_unavailable(_client, dataset, split, *, config="default"):
+        raise ImportError("parquet disabled in this test")
+
+    monkeypatch.setattr("agenteval.datasets._fetch_rows_parquet", parquet_unavailable)
     monkeypatch.setattr("agenteval.datasets._fetch_rows", fake_rows)
     catalog = BenchmarkCatalog(tmp_path)
     imported = await import_benchmark_dataset(catalog, "mmlu", data_dir=tmp_path)

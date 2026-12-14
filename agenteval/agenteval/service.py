@@ -12,12 +12,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, model_validator
 
 from .benchmarks import BenchmarkCatalog, STANDARD_BENCHMARKS
-from .datasets import dataset_source, import_benchmark_dataset
+from .datasets import (
+    dataset_source,
+    import_benchmark_dataset,
+    import_benchmark_payload,
+)
 from .gaia import import_gaia_text_tasks
 from .client import OpenTalosClient
 from .domain import EvalRun, EvalTask, EvaluationTarget
@@ -486,6 +490,33 @@ def create_app(
             "task_count": imported.task_count,
             "splits": imported.splits,
             "note": imported.note,
+        }
+
+    @app.post("/benchmarks/{benchmark_id}/import-file")
+    async def import_benchmark_file(benchmark_id: str, request: Request) -> dict[str, Any]:
+        """Import a manually supplied dataset file (no network access needed).
+
+        Accepts the benchmark's official data rows (JSON array, JSONL, or a
+        datasets-server rows export) as well as normalized ``EvalTask`` JSONL.
+        """
+        try:
+            spec = benchmarks.get(benchmark_id)
+        except KeyError as error:
+            raise HTTPException(404, "benchmark not found") from error
+        body = await request.body()
+        if not body or not body.strip():
+            raise HTTPException(422, f"{spec.name} 导入失败: 上传的文件为空")
+        if len(body) > 64 * 1024 * 1024:
+            raise HTTPException(413, "数据集文件不能超过 64MB")
+        try:
+            count = import_benchmark_payload(benchmarks, benchmark_id, body)
+        except ValueError as error:
+            raise HTTPException(422, f"{spec.name} 导入失败: {error}") from error
+        return {
+            "benchmark_id": benchmark_id,
+            "task_count": count,
+            "mode": "file",
+            "note": "已从手动导入的文件安装任务集。",
         }
 
     @app.post("/benchmarks/gaia/import-text")

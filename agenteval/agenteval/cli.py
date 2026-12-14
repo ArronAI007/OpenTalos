@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .benchmarks import BenchmarkCatalog
 from .client import OpenTalosClient
+from .datasets import import_benchmark_payload
 from .domain import EvaluationTarget, load_task
 from .llm_runner import LlmRunner
 from .runner import EvalRunner, write_report
@@ -90,6 +91,19 @@ def _parser() -> argparse.ArgumentParser:
     benchmark_install.add_argument("--benchmark", required=True)
     benchmark_install.add_argument("--dataset", required=True, type=Path)
     benchmark_install.add_argument(
+        "--data-dir",
+        type=Path,
+        default=Path(
+            os.environ.get("OPENTALOS_EVAL_DATA_DIR", ".data/agent-eval")
+        ),
+    )
+    benchmark_import = benchmark_commands.add_parser(
+        "import-file",
+        help="import an official dataset file (rows JSON/JSONL or EvalTask JSONL)",
+    )
+    benchmark_import.add_argument("--benchmark", required=True)
+    benchmark_import.add_argument("--file", required=True, type=Path)
+    benchmark_import.add_argument(
         "--data-dir",
         type=Path,
         default=Path(
@@ -228,6 +242,24 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.benchmark_command == "install":
             count = catalog.install_jsonl(args.benchmark, args.dataset)
+            print(
+                json.dumps(
+                    {
+                        "benchmark": args.benchmark,
+                        "task_count": count,
+                        "tasks_path": str(catalog.tasks_path(args.benchmark)),
+                    },
+                    ensure_ascii=False,
+                )
+            )
+            return 0
+        if args.benchmark_command == "import-file":
+            try:
+                payload = args.file.read_bytes()
+                count = import_benchmark_payload(catalog, args.benchmark, payload)
+            except (OSError, ValueError) as error:
+                print(f"import failed: {error}", file=sys.stderr)
+                return 1
             print(
                 json.dumps(
                     {
