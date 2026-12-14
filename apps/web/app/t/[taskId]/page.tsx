@@ -160,7 +160,6 @@ function TaskChat({ taskId }: { taskId: string }) {
       )}
       {view === "chat" ? (
         <>
-          <SessionMonitor taskId={taskId} />
           <MessageList
             messages={messages}
             taskId={taskId}
@@ -194,7 +193,11 @@ function TaskChat({ taskId }: { taskId: string }) {
           </div>
         </>
       ) : (
-        <AgentTrace messages={messages} busy={busy} />
+        <>
+          {/* 轨迹就是本次 Agent 会话的关键信息：session 状态/用量/能力/事件与轮次轨迹同屏。 */}
+          <SessionMonitor taskId={taskId} />
+          <AgentTrace messages={messages} busy={busy} />
+        </>
       )}
     </section>
   );

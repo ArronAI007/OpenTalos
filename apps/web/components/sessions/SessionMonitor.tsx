@@ -147,7 +147,7 @@ export function SessionMonitor({ taskId }: { taskId: string }) {
   const statusClass = STATUS_CLASSES[session.status];
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pt-2">
+    <div className="shrink-0 px-4 pb-2 pt-2">
       <div className="rounded-lg border border-border bg-surface">
         <div className="flex flex-wrap items-center gap-2 px-3 py-2">
           <button
