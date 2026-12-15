@@ -613,34 +613,43 @@ async def test_score_matrix_puts_each_benchmark_on_its_own_rule(
     rows = {row["id"]: row for row in payload["benchmarks"]}
     target_keys = [column["key"] for column in payload["targets"]]
     assert "opentalos:opentalos:" in target_keys
-    assert "official:k3.1-pro" in target_keys
-    assert "official:deepseek-v4.1" in target_keys
+    # Model-release official scores belong to the 大模型评估 matrix, not Agent.
+    assert "official:k3.1-pro" not in target_keys
+    assert "official:deepseek-v4.1" not in target_keys
+    assert rows["terminal-bench"]["model_leaderboard"] is True
+    assert rows["terminal-bench"]["cells"] == {}
 
     gaia_cell = rows["gaia"]["cells"]["opentalos:opentalos:"]
     assert gaia_cell["score"] == 100.0
     assert gaia_cell["source"] == "runs"
     assert gaia_cell["avg_latency_ms"] == 120
     assert gaia_cell["total_tokens"] == 12
+    assert rows["gaia"]["model_leaderboard"] is False
 
-    tb_cell = rows["terminal-bench"]["cells"]["official:k3.1-pro"]
+    assert all("llm" not in row["target_kinds"] for row in payload["benchmarks"])
+
+    llm_payload = llm.json()
+    llm_rows = {row["id"]: row for row in llm_payload["benchmarks"]}
+    llm_target_keys = [column["key"] for column in llm_payload["targets"]]
+    assert "official:k3.1-pro" in llm_target_keys
+    assert "official:deepseek-v4.1" in llm_target_keys
+    assert "mmlu" in llm_rows
+    assert "gaia" not in llm_rows
+    # Model-release suites appear in the 大模型 matrix with official cells only.
+    tb_cell = llm_rows["terminal-bench"]["cells"]["official:k3.1-pro"]
     assert tb_cell["score"] == 68.2
     assert tb_cell["samples"] == 66
     assert tb_cell["source"] == "official"
     assert tb_cell["avg_latency_ms"] is None
     assert tb_cell["total_tokens"] is None
-    assert rows["terminal-bench"]["metric"] == "Acc"
+    assert llm_rows["terminal-bench"]["metric"] == "Acc"
+    assert llm_rows["terminal-bench"]["model_leaderboard"] is True
 
-    sweep_cell = rows["swe-sweep"]["cells"]["official:deepseek-v4.1"]
+    sweep_cell = llm_rows["swe-sweep"]["cells"]["official:deepseek-v4.1"]
     assert sweep_cell["score"] == round(17 / 55 * 100, 2)
     assert sweep_cell["samples"] == 55
-    assert rows["swe-sweep"]["metric"] == "Bug resolved"
-    assert rows["swe-sweep"]["score_rule"] == "micro_average"
-
-    assert all("llm" not in row["target_kinds"] for row in payload["benchmarks"])
-    llm_rows = {row["id"]: row for row in llm.json()["benchmarks"]}
-    assert "terminal-bench" not in llm_rows
-    assert "mmlu" in llm_rows
-    assert all(row["target_kinds"] == ["llm"] for row in llm.json()["benchmarks"])
+    assert llm_rows["swe-sweep"]["metric"] == "Bug resolved"
+    assert llm_rows["swe-sweep"]["score_rule"] == "micro_average"
 
     await service.aclose()
 

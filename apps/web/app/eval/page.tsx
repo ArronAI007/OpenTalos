@@ -1382,6 +1382,8 @@ function EvaluationCenterPage({
               targets={officialMatrixTargets}
               selectedBenchmarkId={selectedBenchmarkId}
               onSelectBenchmark={setSelectedBenchmarkId}
+              emptyTitle="暂无官方成绩"
+              emptyHint="导入官方成绩 JSON 后会在这里显示 Agent 类评估集的官方分数（大模型发布成绩在大模型评估标签展示）。"
             />
             <h3 className="mt-5 border-t border-border pt-3 text-xs font-medium text-text-secondary">
               我的评估结果（本服务运行）

@@ -75,6 +75,10 @@ class BenchmarkSpec(BaseModel):
     # Human-readable official scoring method (how answers are compared and
     # aggregated), surfaced in the catalog and score matrix.
     score_method: str | None = None
+    # True for the model-release suites (Terminal-Bench, SWE-sweep, OSWorld…):
+    # their published official scores belong to the 大模型评估 leaderboard even
+    # though local runs can be driven through Agent targets.
+    model_leaderboard: bool = False
     score_rule: ScoreRule = "accuracy"
     target_kinds: list[Literal["opentalos", "external", "llm"]] = Field(
         default_factory=lambda: ["opentalos", "external"]
@@ -126,6 +130,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         metric="Acc",
         score_rule="task_ratio",
         score_method="官方 Harbor 任务测试通过率（task_ratio）",
+        model_leaderboard=True,
     ),
     BenchmarkSpec(
         id="terminal-bench-science",
@@ -140,6 +145,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         metric="Acc",
         score_rule="task_ratio",
         score_method="官方 Harbor 任务测试通过率（task_ratio）",
+        model_leaderboard=True,
     ),
     BenchmarkSpec(
         id="swe-sweep",
@@ -154,6 +160,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         metric="Bug resolved",
         score_rule="micro_average",
         score_method="% Resolved（按 bug 数微平均）",
+        model_leaderboard=True,
     ),
     BenchmarkSpec(
         id="osworld-2.1",
@@ -168,6 +175,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         metric="Success rate",
         score_rule="task_ratio",
         score_method="官方评测器成功率（task_ratio）",
+        model_leaderboard=True,
     ),
     BenchmarkSpec(
         id="bfcl",

@@ -46,11 +46,15 @@ export function ScoreMatrix({
   targets,
   selectedBenchmarkId,
   onSelectBenchmark,
+  emptyTitle = "矩阵还没有结果",
+  emptyHint = "选择至少一个已导入任务的 Benchmark 和一个可用模型，运行后会在这里生成二维分数表。",
 }: {
   rows: AgentEvalMatrixRow[];
   targets: AgentEvalMatrixTarget[];
   selectedBenchmarkId?: string;
   onSelectBenchmark?: (benchmarkId: string) => void;
+  emptyTitle?: string;
+  emptyHint?: string;
 }) {
   const bestByRow = matrixBestByRow(rows, targets, "score");
 
@@ -60,10 +64,8 @@ export function ScoreMatrix({
         data-testid="score-matrix-empty"
         className="mt-3 rounded-lg border border-dashed border-border bg-sidebar/40 p-4 text-sm text-text-secondary"
       >
-        <strong className="block font-medium text-text">矩阵还没有结果</strong>
-        <span>
-          选择至少一个已导入任务的 Benchmark 和一个可用模型，运行后会在这里生成二维分数表。
-        </span>
+        <strong className="block font-medium text-text">{emptyTitle}</strong>
+        <span>{emptyHint}</span>
       </div>
     );
   }

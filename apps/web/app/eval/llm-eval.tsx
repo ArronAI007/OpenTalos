@@ -303,9 +303,13 @@ export function LlmEvaluationCenter() {
     () => matrixRowsWithCells(matrix?.benchmarks ?? [], officialTargets),
     [matrix, officialTargets]
   );
+  const localTargetsFromApi = useMemo(
+    () => matrixSplit.local.filter((target) => target.kind === "llm"),
+    [matrixSplit.local]
+  );
   const localRowsFromApi = useMemo(
-    () => matrixRowsWithCells(matrix?.benchmarks ?? [], matrixSplit.local),
-    [matrix, matrixSplit.local]
+    () => matrixRowsWithCells(matrix?.benchmarks ?? [], localTargetsFromApi),
+    [matrix, localTargetsFromApi]
   );
   const localRows = useMemo(() => {
     if (checkedBenchmarks.length === 0) return localRowsFromApi;
@@ -322,8 +326,8 @@ export function LlmEvaluationCenter() {
         target_id: target.target_id,
       }));
     }
-    return matrixSplit.local;
-  }, [matrixSplit.local, selectedTargets]);
+    return localTargetsFromApi;
+  }, [localTargetsFromApi, selectedTargets]);
 
   const installedCount =
     benchmarks?.filter((item) => item.installed).length ?? 0;
@@ -1024,6 +1028,8 @@ export function LlmEvaluationCenter() {
           targets={officialTargets}
           selectedBenchmarkId={selectedBenchmarkId}
           onSelectBenchmark={setSelectedBenchmarkId}
+          emptyTitle="暂无官方成绩"
+          emptyHint="导入官方成绩 JSON（或从公开榜单导入）后，这里会显示各模型在官方评测口径下的分数。"
         />
         <h3 className="mt-5 border-t border-border pt-3 text-xs font-medium text-text-secondary">
           我的评估结果（本服务运行）
@@ -1036,6 +1042,8 @@ export function LlmEvaluationCenter() {
           targets={localMatrixTargets}
           selectedBenchmarkId={selectedBenchmarkId}
           onSelectBenchmark={setSelectedBenchmarkId}
+          emptyTitle="还没有本地评估结果"
+          emptyHint="勾选 Benchmark 与模型并点击“运行评估”后，这里会显示本服务判分的分数矩阵。"
         />
       </div>
     </section>
