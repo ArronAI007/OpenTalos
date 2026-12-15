@@ -230,9 +230,13 @@ catalog and local installation status; custom tasks remain available at
 `/eval?scope=custom`.
 
 The leaderboard selects one benchmark, evaluates the same task set across one
-or more `opentalos` and `external` targets, and uses only each target's latest
-run for each task. Ranking is by pass rate, then average latency. The results
-also expose task count, pass/fail count, token usage and the latest run time.
+or more targets, and uses only each target's latest run for each task. Ranking
+is by score, then average latency. Each entry reports an industry-style `score`
+(0-100, two decimals, on the benchmark's official metric: `metric` is `Acc` for
+MCQ/math suites and `pass@1` for HumanEval, with `metric_unit` `%`) next to
+`pass_rate`, the scored sample count, pass/fail counts, timeouts/errors, token
+usage and the latest run time; `score` is null when a target has no scored run
+(record-only suites).
 
 Every benchmark declares both supported target kinds:
 
