@@ -92,6 +92,10 @@ class HfSource(DatasetSource):
     dataset: str = ""
     config: str = "default"
     splits: tuple[str, ...] = ()
+    # Official few-shot prompting: prepend `few_shot` demonstrations taken from
+    # `few_shot_split` (per subject/category when available).
+    few_shot: int = 0
+    few_shot_split: str = ""
 
     @property
     def hf_dataset(self) -> str | None:
@@ -326,10 +330,12 @@ DATASET_SOURCES: dict[str, DatasetSource] = {
         label="MMLU · all 配置（test 划分，14042 题）",
         mode="scored",
         license="MIT（cais/mmlu 数据集卡）",
-        note="四选一学科题，题目与答案来自官方 cais/mmlu，选项字母匹配判分。",
+        note="四选一学科题，题目与答案来自官方 cais/mmlu；按官方 5-shot 设定从 dev 划分取同学科示例，选项字母匹配判分。",
         dataset="cais/mmlu",
         config="all",
         splits=("test",),
+        few_shot=5,
+        few_shot_split="dev",
         timeout_seconds=_LLM_TASK_TIMEOUT,
     ),
     "mmlu-pro": HfSource(
@@ -337,9 +343,11 @@ DATASET_SOURCES: dict[str, DatasetSource] = {
         label="MMLU-Pro（test 划分，12032 题）",
         mode="scored",
         license="MIT（TIGER-Lab/MMLU-Pro）",
-        note="十选项高难学科题，选项字母匹配判分。",
+        note="十选项高难学科题；按官方 5-shot 设定从 validation 划分取同类示例，选项字母匹配判分。",
         dataset="TIGER-Lab/MMLU-Pro",
         splits=("test",),
+        few_shot=5,
+        few_shot_split="validation",
         timeout_seconds=_LLM_TASK_TIMEOUT,
     ),
     "gsm8k": HfSource(
@@ -407,6 +415,16 @@ DATASET_SOURCES: dict[str, DatasetSource] = {
         ),
         dataset="openai/openai_humaneval",
         config="openai_humaneval",
+        splits=("test",),
+        timeout_seconds=_LLM_TASK_TIMEOUT,
+    ),
+    "math-500": HfSource(
+        benchmark_id="math-500",
+        label="MATH-500（test 划分，500 题）",
+        mode="scored",
+        license="MIT（HuggingFaceH4/MATH-500）",
+        note="竞赛级数学题；从回复提取 \\boxed{} / 最终表达式后做规范化精确匹配或数学等价判分。",
+        dataset="HuggingFaceH4/MATH-500",
         splits=("test",),
         timeout_seconds=_LLM_TASK_TIMEOUT,
     ),
@@ -1042,6 +1060,105 @@ def _osworld_v2_task(split: str, row: dict[str, Any], index: int) -> EvalTask | 
     )
 
 
+def _math500_task(split: str, row: dict[str, Any], index: int) -> EvalTask | None:
+    """MATH-500 row: {problem, answer, solution?} graded by math equivalence."""
+    problem = _row_text(row, ("problem", "question", "prompt"))
+    answer = _row_text(row, ("answer", "final_answer", "solution"))
+    if not problem or not answer:
+        return None
+    identifier = _row_text(row, ("unique_id", "id", "task_id"))
+    return _llm_task(
+        benchmark_id="math-500",
+        source="hf:HuggingFaceH4/MATH-500",
+        split=split,
+        slug=_slug(identifier) if identifier else f"{split}-{index}",
+        name=f"MATH-500 · {identifier or f'#{index}'}",
+        prompt=f"{problem}\n\n请逐步推理，并在最后一行写出最终答案。",
+        answer={"mode": "math", "answer": answer},
+        extra={
+            "subject": str(row.get("subject") or ""),
+            "level": str(row.get("level") or ""),
+        },
+    )
+
+
+def _choice_letter_for_row(row: dict[str, Any], choices: list[str]) -> str | None:
+    answer = row.get("answer")
+    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[: len(choices)]
+    if isinstance(answer, int) and not isinstance(answer, bool):
+        return letters[answer] if 0 <= answer < len(choices) else None
+    text = str(answer or "").strip().upper()
+    if len(text) == 1 and text in letters:
+        return text
+    return None
+
+
+def _few_shot_demo(row: dict[str, Any], choices: list[str], letter: str) -> str:
+    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[: len(choices)]
+    options = "\n".join(
+        f"{letters[pos]}. {choice}" for pos, choice in enumerate(choices)
+    )
+    return (
+        f"Question: {str(row.get('question') or '').strip()}\n\n{options}\n\n"
+        f"Answer: {letter}"
+    )
+
+
+def _apply_few_shot(
+    tasks: list[EvalTask],
+    example_rows: list[dict[str, Any]],
+    *,
+    shots: int,
+    key_field: str,
+) -> list[EvalTask]:
+    """Prepend official-style few-shot demonstrations (per subject/category)."""
+    if shots <= 0 or not example_rows:
+        return tasks
+    demos: dict[str, list[str]] = {}
+    for row in example_rows:
+        choices = row.get("choices") or row.get("options")
+        if not isinstance(choices, list) or len(choices) < 2:
+            continue
+        choices_list = [str(item) for item in choices]
+        letter = _choice_letter_for_row(row, choices_list)
+        if letter is None:
+            continue
+        key = str(row.get(key_field) or row.get("subject") or row.get("category") or "default").strip()
+        bucket = demos.setdefault(key.casefold(), [])
+        if len(bucket) < shots:
+            bucket.append(_few_shot_demo(row, choices_list, letter))
+    if not demos:
+        return tasks
+    fallback = next(iter(demos.values()))
+    updated: list[EvalTask] = []
+    for task in tasks:
+        key = str(
+            task.metadata.get(key_field)
+            or task.metadata.get("subject")
+            or task.metadata.get("category")
+            or "default"
+        ).strip().casefold()
+        examples = demos.get(key, fallback)[:shots]
+        if not examples:
+            updated.append(task)
+            continue
+        prefix = (
+            f"以下是 {len(examples)} 个示例（请模仿格式，只回答选项字母）：\n\n"
+            + "\n\n".join(examples)
+            + "\n\n现在回答新问题：\n\n"
+        )
+        content = prefix + task.turns[0].content
+        updated.append(
+            task.model_copy(
+                update={
+                    "turns": [task.turns[0].model_copy(update={"content": content})],
+                    "metadata": {**task.metadata, "few_shot": len(examples)},
+                }
+            )
+        )
+    return updated
+
+
 _HF_TASK_BUILDERS: dict[str, Any] = {
     "swe-bench": lambda split, row, _index: _swe_task(split, row),
     "mmlu": _mmlu_task,
@@ -1054,6 +1171,7 @@ _HF_TASK_BUILDERS: dict[str, Any] = {
     "humaneval": _humaneval_task,
     "thu-researchmath": _thu_researchmath_task,
     "osworld-2.1": _osworld_v2_task,
+    "math-500": _math500_task,
 }
 
 
@@ -1145,7 +1263,20 @@ async def _import_hf(
         )
     tasks: list[EvalTask] = []
     counts: dict[str, int] = {}
+    few_shot = int(getattr(source, "few_shot", 0) or 0)
+    few_shot_split = str(getattr(source, "few_shot_split", "") or "")
     async with httpx.AsyncClient(timeout=120, follow_redirects=True) as client:
+        example_rows: list[dict[str, Any]] = []
+        if few_shot > 0 and few_shot_split:
+            try:
+                example_rows = await _rows_for_split(
+                    client,
+                    getattr(source, "dataset", ""),
+                    few_shot_split,
+                    config=getattr(source, "config", "default"),
+                )
+            except Exception:  # noqa: BLE001 - few-shot is best-effort
+                example_rows = []
         for split in getattr(source, "splits", ()) or ("test",):
             imported = 0
             rows = await _rows_for_split(
@@ -1161,6 +1292,13 @@ async def _import_hf(
                 tasks.append(task)
                 imported += 1
             counts[split] = imported
+    if few_shot > 0 and example_rows:
+        tasks = _apply_few_shot(
+            tasks,
+            example_rows,
+            shots=few_shot,
+            key_field="subject" if source.benchmark_id == "mmlu" else "category",
+        )
     if not tasks:
         raise ValueError(f"{getattr(source, 'dataset', '')} returned no tasks")
     catalog.install_tasks(source.benchmark_id, tasks)

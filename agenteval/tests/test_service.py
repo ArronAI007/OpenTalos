@@ -286,7 +286,7 @@ async def test_capabilities_are_scoped_to_configured_base_url(tmp_path: Path) ->
     assert response.json()["base_url"] == "http://opentalos.test"
     assert response.json()["adapter"] == "opentalos-http-v1"
     assert isinstance(response.json()["inspect_available"], bool)
-    assert response.json()["benchmark_count"] == 24
+    assert response.json()["benchmark_count"] == 25
     assert response.json()["target_kinds"] == ["opentalos", "external", "llm"]
 
     await service.aclose()
@@ -307,7 +307,7 @@ async def test_service_lists_preloaded_benchmarks_and_targets(
         targets = await client.get("/targets")
 
     assert benchmarks.status_code == 200
-    assert len(benchmarks.json()["benchmarks"]) == 24
+    assert len(benchmarks.json()["benchmarks"]) == 25
     by_id = {item["id"]: item for item in benchmarks.json()["benchmarks"]}
     assert {
         "gaia",
@@ -334,6 +334,7 @@ async def test_service_lists_preloaded_benchmarks_and_targets(
         "winogrande",
         "humaneval",
         "thu-researchmath",
+        "math-500",
     } == set(by_id)
     assert all(
         by_id[item]["target_kinds"] == ["opentalos", "external"]
@@ -355,6 +356,7 @@ async def test_service_lists_preloaded_benchmarks_and_targets(
             "winogrande",
             "humaneval",
             "thu-researchmath",
+            "math-500",
         )
     )
     assert all(

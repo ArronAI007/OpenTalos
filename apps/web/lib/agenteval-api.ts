@@ -93,7 +93,9 @@ export interface AgentEvalBenchmark {
   /** Headline metric name, e.g. "Acc" or "pass@1". */
   metric: string | null;
   /** How per-task results become the 0-100 score. */
-  score_rule?: "accuracy" | "task_ratio" | "micro_average";
+  score_rule?: "accuracy" | "task_ratio" | "micro_average" | "pass_at_k";
+  /** Human-readable official scoring method. */
+  score_method?: string | null;
   /** Public dataset the service can download on demand, null when local only. */
   remote_dataset: string | null;
   /** "scored" = our scorer decides, "record" = the official harness decides. */
@@ -383,19 +385,29 @@ export async function getAgentEvalLeaderboard(
 export async function createAgentEvalBenchmarkRuns(
   benchmarkId: string,
   targets: AgentEvalTarget[],
-  limit: number
+  limit: number,
+  options?: { samplesPerTask?: number; passK?: number | null }
 ): Promise<{
   benchmark_id: string;
   task_count: number;
   target_count: number;
+  samples_per_task?: number;
+  pass_k?: number;
   runs: AgentEvalRunSummary[];
 }> {
+  const body: Record<string, unknown> = { targets, limit };
+  if (options?.samplesPerTask && options.samplesPerTask > 1) {
+    body.samples_per_task = options.samplesPerTask;
+  }
+  if (options?.passK) {
+    body.pass_k = options.passK;
+  }
   return fetchJson(
     `${AGENTEVAL_URL}/benchmarks/${encodeURIComponent(benchmarkId)}/runs`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ targets, limit }),
+      body: JSON.stringify(body),
     }
   );
 }
@@ -586,6 +598,7 @@ export interface AgentEvalMatrixRow {
   metric: string;
   metric_unit: string;
   score_rule: string;
+  score_method?: string | null;
   target_kinds: AgentEvalTargetKind[];
   installed: boolean;
   task_count: number;

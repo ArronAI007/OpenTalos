@@ -7,6 +7,7 @@ import importlib.util
 import os
 import sqlite3
 from collections.abc import Callable
+from uuid import uuid4
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -92,6 +93,10 @@ class BenchmarkRunRequest(BaseModel):
     # ``limit`` is how many tasks of the selected benchmark to evaluate; the UI
     # sends the full task count when the operator picks "全部".
     limit: int = Field(default=20, ge=1, le=5000)
+    # pass@k benchmarks (HumanEval) sample each task n times; k picks how many
+    # attempts count as solved (default pass@1 when n=1).
+    samples_per_task: int = Field(default=1, ge=1, le=20)
+    pass_k: int | None = Field(default=None, ge=1, le=20)
 
 
 class OfficialScoreTask(BaseModel):
@@ -158,6 +163,11 @@ class EvaluationService:
         self,
         task: EvalTask,
         target: EvaluationTarget | None = None,
+        *,
+        batch_id: str | None = None,
+        trial_index: int = 0,
+        trial_total: int = 1,
+        pass_k: int = 1,
     ) -> dict[str, Any]:
         resolved_target = target or EvaluationTarget(
             kind="opentalos",
@@ -175,6 +185,10 @@ class EvaluationService:
                 exclude={"command", "env"}
             ),
             benchmark_id=str(benchmark_id) if benchmark_id is not None else None,
+            batch_id=batch_id,
+            trial_index=trial_index,
+            trial_total=trial_total,
+            pass_k=pass_k,
         )
         self._tasks[run["id"]] = asyncio.create_task(
             self._execute(run["id"], task, resolved_target)
@@ -374,7 +388,8 @@ def create_app(
         """Merged run + official-score leaderboard for one benchmark."""
         metric = listing.metric or "Pass rate"
         leaderboard = build_leaderboard(
-            evaluation.store.list_benchmark_runs(benchmark_id)
+            evaluation.store.list_benchmark_runs(benchmark_id),
+            score_rule=listing.score_rule,
         )
         merged = merge_official_scores(
             leaderboard,
@@ -384,7 +399,10 @@ def create_app(
         for entry in merged:
             entry["benchmark_id"] = benchmark_id
             entry["benchmark_name"] = listing.name
-            entry["metric"] = entry.get("metric") or metric
+            if entry.get("source") != "official" and listing.score_rule == "pass_at_k":
+                entry["metric"] = f"pass@{int(entry.get('pass_k') or 1)}"
+            else:
+                entry["metric"] = entry.get("metric") or metric
             entry["metric_unit"] = "%"
         return merged
 
@@ -488,6 +506,7 @@ def create_app(
                     "metric": listing.metric or "Pass rate",
                     "metric_unit": "%",
                     "score_rule": listing.score_rule,
+                    "score_method": listing.score_method,
                     "target_kinds": listing.target_kinds,
                     "installed": listing.installed,
                     "task_count": listing.task_count,
@@ -816,6 +835,10 @@ def create_app(
         if not selected_ids:
             tasks = _sample_evenly(tasks, request.limit)
         targets = _deduplicate_targets(request.targets)
+        samples = request.samples_per_task if listing.score_rule == "pass_at_k" else 1
+        pass_k = request.pass_k or 1
+        if pass_k > max(1, samples):
+            raise HTTPException(422, f"pass_k ({pass_k}) 不能大于每题采样数 ({samples})")
         disallowed = [
             target for target in targets if target.kind not in listing.target_kinds
         ]
@@ -832,11 +855,20 @@ def create_app(
                 f"{len(tasks)} tasks x {len(targets)} agents exceeds the 2000"
                 " evaluation cap; reduce 评估数据量 or the number of agents",
             )
+        batch_id = uuid4().hex
         try:
             runs = [
-                evaluation.create_run(task, target)
+                evaluation.create_run(
+                    task,
+                    target,
+                    batch_id=batch_id,
+                    trial_index=trial,
+                    trial_total=samples,
+                    pass_k=min(pass_k, max(1, samples)),
+                )
                 for target in targets
                 for task in tasks
+                for trial in range(samples)
             ]
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
@@ -845,6 +877,8 @@ def create_app(
             "task_count": len(tasks),
             "target_count": len(targets),
             "sampling": "explicit" if selected_ids else "even",
+            "samples_per_task": samples,
+            "pass_k": min(pass_k, max(1, samples)),
             "runs": runs,
         }
 

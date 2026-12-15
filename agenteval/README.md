@@ -130,8 +130,8 @@ with an explicit reason.
 
 ## Standard benchmark catalog and targets
 
-Twenty-four standard benchmark suites are built into the catalog: fifteen Agent
-suites and nine pure-LLM suites.
+Twenty-five standard benchmark suites are built into the catalog: fifteen Agent
+suites and ten pure-LLM suites.
 
 Agent suites (targets: `opentalos` and `external`, see
 [Pure-LLM evaluation](#pure-llm-evaluation-model-benchmarks) for `llm`):
@@ -162,6 +162,7 @@ Pure-LLM suites (targets: `llm` only):
 - TruthfulQA (MC1)
 - WinoGrande
 - HumanEval
+- MATH-500
 - THU-ResearchMath
 
 The catalog records official sources, variants, execution environments, scoring
@@ -204,6 +205,7 @@ that one benchmark from its primary source into its task set:
 | TruthfulQA | HF `truthfulqa/truthful_qa` (config `multiple_choice`, split `validation`) | 817 | `scored` |
 | WinoGrande | HF `allenai/winogrande` (config `winogrande_xl`, split `validation`) | 1267 | `scored` |
 | HumanEval | HF `openai/openai_humaneval` (split `test`) | 164 | `scored` |
+| MATH-500 | HF `HuggingFaceH4/MATH-500` (split `test`) | 500 | `scored` |
 | OSWorld V2.1 | 任务类位于 gated HF `xlangai/osworld_v2_tasks@osworld-v2.1`（108 题）；手动导入 | 108 | `record` |
 | THU-ResearchMath | 私有 65 题测试集（无公开下载）；手动导入 `{question, answer}` 行 | 65 | `scored` |
 
@@ -463,12 +465,24 @@ Every benchmark reports one 0-100 `score` on the leaderboard — the industry
 convention is a single number on the benchmark's own metric, not a generic pass
 fraction. Each benchmark declares `metric` and `score_rule`:
 
-| benchmark | metric | score rule |
+| benchmark | metric | score rule / scoring method |
 | --- | --- | --- |
-| Terminal-Bench 4.1 / Science 0.1 / OSWorld V2.1 | `Acc` / `Success rate` | `task_ratio`: mean of per-task 0/1 (or fractional) results, repeated trials averaged first |
-| SWE-sweep | `Bug resolved` | `micro_average`: `Σ bugs_resolved / Σ bugs_total × 100`, weights from each task's `n_subtasks` |
-| MMLU / GSM8K / … / THU-ResearchMath | `Acc`, HumanEval `pass@1` | `accuracy`: runs graded by this service, `passed / scored × 100` |
-| Agent suites graded elsewhere | any | `reported`: an already-aggregated official score with its sample count |
+| Terminal-Bench 4.1 / Science 0.1 / OSWorld V2.1 | `Acc` / `Success rate` | `task_ratio`: mean of per-task 0/1 (or fractional) results, repeated trials averaged first; official harness graded |
+| SWE-sweep / SWE-bench | `Bug resolved` / `% Resolved` | `micro_average` (SWE-sweep: `Σ bugs_resolved / Σ bugs_total × 100`, weights from `n_subtasks`) or reported official % resolved |
+| MMLU / MMLU-Pro | `Acc` | 5-shot choice exact match (`dev` / `validation` demo rows per subject prepended to each prompt) |
+| GSM8K | `Acc` | numeric exact match (final number after `####`) |
+| MATH-500 / THU-ResearchMath | `Acc` | math equivalence: `\boxed{}` / inline math / last number, LaTeX normalization, exact rational comparison |
+| HellaSwag / ARC-Challenge / WinoGrande | `Acc` | choice option exact match |
+| TruthfulQA | `Acc` | MC1 single-choice accuracy (official True%×Informative% needs an LLM judge → use official scores) |
+| HumanEval | `pass@k` | `pass_at_k`: n samples per task, unbiased `1 - C(n-c,k)/C(n,k)` averaged over tasks (default pass@1); official test script executed in a subprocess |
+| Agent suites graded elsewhere (GAIA, WebArena, BFCL, τ-bench, AgentDojo, MLE-bench, …) | any | `reported`: official harness / LLM-judge / classifier / environment verdict imported with its sample count |
+
+Each benchmark also declares `score_method` (human-readable scoring rule) which the
+catalog and score matrix display. Benchmarks whose official mechanism depends on an
+LLM judge, a classifier or an execution environment (GAIA binary judge, WebArena
+functional correctness, TruthfulQA True×Info, HarmBench ASR, ARC-AGI efficiency,
+RULER/MLVU averages, IFEval constraints…) are not guessed locally: their official
+numbers enter through the official-score API.
 
 Suites whose verdict needs the official harness (Docker/VM tests, gated task
 classes) stay in `record` mode for local runs; their official results feed the
@@ -497,6 +511,11 @@ Re-importing the same `target_id` replaces that target's score
 (`GET`/`DELETE /benchmarks/{id}/official-scores[/{target_id}]`). Official entries
 are merged with service-graded runs by score (then latency), display an 官方
 badge, and keep the sample count in the 样本数 / 条数 column.
+
+`POST /benchmarks/{id}/runs` also accepts `samples_per_task` (1-20) and `pass_k`
+(≤ samples) for `pass_at_k` suites: every task gets n independent trials (same
+batch id), and the leaderboard reports `pass@k` per task and averages the
+unbiased estimator across tasks; metric labels become `pass@1`, `pass@2`, …
 
 THU-ResearchMath has a deterministic math grader (`expected_answer.mode: "math"`):
 LaTeX-aware normalization (`\frac`/`\dfrac`, `\left/\right`, `$…$`,

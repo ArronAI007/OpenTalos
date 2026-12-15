@@ -34,7 +34,11 @@ CREATE TABLE IF NOT EXISTS evaluation_runs (
   ended_at TEXT,
   error TEXT,
   result_json TEXT,
-  report_path TEXT
+  report_path TEXT,
+  batch_id TEXT,
+  trial_index INTEGER NOT NULL DEFAULT 0,
+  trial_total INTEGER NOT NULL DEFAULT 1,
+  pass_k INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_evaluation_runs_created
   ON evaluation_runs(created_at DESC);
@@ -60,7 +64,7 @@ CREATE TABLE IF NOT EXISTS official_benchmark_scores (
 
 _SUMMARY_COLUMNS = """
 id, task_id, task_name, target_json, benchmark_id, status, created_at,
-started_at, ended_at, error, report_path
+started_at, ended_at, error, report_path, batch_id, trial_index, trial_total, pass_k
 """
 
 
@@ -83,6 +87,16 @@ class EvalServiceStore:
             connection.execute("ALTER TABLE evaluation_runs ADD COLUMN target_json TEXT")
         if "benchmark_id" not in columns:
             connection.execute("ALTER TABLE evaluation_runs ADD COLUMN benchmark_id TEXT")
+        for name, ddl in (
+            ("batch_id", "TEXT"),
+            ("trial_index", "INTEGER NOT NULL DEFAULT 0"),
+            ("trial_total", "INTEGER NOT NULL DEFAULT 1"),
+            ("pass_k", "INTEGER NOT NULL DEFAULT 1"),
+        ):
+            if name not in columns:
+                connection.execute(
+                    f"ALTER TABLE evaluation_runs ADD COLUMN {name} {ddl}"
+                )
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path)
@@ -95,14 +109,19 @@ class EvalServiceStore:
         *,
         target_json: str | None = None,
         benchmark_id: str | None = None,
+        batch_id: str | None = None,
+        trial_index: int = 0,
+        trial_total: int = 1,
+        pass_k: int = 1,
     ) -> dict[str, Any]:
         run_id = uuid4().hex
         created_at = now()
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO evaluation_runs"
-                " (id, task_id, task_name, target_json, benchmark_id, status, created_at)"
-                " VALUES (?, ?, ?, ?, ?, 'queued', ?)",
+                " (id, task_id, task_name, target_json, benchmark_id, status,"
+                "  created_at, batch_id, trial_index, trial_total, pass_k)"
+                " VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)",
                 (
                     run_id,
                     task.id,
@@ -110,6 +129,10 @@ class EvalServiceStore:
                     target_json,
                     benchmark_id,
                     created_at,
+                    batch_id,
+                    trial_index,
+                    trial_total,
+                    pass_k,
                 ),
             )
         run = self.get_run(run_id)

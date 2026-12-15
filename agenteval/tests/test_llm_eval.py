@@ -778,7 +778,8 @@ async def test_import_llm_benchmark_from_huggingface_rows(
 
     async def fake_rows(_client, dataset: str, split: str, *, config: str = "default"):
         seen.append((dataset, config, split))
-        return rows
+        # MMLU also loads dev rows for 5-shot demonstrations; none here.
+        return [] if split == "dev" else rows
 
     async def parquet_unavailable(_client, dataset, split, *, config="default"):
         raise ImportError("parquet disabled in this test")
@@ -788,7 +789,7 @@ async def test_import_llm_benchmark_from_huggingface_rows(
     catalog = BenchmarkCatalog(tmp_path)
     imported = await import_benchmark_dataset(catalog, "mmlu", data_dir=tmp_path)
 
-    assert seen == [("cais/mmlu", "all", "test")]
+    assert seen == [("cais/mmlu", "all", "dev"), ("cais/mmlu", "all", "test")]
     assert imported.task_count == 1
     tasks = catalog.load_tasks("mmlu")
     assert tasks[0].expected_answer.mode == "choice"

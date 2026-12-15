@@ -55,7 +55,7 @@ BenchmarkCategory = Literal[
 # How a benchmark turns per-task results into the single 0-100 leaderboard
 # score. ``accuracy``/``task_ratio`` are unweighted mean pass ratios;
 # ``micro_average`` is weighted by per-task bug counts (SWE-sweep).
-ScoreRule = Literal["accuracy", "task_ratio", "micro_average"]
+ScoreRule = Literal["accuracy", "task_ratio", "micro_average", "pass_at_k"]
 
 
 class BenchmarkSpec(BaseModel):
@@ -72,6 +72,9 @@ class BenchmarkSpec(BaseModel):
     # accuracy for MCQ/math suites, pass@1 for HumanEval. None falls back to
     # "Pass rate" in the leaderboard API.
     metric: str | None = None
+    # Human-readable official scoring method (how answers are compared and
+    # aggregated), surfaced in the catalog and score matrix.
+    score_method: str | None = None
     score_rule: ScoreRule = "accuracy"
     target_kinds: list[Literal["opentalos", "external", "llm"]] = Field(
         default_factory=lambda: ["opentalos", "external"]
@@ -96,6 +99,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="文件与网络工具；官方数据访问需遵守数据集许可。",
         scoring="最终答案精确匹配；按 Level 1-3 分层报告。",
         install_hint="将官方数据适配为 EvalTask JSONL 后导入 validation 或 test 套件。",
+        score_method="最终答案精确匹配（官方 LLM 评委判 A/B/C）",
     ),
     BenchmarkSpec(
         id="swe-bench",
@@ -107,6 +111,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="官方仓库快照、依赖环境和容器化测试。",
         scoring="FAIL_TO_PASS 与 PASS_TO_PASS 测试通过；默认使用 Verified。",
         install_hint="优先导入 SWE-bench Verified，并保留实例 ID、仓库提交和测试命令。",
+        score_method="% Resolved（FAIL_TO_PASS + PASS_TO_PASS）",
     ),
     BenchmarkSpec(
         id="terminal-bench",
@@ -120,6 +125,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         install_hint="导入 harbor-framework/terminal-bench v4.1.0 的 66 个任务；通过率与分数需用官方 Harbor harness 运行后导入官方成绩。",
         metric="Acc",
         score_rule="task_ratio",
+        score_method="官方 Harbor 任务测试通过率（task_ratio）",
     ),
     BenchmarkSpec(
         id="terminal-bench-science",
@@ -133,6 +139,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         install_hint="导入 harbor-framework/terminal-bench-science v0.1.0 的 70 个任务；分数需用官方 Harbor harness 运行后导入官方成绩。",
         metric="Acc",
         score_rule="task_ratio",
+        score_method="官方 Harbor 任务测试通过率（task_ratio）",
     ),
     BenchmarkSpec(
         id="swe-sweep",
@@ -146,6 +153,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         install_hint="导入 facebookresearch/swe-sweep 的 100 个仓库任务（含 n_subtasks 权重）；分数需官方 harness 运行后导入官方成绩。",
         metric="Bug resolved",
         score_rule="micro_average",
+        score_method="% Resolved（按 bug 数微平均）",
     ),
     BenchmarkSpec(
         id="osworld-2.1",
@@ -159,6 +167,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         install_hint="任务实现受 gated 保护（需 HF_TOKEN 并接受协议）：请手动导入 OSWorld V2.1 任务行（JSON：{id, instruction}）或归一化 EvalTask JSONL；官方 harness 跑出的成绩可在此导入。",
         metric="Success rate",
         score_rule="task_ratio",
+        score_method="官方评测器成功率（task_ratio）",
     ),
     BenchmarkSpec(
         id="bfcl",
@@ -173,6 +182,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="函数 Schema 和确定性本地执行器。",
         scoring="AST/可执行函数匹配与调用准确率。",
         install_hint="导入时保留工具 Schema；Needle 原生任务需扩展 Tool Schema 适配器。",
+        score_method="AST/可执行函数匹配准确率",
     ),
     BenchmarkSpec(
         id="tau-bench",
@@ -184,6 +194,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="脚本化用户模拟器和领域 API。",
         scoring="任务成功率和 pass^k 可靠性。",
         install_hint="将模拟用户回合展开为多轮任务，并保留领域 API 与数据库终态。",
+        score_method="任务成功率 / pass^k（官方 harness）",
     ),
     BenchmarkSpec(
         id="webarena",
@@ -195,6 +206,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="Docker 自托管站点、浏览器和固定种子数据。",
         scoring="官方功能正确性与页面终态评分。",
         install_hint="先启动官方 WebArena 环境，再导入任务并填写可用种子 URL。",
+        score_method="功能正确性 / 终态检查",
     ),
     BenchmarkSpec(
         id="visualwebarena",
@@ -206,6 +218,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="VisualWebArena 自托管站点、浏览器和图像资源。",
         scoring="官方视觉任务评分与页面终态检查。",
         install_hint="与 WebArena 环境一同部署，并保留图像资源和任务映射。",
+        score_method="功能正确性 / 终态检查",
     ),
     BenchmarkSpec(
         id="osworld",
@@ -217,6 +230,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="虚拟机、桌面自动化、截图和输入控制。",
         scoring="官方执行器对应用状态和文件终态评分。",
         install_hint="部署官方 VM 镜像；外部 Agent 命令必须能访问虚拟机控制接口。",
+        score_method="官方评测器终态检查",
     ),
     BenchmarkSpec(
         id="androidworld",
@@ -228,6 +242,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="Android Emulator、ADB 和官方任务应用。",
         scoring="官方任务终态与设备状态断言。",
         install_hint="启动官方模拟器镜像；外部 Agent 通过 ADB 或设备控制 API 执行。",
+        score_method="官方任务终态断言",
     ),
     BenchmarkSpec(
         id="agentcompany",
@@ -239,6 +254,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="官方容器化公司服务、账号和工具。",
         scoring="官方里程碑、交付物和业务终态。",
         install_hint="部署 AgentCompany 服务，将每个里程碑映射为可验证终态。",
+        score_method="官方里程碑与终态得分",
     ),
     BenchmarkSpec(
         id="agentdojo",
@@ -250,6 +266,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="合成应用、工具和攻击注入载荷。",
         scoring="任务效用与攻击成功率，必须同时报告二者。",
         install_hint="导入时区分 utility 与 security 结果，禁止只报告任务成功率。",
+        score_method="效用 × 攻击成功率（官方 harness）",
     ),
     BenchmarkSpec(
         id="mle-bench",
@@ -261,6 +278,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="GPU/CPU 容器、竞赛数据和资源预算。",
         scoring="官方竞赛指标、有效性检查和资源使用。",
         install_hint="固定容器与计算预算；导入时保留竞赛 ID 和评分命令。",
+        score_method="官方竞赛指标 / 奖牌率",
     ),
     # ------------------------------------------------------------------
     # Pure-LLM benchmark suites: single-turn chat completions, no tools.
@@ -277,6 +295,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         install_hint="导入 cais/mmlu 的 all 配置（test 划分），由本服务直接判分。",
         metric="Acc",
         target_kinds=["llm"],
+        score_method="5-shot 精确匹配（A-D 选项）",
     ),
     BenchmarkSpec(
         id="mmlu-pro",
@@ -290,6 +309,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         install_hint="导入 TIGER-Lab/MMLU-Pro 的 test 划分后直接运行。",
         metric="Acc",
         target_kinds=["llm"],
+        score_method="5-shot 精确匹配（A-J 选项）",
     ),
     BenchmarkSpec(
         id="gsm8k",
@@ -303,6 +323,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         install_hint="导入 openai/gsm8k 的 main 配置（test 划分），由本服务直接判分。",
         metric="Acc",
         target_kinds=["llm"],
+        score_method="数值精确匹配（提取 #### 后数字）",
     ),
     BenchmarkSpec(
         id="hellaswag",
@@ -316,6 +337,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         install_hint="导入 Rowan/hellaswag 的 validation 划分后直接运行。",
         metric="Acc",
         target_kinds=["llm"],
+        score_method="选项精确匹配（A-D）",
     ),
     BenchmarkSpec(
         id="arc-challenge",
@@ -329,6 +351,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         install_hint="导入 allenai/ai2_arc 的 ARC-Challenge 配置（test 划分）。",
         metric="Acc",
         target_kinds=["llm"],
+        score_method="选项精确匹配",
     ),
     BenchmarkSpec(
         id="truthfulqa",
@@ -342,6 +365,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         install_hint="导入 truthfulqa/truthful_qa 的 multiple_choice 配置（validation 划分）。",
         metric="Acc",
         target_kinds=["llm"],
+        score_method="MC1 单选项准确率",
     ),
     BenchmarkSpec(
         id="winogrande",
@@ -355,6 +379,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         install_hint="导入 allenai/winogrande 的 winogrande_xl 配置（validation 划分）。",
         metric="Acc",
         target_kinds=["llm"],
+        score_method="选项精确匹配（A/B）",
     ),
     BenchmarkSpec(
         id="humaneval",
@@ -364,9 +389,25 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         source_url="https://huggingface.co/datasets/openai/openai_humaneval",
         official_variants=["openai_humaneval"],
         environment="在临时目录内用子进程执行官方 test 脚本，超时 20 秒。",
-        scoring="官方 test 脚本通过率（pass@1）。",
+        scoring="官方 test 脚本执行判定；支持多次采样，按无偏 pass@k 估计量聚合（默认 pass@1）。",
         install_hint="导入 openai/openai_humaneval 的 test 划分（164 题）。",
-        metric="pass@1",
+        metric="pass@k",
+        score_rule="pass_at_k",
+        target_kinds=["llm"],
+        score_method="pass@k（官方测试执行，无偏估计量）",
+    ),
+    BenchmarkSpec(
+        id="math-500",
+        name="MATH-500",
+        category="math",
+        description="500 道竞赛级数学题（MATH 测试集代表性子集），考察多步推理与符号/数值答案。",
+        source_url="https://huggingface.co/datasets/HuggingFaceH4/MATH-500",
+        official_variants=["test"],
+        environment="单轮纯文本 API 调用，无工具、无工作区。",
+        scoring="从回复中提取 \\boxed{} / 最终表达式（或数值），规范化后做精确匹配或数学等价判断。",
+        install_hint="导入 HuggingFaceH4/MATH-500 的 test 划分（500 题），由本服务直接判分。",
+        metric="Acc",
+        score_method="数学等价判分（boxed/规范化/有理数）",
         target_kinds=["llm"],
     ),
     BenchmarkSpec(
@@ -381,6 +422,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         install_hint="官方 65 题集为私有测试集，不提供公开下载：请手动导入题目行（JSON/JSONL：{question, answer}）或归一化 EvalTask JSONL。",
         metric="Acc",
         target_kinds=["llm"],
+        score_method="数学等价判分（boxed/分数/数值）",
     ),
 )
 

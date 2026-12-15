@@ -663,3 +663,190 @@ def test_even_sampling_spreads_preview_across_whole_task_set() -> None:
     assert indices[-1] >= 50
     assert len(set(indices)) == 10
     assert _sample_evenly(tasks, 100) == tasks
+
+
+# ---------------------------------------------------------------------------
+# Official-metric alignment: few-shot, MATH-500, pass@k
+# ---------------------------------------------------------------------------
+
+
+def test_apply_few_shot_prepends_subject_demonstrations() -> None:
+    from agenteval.datasets import _apply_few_shot, _mmlu_task
+
+    task = _mmlu_task(
+        "test",
+        {
+            "question": "2 + 2 = ?",
+            "choices": ["3", "4", "5", "6"],
+            "answer": 1,
+            "subject": "math",
+        },
+        0,
+    )
+    assert task is not None
+    examples = [
+        {
+            "question": "1 + 1 = ?",
+            "choices": ["1", "2", "3", "4"],
+            "answer": 1,
+            "subject": "math",
+        },
+        {
+            "question": "Which is a fruit?",
+            "choices": ["car", "apple", "desk", "stone"],
+            "answer": 1,
+            "subject": "other",
+        },
+        {
+            "question": "1 + 1 = ?",
+            "choices": ["1", "2", "3", "4"],
+            "answer": 1,
+            "subject": "math",
+        },
+    ]
+    enriched = _apply_few_shot([task], examples, shots=1, key_field="subject")
+    content = enriched[0].turns[0].content
+    assert "以下是 1 个示例" in content
+    assert "Question: 1 + 1 = ?" in content
+    assert "Answer: B" in content
+    assert "现在回答新问题" in content
+    assert content.endswith(task.turns[0].content)
+    assert enriched[0].metadata["few_shot"] == 1
+    assert enriched[0].expected_answer.answer == task.expected_answer.answer
+
+
+def test_math500_row_is_graded_by_math_equivalence() -> None:
+    from agenteval.datasets import _math500_task
+
+    task = _math500_task(
+        "test",
+        {
+            "unique_id": "alg-1",
+            "problem": "Compute 1/2 + 1/4.",
+            "answer": r"\frac{3}{4}",
+            "subject": "Algebra",
+            "level": "2",
+        },
+        0,
+    )
+    assert task is not None
+    assert task.id == "math-500-alg-1"
+    assert task.expected_answer.mode == "math"
+    assert "请逐步推理" in task.turns[0].content
+    assert grade_answer(task, r"因此答案是\boxed{\frac{3}{4}}") is True
+    assert grade_answer(task, "0.75") is True
+    assert grade_answer(task, "0.8") is False
+
+
+def test_pass_at_k_estimator_matches_unbiased_formula() -> None:
+    from agenteval.leaderboard import pass_at_k_estimate
+
+    assert pass_at_k_estimate(10, 2, 1) == pytest.approx(0.2)
+    assert pass_at_k_estimate(10, 2, 5) == pytest.approx(1 - 56 / 252)
+    # n - c < k means every k-subset must contain a pass.
+    assert pass_at_k_estimate(3, 1, 3) == 1.0
+    assert pass_at_k_estimate(4, 0, 1) == 0.0
+
+
+async def test_pass_at_k_runs_sample_tasks_and_aggregate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MODEL_PROVIDER", "openai-compatible")
+    monkeypatch.setenv("MODEL_NAME", "kimi-test")
+    monkeypatch.setenv("MODEL_BASE_URL", "https://api.example.test/v1")
+    monkeypatch.setenv("MODEL_API_KEY", "test-key")
+    monkeypatch.delenv("AGENTEVAL_LLM_TARGETS", raising=False)
+
+    class _Client:
+        model = "kimi-test"
+
+        def __init__(self, reply: str) -> None:
+            self.reply = reply
+
+        async def complete(self, _messages, *, timeout: float):
+            return self.reply, {
+                "model": self.model,
+                "prompt_tokens": 3,
+                "completion_tokens": 1,
+                "total_tokens": 4,
+            }
+
+    import itertools
+
+    replies = itertools.cycle(["C", "A"])
+
+    settings = ServiceSettings(
+        base_url="http://opentalos.test",
+        data_dir=tmp_path / "data",
+        max_concurrency=1,
+    )
+    service = EvaluationService(
+        settings,
+        store=EvalServiceStore(settings.data_dir / "service.db"),
+        llm_client_factory=lambda _target: _Client(next(replies)),
+    )
+    catalog = BenchmarkCatalog(settings.data_dir)
+    tasks = [
+        EvalTask.model_validate(
+            {
+                "id": f"humaneval-{index}",
+                "name": f"HumanEval {index}",
+                "turns": [{"content": "pick one"}],
+                "expected_answer": {
+                    "mode": "choice",
+                    "answer": "C",
+                    "choices": ["a", "b", "c", "d"],
+                },
+            }
+        )
+        for index in range(2)
+    ]
+    catalog.install_tasks("humaneval", tasks)
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+    target = {"kind": "llm", "target_id": "app-model", "model": "ignored"}
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        run_pass1 = await http.post(
+            "/benchmarks/humaneval/runs",
+            json={"targets": [target], "limit": 2, "samples_per_task": 2, "pass_k": 1},
+        )
+        assert run_pass1.status_code == 202, run_pass1.text
+        body = run_pass1.json()
+        assert body["samples_per_task"] == 2
+        assert body["pass_k"] == 1
+        assert len(body["runs"]) == 4  # 2 tasks x 2 trials
+        for run in body["runs"]:
+            await service.wait(run["id"])
+        leaderboard1 = await http.get("/benchmarks/humaneval/leaderboard")
+
+        bad_k = await http.post(
+            "/benchmarks/humaneval/runs",
+            json={"targets": [target], "limit": 1, "samples_per_task": 1, "pass_k": 3},
+        )
+        assert bad_k.status_code == 422
+
+        # New batch for pass@2: replies cycle again (C, A, C, A).
+        run_pass2 = await http.post(
+            "/benchmarks/humaneval/runs",
+            json={"targets": [target], "limit": 2, "samples_per_task": 2, "pass_k": 2},
+        )
+        for run in run_pass2.json()["runs"]:
+            await service.wait(run["id"])
+        leaderboard2 = await http.get("/benchmarks/humaneval/leaderboard")
+
+    entry1 = leaderboard1.json()["leaderboard"][0]
+    # Each task passed 1 of 2 trials -> pass@1 = 50%.
+    assert entry1["score"] == 50.0
+    assert entry1["metric"] == "pass@1"
+    assert entry1["scored"] == 2
+    assert entry1["total_tokens"] == 16  # 4 runs x 4 tokens
+    assert entry1["trials_per_task"] == 2
+    assert leaderboard1.json()["metric"] == "pass@k"
+
+    entry2 = leaderboard2.json()["leaderboard"][0]
+    # At least one of the 2 trials passed in every task -> pass@2 = 100%.
+    assert entry2["score"] == 100.0
+    assert entry2["metric"] == "pass@2"
+
+    await service.aclose()
