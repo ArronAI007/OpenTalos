@@ -1802,7 +1802,7 @@ const EN: Record<string, string> = {
   "模型配置无效": "Invalid model configuration",
   "正在加载失败明细…": "Loading failures…",
   "正在加载报告…": "Loading report…",
-  "每个模型仅采用每个任务的最新一次结果 · 按通过率、平均耗时排名": "Latest result per task and model only · ranked by pass rate, then average latency",
+  "每个模型仅采用每个任务的最新一次结果 · 按分数、平均耗时排名": "Latest result per task and model only · ranked by score, then average latency",
   "添加自定义模型": "Add custom model",
   "温度": "Temperature",
   "温度必须在 0 到 2 之间": "Temperature must be between 0 and 2",

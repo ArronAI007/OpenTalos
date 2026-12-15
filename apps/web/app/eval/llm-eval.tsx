@@ -932,7 +932,7 @@ export function LlmEvaluationCenter() {
             <h2 className="text-sm font-medium">3. 大模型排行榜</h2>
             <p className="mt-1 text-xs text-text-secondary">
               {selectedBenchmark?.name ?? "Benchmark"} ·
-              每个模型仅采用每个任务的最新一次结果 · 按通过率、平均耗时排名
+              每个模型仅采用每个任务的最新一次结果 · 按分数、平均耗时排名
             </p>
           </div>
           {selectedBenchmark && (
