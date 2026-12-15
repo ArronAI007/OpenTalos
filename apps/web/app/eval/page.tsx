@@ -11,11 +11,13 @@ import {
   createAgentEvalRun,
   createAgentEvalTask,
   deleteAgentEvalLeaderboardEntry,
+  deleteAgentEvalOfficialScore,
   deleteAgentEvalTask,
   getAgentEvalCapabilities,
   getAgentEvalFailures,
   getAgentEvalLeaderboard,
   getAgentEvalReport,
+  importAgentEvalOfficialScores,
   importBenchmarkDataset,
   installAgentEvalBenchmarkTasks,
   listAgentEvalBenchmarks,
@@ -617,10 +619,12 @@ function EvaluationCenterPage({
   );
   const visibleLeaderboard = sortByRecentRun(
     showSelectedOnly
-      ? leaderboard.filter((entry) =>
-          selectedTargetKeysSet.has(
-            `${entry.target.kind}:${entry.target.target_id}:${entry.target.agent_id ?? ""}`
-          )
+      ? leaderboard.filter(
+          (entry) =>
+            entry.source === "official" ||
+            selectedTargetKeysSet.has(
+              `${entry.target.kind}:${entry.target.target_id}:${entry.target.agent_id ?? ""}`
+            )
         )
       : leaderboard
   );
@@ -721,11 +725,24 @@ function EvaluationCenterPage({
 
   const handleDeleteResult = async (entry: AgentEvalLeaderboardEntry) => {
     if (!selectedBenchmark) return;
-    if (!window.confirm("删除该 Agent 在此评估集的所有评估结果？")) return;
+    const isOfficial = entry.source === "official";
+    const promptText = isOfficial
+      ? "删除该目标在此评估集的官方成绩？"
+      : "删除该 Agent 在此评估集的所有评估结果？";
+    if (!window.confirm(promptText)) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
+      if (isOfficial) {
+        await deleteAgentEvalOfficialScore(
+          selectedBenchmark.id,
+          entry.target.target_id
+        );
+        await refreshLeaderboard(selectedBenchmark.id);
+        setNotice("已删除官方成绩");
+        return;
+      }
       const deleted = await deleteAgentEvalLeaderboardEntry(
         selectedBenchmark.id,
         entry.target
@@ -743,6 +760,33 @@ function EvaluationCenterPage({
       setNotice(`已删除 ${deleted} 条评估结果`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "删除评估结果失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOfficialScoreImport = async (file: File) => {
+    if (!selectedBenchmark) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const parsed = JSON.parse(await file.text()) as unknown;
+      if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") {
+        throw new Error("官方成绩文件必须是 JSON 对象");
+      }
+      const record = await importAgentEvalOfficialScores(
+        selectedBenchmark.id,
+        parsed as Parameters<typeof importAgentEvalOfficialScores>[1]
+      );
+      await refreshLeaderboard(selectedBenchmark.id);
+      setNotice(
+        `已导入官方成绩：${record.target_label || record.target_id} · ${record.score.toFixed(2)} 分（${record.samples} 样本）`
+      );
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "官方成绩导入失败"
+      );
     } finally {
       setBusy(false);
     }
@@ -1018,6 +1062,22 @@ function EvaluationCenterPage({
                         onChange={(event) => {
                           const file = event.target.files?.[0];
                           if (file) void handleImport(file);
+                        }}
+                      />
+                    </label>
+                    <label
+                      className="cursor-pointer rounded-lg border border-border px-3 py-1.5"
+                      title="导入官方 harness 跑出的成绩（JSON：{target_id, tasks:[{task_id, score}]} 或 {target_id, score, samples}），由该 benchmark 的官方计算规则折算为分数"
+                    >
+                      导入官方成绩 JSON
+                      <input
+                        type="file"
+                        accept=".json,application/json"
+                        className="hidden"
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = "";
+                          if (file) void handleOfficialScoreImport(file);
                         }}
                       />
                     </label>
@@ -1315,15 +1375,23 @@ function EvaluationCenterPage({
             <table className="w-full min-w-[880px] text-left text-sm">
               <thead className="border-b border-border text-xs text-text-secondary">
                 <tr>
-                  <th className="py-2 pr-2" title="按通过率排名">
+                  <th className="py-2 pr-2" title="按分数排名">
                     排名
                   </th>
                   <th className="py-2 pr-3">Agent</th>
-                  <th className="py-2 pr-3" title="本评估集下的任务数">
+                  <th
+                    className="py-2 pr-3"
+                    title="与业界排行榜一致：按该 Benchmark 的官方指标给出 0-100 分"
+                  >
+                    分数
+                    <span className="ml-1 font-normal">
+                      ({selectedBenchmark?.metric ?? "Pass rate"}, %)
+                    </span>
+                  </th>
+                  <th className="py-2 pr-3" title="本评估集下的运行条数">
                     条数
                   </th>
                   <th className="py-2 pr-3">通过 / 失败</th>
-                  <th className="py-2 pr-3">通过率</th>
                   <th className="py-2 pr-3">平均耗时</th>
                   <th className="py-2 pr-3">Token</th>
                   <th className="py-2 pr-3" title="按最近运行时间倒序">
@@ -1341,23 +1409,44 @@ function EvaluationCenterPage({
                     <td className="py-3 pr-3">
                       <p className="flex flex-wrap items-center gap-1.5 font-medium">
                         {entry.target.label || entry.target.target_id}
-                        {!selectedTargetKeysSet.has(
-                          `${entry.target.kind}:${entry.target.target_id}:${entry.target.agent_id ?? ""}`
-                        ) && (
-                          <span className="rounded bg-sidebar px-1.5 py-0.5 text-[10px] font-normal text-text-secondary">
-                            历史
+                        {entry.source === "official" && (
+                          <span className="rounded bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-normal text-indigo-700">
+                            官方
                           </span>
                         )}
+                        {entry.source !== "official" &&
+                          !selectedTargetKeysSet.has(
+                            `${entry.target.kind}:${entry.target.target_id}:${entry.target.agent_id ?? ""}`
+                          ) && (
+                            <span className="rounded bg-sidebar px-1.5 py-0.5 text-[10px] font-normal text-text-secondary">
+                              历史
+                            </span>
+                          )}
                       </p>
                       <p className="text-xs text-text-secondary">
-                        {entry.target.kind === "opentalos"
-                          ? "OpenTalos"
-                          : "External Agent"}
+                        {entry.source === "official"
+                          ? [entry.official?.agent, entry.official?.harness]
+                              .filter(Boolean)
+                              .join(" · ") || "官方 harness 成绩"
+                          : entry.target.kind === "opentalos"
+                            ? "OpenTalos"
+                            : "External Agent"}
                       </p>
+                    </td>
+                    <td className="py-3 pr-3">
+                      {typeof entry.score === "number" ? (
+                        <p className="text-base font-semibold tabular-nums">
+                          {entry.score.toFixed(2)}
+                        </p>
+                      ) : (
+                        <span className="text-text-secondary">—</span>
+                      )}
                     </td>
                     <td className="py-3 pr-3 tabular-nums">{entry.runs}</td>
                     <td className="py-3 pr-3">
-                      {(entry.scored ?? entry.passed + entry.failed) > 0 ? (
+                      {entry.passed === null || entry.failed === null ? (
+                        <span className="text-text-secondary">—</span>
+                      ) : (entry.scored ?? entry.passed + entry.failed) > 0 ? (
                         <div className="flex items-baseline gap-1 tabular-nums">
                           <span className="font-medium text-emerald-700">
                             {entry.passed}
@@ -1379,11 +1468,11 @@ function EvaluationCenterPage({
                       {(entry.recorded ?? 0) > 0 && (
                         <p className="mt-1 text-[10px] text-text-secondary">
                           {entry.scored > 0
-                            ? `另有 ${entry.recorded} 条仅记录（未计入通过率）`
-                            : `仅记录 ${entry.recorded} 条 · 通过率需官方 harness`}
+                            ? `另有 ${entry.recorded} 条仅记录（未计入分数）`
+                            : `仅记录 ${entry.recorded} 条 · 分数需官方 harness`}
                         </p>
                       )}
-                      {entry.failed > 0 && (
+                      {(entry.failed ?? 0) > 0 && (
                         <div className="mt-1 flex flex-wrap items-center gap-1">
                           <FailureBreakdown entry={entry} />
                           <button
@@ -1396,22 +1485,15 @@ function EvaluationCenterPage({
                         </div>
                       )}
                     </td>
-                    <td
-                      className={`py-3 pr-3 font-medium ${
-                        (entry.scored ?? 1) > 0
-                          ? "text-emerald-700"
-                          : "text-text-secondary"
-                      }`}
-                    >
-                      {(entry.scored ?? 1) > 0
-                        ? `${(entry.pass_rate * 100).toFixed(1)}%`
+                    <td className="py-3 pr-3">
+                      {typeof entry.avg_latency_ms === "number"
+                        ? `${(entry.avg_latency_ms / 1000).toFixed(1)}s`
                         : "—"}
                     </td>
                     <td className="py-3 pr-3">
-                      {(entry.avg_latency_ms / 1000).toFixed(1)}s
-                    </td>
-                    <td className="py-3 pr-3">
-                      {entry.total_tokens.toLocaleString()}
+                      {typeof entry.total_tokens === "number"
+                        ? entry.total_tokens.toLocaleString()
+                        : "—"}
                     </td>
                     <td className="py-3 pr-3 text-xs text-text-secondary">
                       {formatTime(entry.last_run_at)}

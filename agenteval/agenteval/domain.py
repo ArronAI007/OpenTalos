@@ -152,7 +152,7 @@ class AnswerExpectation(BaseModel):
     * ``code``    - run the official test script against the completion.
     """
 
-    mode: Literal["choice", "numeric", "exact", "contains", "code"] | None = None
+    mode: Literal["choice", "numeric", "exact", "contains", "math", "code"] | None = None
     answer: str | None = None
     choices: list[str] = Field(default_factory=list)
     case_sensitive: bool = False

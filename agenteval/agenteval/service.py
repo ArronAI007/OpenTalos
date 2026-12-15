@@ -26,10 +26,11 @@ from .gaia import import_gaia_text_tasks
 from .client import OpenTalosClient
 from .domain import EvalRun, EvalTask, EvaluationTarget
 from .external_runner import ExternalAgentRunner
-from .leaderboard import build_leaderboard, latest_target_runs
+from .leaderboard import build_leaderboard, latest_target_runs, merge_official_scores
 from .llm_runner import LlmRunner
 from .policy import classify_run, failure_label
 from .runner import EvalRunner
+from .scoring import compute_official_score
 from .runner import write_report
 from .service_store import EvalServiceStore
 from .targets import resolve_llm_target, target_catalog
@@ -89,6 +90,26 @@ class BenchmarkRunRequest(BaseModel):
     # ``limit`` is how many tasks of the selected benchmark to evaluate; the UI
     # sends the full task count when the operator picks "全部".
     limit: int = Field(default=20, ge=1, le=5000)
+
+
+class OfficialScoreTask(BaseModel):
+    task_id: str = Field(min_length=1, max_length=200)
+    # 0-1 ratio or bool for task_ratio/accuracy; for SWE-sweep either this
+    # fraction or bugs_resolved must be supplied.
+    score: float | bool | None = None
+    bugs_total: int | None = Field(default=None, ge=1)
+    bugs_resolved: float | None = Field(default=None, ge=0)
+
+
+class OfficialScoreRequest(BaseModel):
+    target_id: str = Field(min_length=1, max_length=200)
+    label: str | None = Field(default=None, max_length=200)
+    agent: str | None = Field(default=None, max_length=200)
+    harness: str | None = Field(default=None, max_length=200)
+    source: str | None = Field(default=None, max_length=500)
+    tasks: list[OfficialScoreTask] = Field(default_factory=list)
+    score: float | None = Field(default=None, ge=0, le=100)
+    samples: int | None = Field(default=None, ge=1)
 
 
 RunnerFactory = Callable[[OpenTalosClient], Any]
@@ -343,21 +364,92 @@ def create_app(
         listing = next(
             item for item in benchmarks.list() if item.id == benchmark_id
         )
+        metric = listing.metric or "Pass rate"
         leaderboard = build_leaderboard(
             evaluation.store.list_benchmark_runs(benchmark_id)
+        )
+        leaderboard = merge_official_scores(
+            leaderboard,
+            evaluation.store.list_official_scores(benchmark_id),
+            metric=metric,
         )
         for entry in leaderboard:
             entry["benchmark_id"] = benchmark_id
             entry["benchmark_name"] = listing.name
-            entry["metric"] = listing.metric or "Pass rate"
+            entry["metric"] = entry.get("metric") or metric
             entry["metric_unit"] = "%"
         return {
             "benchmark_id": benchmark_id,
             "benchmark_name": listing.name,
-            "metric": listing.metric or "Pass rate",
+            "metric": metric,
             "metric_unit": "%",
+            "official_score_rule": listing.score_rule,
             "leaderboard": leaderboard,
         }
+
+    @app.get("/benchmarks/{benchmark_id}/official-scores")
+    async def list_official_scores(benchmark_id: str) -> dict[str, Any]:
+        try:
+            benchmarks.get(benchmark_id)
+        except KeyError as error:
+            raise HTTPException(404, "benchmark not found") from error
+        return {
+            "benchmark_id": benchmark_id,
+            "scores": evaluation.store.list_official_scores(benchmark_id),
+        }
+
+    @app.post("/benchmarks/{benchmark_id}/official-scores", status_code=201)
+    async def import_official_score(
+        benchmark_id: str,
+        request: OfficialScoreRequest,
+    ) -> dict[str, Any]:
+        """Record an official harness score for one benchmark target.
+
+        The benchmark's own score rule aggregates per-task results (task ratio,
+        SWE-sweep bug micro-average) or accepts an already-aggregated score
+        with its sample count; the result feeds the same 分数 column as runs
+        graded by this service.
+        """
+        try:
+            listing = next(
+                item for item in benchmarks.list() if item.id == benchmark_id
+            )
+        except StopIteration as error:
+            raise HTTPException(404, "benchmark not found") from error
+        try:
+            computed = compute_official_score(
+                rule=listing.score_rule,
+                tasks=[task.model_dump() for task in request.tasks] or None,
+                score=request.score,
+                samples=request.samples,
+            )
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        record = evaluation.store.save_official_score(
+            benchmark_id=benchmark_id,
+            target_id=request.target_id.strip(),
+            target_label=(request.label or request.target_id).strip(),
+            agent=request.agent,
+            harness=request.harness,
+            source=request.source,
+            score=computed["score"],
+            metric=listing.metric or "Pass rate",
+            method=computed["method"],
+            samples=computed["samples"],
+            details={**computed["details"], "trials": len(request.tasks)},
+        )
+        return record
+
+    @app.delete("/benchmarks/{benchmark_id}/official-scores/{target_id}")
+    async def delete_official_score(benchmark_id: str, target_id: str) -> dict[str, Any]:
+        try:
+            benchmarks.get(benchmark_id)
+        except KeyError as error:
+            raise HTTPException(404, "benchmark not found") from error
+        deleted = evaluation.store.delete_official_score(benchmark_id, target_id)
+        if not deleted:
+            raise HTTPException(404, "official score not found")
+        return {"deleted": 1}
 
     @app.get("/benchmarks/{benchmark_id}/failures")
     async def benchmark_failures(

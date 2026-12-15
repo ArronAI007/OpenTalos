@@ -38,6 +38,24 @@ CREATE TABLE IF NOT EXISTS evaluation_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_evaluation_runs_created
   ON evaluation_runs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS official_benchmark_scores (
+  id TEXT PRIMARY KEY,
+  benchmark_id TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  target_label TEXT,
+  agent TEXT,
+  harness TEXT,
+  source TEXT,
+  score REAL NOT NULL,
+  metric TEXT,
+  method TEXT NOT NULL,
+  samples INTEGER NOT NULL,
+  details_json TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(benchmark_id, target_id)
+);
 """
 
 _SUMMARY_COLUMNS = """
@@ -277,6 +295,90 @@ class EvalServiceStore:
                 )
         return matches
 
+    def save_official_score(
+        self,
+        *,
+        benchmark_id: str,
+        target_id: str,
+        target_label: str | None,
+        agent: str | None,
+        harness: str | None,
+        source: str | None,
+        score: float,
+        metric: str | None,
+        method: str,
+        samples: int,
+        details: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        now_value = now()
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO official_benchmark_scores"
+                " (id, benchmark_id, target_id, target_label, agent, harness,"
+                "  source, score, metric, method, samples, details_json, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(benchmark_id, target_id) DO UPDATE SET"
+                "  target_label = excluded.target_label,"
+                "  agent = excluded.agent,"
+                "  harness = excluded.harness,"
+                "  source = excluded.source,"
+                "  score = excluded.score,"
+                "  metric = excluded.metric,"
+                "  method = excluded.method,"
+                "  samples = excluded.samples,"
+                "  details_json = excluded.details_json,"
+                "  updated_at = excluded.updated_at",
+                (
+                    uuid4().hex,
+                    benchmark_id,
+                    target_id,
+                    target_label,
+                    agent,
+                    harness,
+                    source,
+                    score,
+                    metric,
+                    method,
+                    samples,
+                    json.dumps(details or {}, ensure_ascii=False),
+                    now_value,
+                    now_value,
+                ),
+            )
+        record = self.get_official_score(benchmark_id, target_id)
+        if record is None:
+            raise RuntimeError("official score could not be read after save")
+        return record
+
+    def get_official_score(
+        self, benchmark_id: str, target_id: str
+    ) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM official_benchmark_scores"
+                " WHERE benchmark_id = ? AND target_id = ?",
+                (benchmark_id, target_id),
+            ).fetchone()
+        return _official_row(row) if row is not None else None
+
+    def list_official_scores(self, benchmark_id: str) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM official_benchmark_scores"
+                " WHERE benchmark_id = ? ORDER BY score DESC, updated_at DESC",
+                (benchmark_id,),
+            ).fetchall()
+        return [_official_row(row) for row in rows]
+
+    def delete_official_score(self, benchmark_id: str, target_id: str) -> bool:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "DELETE FROM official_benchmark_scores"
+                " WHERE benchmark_id = ? AND target_id = ?",
+                (benchmark_id, target_id),
+            )
+            return cursor.rowcount > 0
+
     def _required(self, run_id: str) -> dict[str, Any]:
         run = self.get_run(run_id)
         if run is None:
@@ -290,6 +392,13 @@ def _row(row: sqlite3.Row) -> dict[str, Any]:
     value["result"] = json.loads(raw) if raw else None
     raw_target = value.pop("target_json", None)
     value["target"] = json.loads(raw_target) if raw_target else None
+    return value
+
+
+def _official_row(row: sqlite3.Row) -> dict[str, Any]:
+    value = dict(row)
+    raw = value.pop("details_json", None)
+    value["details"] = json.loads(raw) if raw else {}
     return value
 
 

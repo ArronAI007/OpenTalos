@@ -286,7 +286,7 @@ async def test_capabilities_are_scoped_to_configured_base_url(tmp_path: Path) ->
     assert response.json()["base_url"] == "http://opentalos.test"
     assert response.json()["adapter"] == "opentalos-http-v1"
     assert isinstance(response.json()["inspect_available"], bool)
-    assert response.json()["benchmark_count"] == 20
+    assert response.json()["benchmark_count"] == 24
     assert response.json()["target_kinds"] == ["opentalos", "external", "llm"]
 
     await service.aclose()
@@ -307,7 +307,7 @@ async def test_service_lists_preloaded_benchmarks_and_targets(
         targets = await client.get("/targets")
 
     assert benchmarks.status_code == 200
-    assert len(benchmarks.json()["benchmarks"]) == 20
+    assert len(benchmarks.json()["benchmarks"]) == 24
     by_id = {item["id"]: item for item in benchmarks.json()["benchmarks"]}
     assert {
         "gaia",
@@ -322,6 +322,9 @@ async def test_service_lists_preloaded_benchmarks_and_targets(
         "agentcompany",
         "agentdojo",
         "mle-bench",
+        "terminal-bench-science",
+        "swe-sweep",
+        "osworld-2.1",
         "mmlu",
         "mmlu-pro",
         "gsm8k",
@@ -330,6 +333,7 @@ async def test_service_lists_preloaded_benchmarks_and_targets(
         "truthfulqa",
         "winogrande",
         "humaneval",
+        "thu-researchmath",
     } == set(by_id)
     assert all(
         by_id[item]["target_kinds"] == ["opentalos", "external"]
@@ -350,8 +354,14 @@ async def test_service_lists_preloaded_benchmarks_and_targets(
             "truthfulqa",
             "winogrande",
             "humaneval",
+            "thu-researchmath",
         )
     )
+    assert all(
+        by_id[item]["target_kinds"] == ["opentalos", "external"]
+        for item in ("terminal-bench-science", "swe-sweep", "osworld-2.1")
+    )
+    assert by_id["swe-sweep"]["score_rule"] == "micro_average"
     assert targets.status_code == 200
     assert targets.json()["targets"][0]["kind"] == "opentalos"
 
@@ -790,8 +800,19 @@ def test_catalog_reports_the_dataset_source_of_each_benchmark(tmp_path: Path) ->
     assert by_id["swe-bench"]["dataset_mode"] == "record"
     assert by_id["terminal-bench"]["dataset_mode"] == "record"
     assert by_id["terminal-bench"]["remote_dataset"].startswith("https://github.com/")
-    # Every catalog entry points at a primary source now.
-    assert all(item["remote_dataset"] for item in payload["benchmarks"])
+    assert by_id["swe-sweep"]["dataset_mode"] == "record"
+    assert by_id["swe-sweep"]["remote_dataset"].endswith("swe-sweep.git")
+    assert by_id["terminal-bench-science"]["remote_dataset"].endswith(
+        "terminal-bench-science.git"
+    )
+    # Suite-wide invariant: every entry either has a download source or is
+    # explicitly manual-only with an install hint.
+    for item in payload["benchmarks"]:
+        if item["remote_dataset"] is None:
+            assert item["id"] in {"osworld-2.1", "thu-researchmath"}
+            assert item["install_hint"]
+        else:
+            assert item["remote_dataset"]
     assert by_id["osworld"]["remote_dataset"].endswith("OSWorld.git")
     asyncio.run(service.aclose())
 

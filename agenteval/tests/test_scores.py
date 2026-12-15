@@ -1,0 +1,472 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+from agenteval.benchmarks import BenchmarkCatalog
+from agenteval.datasets import (
+    _import_from_repo,
+    _parse_harbor,
+    dataset_source,
+    parse_benchmark_payload,
+)
+from agenteval.domain import EvalTask
+from agenteval.grading import grade_answer
+from agenteval.leaderboard import merge_official_scores
+from agenteval.scoring import compute_official_score
+from agenteval.service import EvaluationService, ServiceSettings, create_app
+from agenteval.service_store import EvalServiceStore
+
+
+# ---------------------------------------------------------------------------
+# Official score rules
+# ---------------------------------------------------------------------------
+
+
+def test_task_ratio_averages_trials_per_task() -> None:
+    computed = compute_official_score(
+        rule="task_ratio",
+        tasks=[
+            {"task_id": "a", "score": 1},
+            {"task_id": "a", "score": 0},
+            {"task_id": "b", "score": True},
+        ],
+    )
+    # a: mean(1, 0) = 0.5; b: 1 -> mean 0.75
+    assert computed["score"] == 75.0
+    assert computed["samples"] == 2
+    assert computed["method"] == "task_ratio"
+    assert computed["details"]["trials"] == 2
+
+
+def test_micro_average_weights_tasks_by_bug_count() -> None:
+    computed = compute_official_score(
+        rule="micro_average",
+        tasks=[
+            {"task_id": "agda", "bugs_total": 45, "bugs_resolved": 9},
+            {"task_id": "dateutil", "bugs_total": 10, "bugs_resolved": 8},
+        ],
+    )
+    # 17 / 55 bugs resolved
+    assert computed["score"] == round(17 / 55 * 100, 2)
+    assert computed["samples"] == 55
+    assert computed["details"]["bugs_total"] == 55
+    assert computed["details"]["bugs_resolved"] == 17
+
+
+def test_micro_average_accepts_ratio_scores_and_trials() -> None:
+    computed = compute_official_score(
+        rule="micro_average",
+        tasks=[
+            {"task_id": "x", "bugs_total": 10, "score": 0.5},
+            {"task_id": "x", "bugs_total": 10, "score": 1.0},
+            {"task_id": "y", "bugs_total": 10, "bugs_resolved": 0},
+        ],
+    )
+    # x: mean(5, 10) = 7.5 resolved out of 10; y: 0 out of 10
+    assert computed["score"] == 37.5
+    assert computed["samples"] == 20
+
+
+def test_reported_score_requires_samples_and_is_bounded() -> None:
+    computed = compute_official_score(rule="task_ratio", score=61.1, samples=66)
+    assert computed == {
+        "score": 61.1,
+        "samples": 66,
+        "method": "reported",
+        "details": {},
+    }
+    with pytest.raises(ValueError, match="samples"):
+        compute_official_score(rule="task_ratio", score=61.1)
+    with pytest.raises(ValueError, match="0 到 100"):
+        compute_official_score(rule="task_ratio", score=120, samples=5)
+    with pytest.raises(ValueError, match="tasks"):
+        compute_official_score(rule="task_ratio")
+
+
+def test_score_rule_validation_errors() -> None:
+    with pytest.raises(ValueError, match="bugs_total"):
+        compute_official_score(
+            rule="micro_average", tasks=[{"task_id": "a", "bugs_resolved": 1}]
+        )
+    with pytest.raises(ValueError, match="bugs_resolved"):
+        compute_official_score(
+            rule="micro_average",
+            tasks=[{"task_id": "a", "bugs_total": 3, "bugs_resolved": 9}],
+        )
+    with pytest.raises(ValueError, match="task_id"):
+        compute_official_score(rule="task_ratio", tasks=[{"score": 1}])
+    with pytest.raises(ValueError, match="bugs_total 不一致"):
+        compute_official_score(
+            rule="micro_average",
+            tasks=[
+                {"task_id": "a", "bugs_total": 3, "bugs_resolved": 1},
+                {"task_id": "a", "bugs_total": 4, "bugs_resolved": 1},
+            ],
+        )
+
+
+def test_merge_official_scores_ranks_together_with_run_entries() -> None:
+    run_entry = {
+        "rank": 1,
+        "target": {"kind": "opentalos", "target_id": "opentalos", "label": "OpenTalos", "agent_id": None},
+        "runs": 2,
+        "scored": 2,
+        "passed": 2,
+        "failed": 0,
+        "pass_rate": 1.0,
+        "score": 100.0,
+        "avg_latency_ms": 1000.0,
+        "total_tokens": 5,
+        "last_run_at": "2026-12-14T00:00:00",
+    }
+    records = [
+        {
+            "target_id": "deepseek-v4.1",
+            "target_label": "DeepSeek V4.1-Flash (Claude Code)",
+            "score": 61.1,
+            "metric": "Acc",
+            "method": "reported",
+            "samples": 66,
+            "updated_at": "2026-12-14T01:00:00",
+            "details": {},
+        },
+        {
+            "target_id": "claude-opus",
+            "target_label": "Claude Opus 5.5",
+            "score": 66.4,
+            "metric": "Acc",
+            "method": "reported",
+            "samples": 66,
+            "updated_at": "2026-12-14T01:00:00",
+            "details": {},
+        },
+    ]
+
+    merged = merge_official_scores([run_entry], records, metric="Acc")
+
+    assert [(item["rank"], item["target"]["label"], item["score"]) for item in merged] == [
+        (1, "OpenTalos", 100.0),
+        (2, "Claude Opus 5.5", 66.4),
+        (3, "DeepSeek V4.1-Flash (Claude Code)", 61.1),
+    ]
+    official = merged[1]
+    assert official["source"] == "official"
+    assert official["target"]["kind"] == "official"
+    assert official["metric"] == "Acc"
+    assert official["passed"] is None
+    assert official["avg_latency_ms"] is None
+    assert official["official"]["method"] == "reported"
+
+
+# ---------------------------------------------------------------------------
+# Harbor task importer (Terminal-Bench 4.1 / Terminal-Bench-Science / SWE-sweep)
+# ---------------------------------------------------------------------------
+
+
+def _write_harbor_task(root: Path, relative: str, toml: str, instruction: str) -> Path:
+    task_dir = root / relative
+    task_dir.mkdir(parents=True, exist_ok=True)
+    (task_dir / "task.toml").write_text(toml, encoding="utf-8")
+    (task_dir / "instruction.md").write_text(instruction, encoding="utf-8")
+    return task_dir / "task.toml"
+
+
+def test_parse_harbor_task_reads_sweep_metadata(tmp_path: Path) -> None:
+    path = _write_harbor_task(
+        tmp_path,
+        "tasks/swe-sweep__agda",
+        'name = "swe-sweep__agda"\n[metadata]\nn_subtasks = 45\n'
+        'upstream_task = "agda"\nclone_url = "https://github.com/agda/agda.git"\n',
+        "<!-- harbor-canary -->\nFix all bugs in the repository.\n",
+    )
+    draft = _parse_harbor(path, tmp_path)
+    assert draft is not None
+    assert draft.id == "agda"
+    assert draft.extra["bugs_total"] == 45
+    assert draft.extra["upstream_task"] == "agda"
+    assert draft.instruction == "Fix all bugs in the repository."
+
+
+def test_parse_harbor_task_reads_science_domain(tmp_path: Path) -> None:
+    path = _write_harbor_task(
+        tmp_path,
+        "tasks/engineering-sciences/chemical-engineering/reactor-safety-control",
+        'schema_version = "1.0"\n[task]\nname = "terminal-bench-science/reactor-safety-control"\n'
+        'description = "Design a controller."\n[metadata]\ndomain = "engineering-sciences"\n',
+        "Design a controller for the reactor.\n",
+    )
+    draft = _parse_harbor(path, tmp_path)
+    assert draft is not None
+    assert draft.extra["domain"] == "engineering-sciences"
+    assert draft.name == "terminal-bench-science/reactor-safety-control"
+
+
+def test_swe_sweep_repo_import_builds_weighted_record_tasks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkout = tmp_path / "checkout"
+    _write_harbor_task(
+        checkout,
+        "tasks/swe-sweep__agda",
+        'name = "swe-sweep__agda"\n[metadata]\nn_subtasks = 45\n',
+        "Fix all bugs.",
+    )
+    _write_harbor_task(
+        checkout,
+        "tasks/swe-sweep__dateutil",
+        'name = "swe-sweep__dateutil"\n[metadata]\nn_subtasks = 10\n',
+        "Fix all bugs.",
+    )
+    monkeypatch.setattr("agenteval.datasets._ensure_checkout", lambda *_a, **_k: checkout)
+    catalog = BenchmarkCatalog(tmp_path / "data")
+    imported = _import_from_repo(catalog, dataset_source("swe-sweep"), tmp_path)
+
+    assert imported.task_count == 2
+    tasks = catalog.load_tasks("swe-sweep")
+    assert {task.id for task in tasks} == {"swe-sweep-agda", "swe-sweep-dateutil"}
+    first = next(task for task in tasks if task.id == "swe-sweep-agda")
+    assert first.metadata["scoring_mode"] == "record"
+    assert first.metadata["bugs_total"] == 45
+    assert first.metadata["benchmark_id"] == "swe-sweep"
+
+
+def test_terminal_bench_science_layout_uses_nested_tasks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkout = tmp_path / "checkout"
+    _write_harbor_task(
+        checkout,
+        "tasks/mathematical-sciences/number-theory/prime-sieve",
+        '[task]\nname = "terminal-bench-science/prime-sieve"\ndescription = "Sieve primes."\n',
+        "Implement a prime sieve.",
+    )
+    # archive/ and ci_checks/ copies must not be imported.
+    _write_harbor_task(
+        checkout,
+        "archive/old-task",
+        '[task]\nname = "archive/old-task"\ndescription = "old"\n',
+        "old",
+    )
+    monkeypatch.setattr("agenteval.datasets._ensure_checkout", lambda *_a, **_k: checkout)
+    catalog = BenchmarkCatalog(tmp_path / "data")
+    imported = _import_from_repo(catalog, dataset_source("terminal-bench-science"), tmp_path)
+    assert imported.task_count == 1
+    task = catalog.load_tasks("terminal-bench-science")[0]
+    assert task.id.startswith("terminal-bench-science-")
+    assert task.metadata["domain"] == "mathematical-sciences"
+
+
+# ---------------------------------------------------------------------------
+# Math grading + manual import builders (THU-ResearchMath / OSWorld V2.1)
+# ---------------------------------------------------------------------------
+
+
+def test_math_grader_normalises_fractions_and_boxed_answers() -> None:
+    task = EvalTask.model_validate(
+        {
+            "id": "math-task",
+            "name": "math",
+            "turns": [{"content": "Compute."}],
+            "expected_answer": {"mode": "math", "answer": r"\frac{3}{4}"},
+        }
+    )
+    assert grade_answer(task, "Therefore the answer is 0.75.") is True
+    assert grade_answer(task, r"$\dfrac{3}{4}$") is True
+    assert grade_answer(task, r"\boxed{\frac{3}{4}}") is True
+    assert grade_answer(task, "3/4") is True
+    assert grade_answer(task, "0.7") is False
+    assert grade_answer(task, "") is False
+
+    symbolic = EvalTask.model_validate(
+        {
+            "id": "math-symbolic",
+            "name": "math-symbolic",
+            "turns": [{"content": "Simplify."}],
+            "expected_answer": {"mode": "math", "answer": "x^2 + 1"},
+        }
+    )
+    assert grade_answer(symbolic, "The result is $x^2+1$.") is True
+    assert grade_answer(symbolic, "x^2+2") is False
+
+
+def test_thu_researchmath_rows_become_llm_tasks() -> None:
+    tasks = parse_benchmark_payload(
+        "thu-researchmath",
+        json.dumps(
+            [
+                {"question": "1/2 + 1/4 = ?", "answer": "3/4"},
+                {"question": "Prove the bound.", "answer": r"\frac{n(n+1)}{2}"},
+                {"question": "missing answer"},
+            ]
+        ),
+    )
+    assert len(tasks) == 2
+    first, second = tasks
+    assert first.expected_answer.mode == "numeric"
+    assert first.expected_answer.answer == "0.75"
+    assert second.expected_answer.mode == "math"
+    assert grade_answer(first, "#### 0.75") is True
+    assert grade_answer(second, r"\frac{n(n+1)}{2}") is True
+
+
+def test_osworld_v2_rows_are_record_tasks() -> None:
+    tasks = parse_benchmark_payload(
+        "osworld-2.1",
+        json.dumps(
+            [
+                {
+                    "id": "task_001",
+                    "instruction": "Create a pivot table in Sheet2.",
+                    "snapshot": "libreoffice_calc",
+                    "related_apps": ["libreoffice_calc"],
+                }
+            ]
+        ),
+    )
+    assert [task.id for task in tasks] == ["osworld-2.1-task-001"]
+    task = tasks[0]
+    assert task.metadata["scoring_mode"] == "record"
+    assert task.metadata["benchmark_id"] == "osworld-2.1"
+    assert task.turns[0].content.startswith("Create a pivot table")
+
+
+# ---------------------------------------------------------------------------
+# Service: official score ingestion + unified leaderboard
+# ---------------------------------------------------------------------------
+
+
+def _service(tmp_path: Path) -> EvaluationService:
+    settings = ServiceSettings(
+        base_url="http://opentalos.test",
+        data_dir=tmp_path / "data",
+        max_concurrency=1,
+    )
+    return EvaluationService(
+        settings,
+        store=EvalServiceStore(settings.data_dir / "service.db"),
+    )
+
+
+def _install_swe_sweep(tmp_path: Path) -> None:
+    catalog = BenchmarkCatalog(tmp_path / "data")
+    tasks = [
+        EvalTask.model_validate(
+            {
+                "id": f"swe-sweep-{name}",
+                "name": f"SWE-sweep · {name}",
+                "turns": [{"content": "Fix all bugs."}],
+                "metadata": {
+                    "benchmark_id": "swe-sweep",
+                    "scoring_mode": "record",
+                    "bugs_total": bugs,
+                },
+            }
+        )
+        for name, bugs in (("agda", 45), ("dateutil", 10))
+    ]
+    catalog.install_tasks("swe-sweep", tasks)
+
+
+async def test_official_scores_feed_the_leaderboard(tmp_path: Path) -> None:
+    _install_swe_sweep(tmp_path)
+    service = _service(tmp_path)
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        created = await http.post(
+            "/benchmarks/swe-sweep/official-scores",
+            json={
+                "target_id": "deepseek-v4.1",
+                "label": "DeepSeek V4.1-Flash-1214 (Claude Code)",
+                "agent": "Claude Code",
+                "harness": "harbor",
+                "source": "https://swesweep.com",
+                "tasks": [
+                    {"task_id": "swe-sweep-agda", "bugs_total": 45, "bugs_resolved": 9},
+                    {"task_id": "swe-sweep-dateutil", "bugs_total": 10, "bugs_resolved": 8},
+                ],
+            },
+        )
+        leaderboard = await http.get("/benchmarks/swe-sweep/leaderboard")
+        listed = await http.get("/benchmarks/swe-sweep/official-scores")
+        # Upsert the same target with an aggregated reported score.
+        replaced = await http.post(
+            "/benchmarks/swe-sweep/official-scores",
+            json={"target_id": "deepseek-v4.1", "score": 30.9, "samples": 4068},
+        )
+        after = await http.get("/benchmarks/swe-sweep/leaderboard")
+        deleted = await http.delete(
+            "/benchmarks/swe-sweep/official-scores/deepseek-v4.1"
+        )
+        empty = await http.get("/benchmarks/swe-sweep/leaderboard")
+
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["score"] == round(17 / 55 * 100, 2)
+    assert body["samples"] == 55
+    assert body["method"] == "micro_average"
+
+    payload = leaderboard.json()
+    assert payload["score_rule"] if False else payload["official_score_rule"] == "micro_average"
+    assert payload["metric"] == "Bug resolved"
+    entry = payload["leaderboard"][0]
+    assert entry["rank"] == 1
+    assert entry["target"]["kind"] == "official"
+    assert entry["score"] == round(17 / 55 * 100, 2)
+    assert entry["scored"] == 55
+    assert entry["source"] == "official"
+    assert entry["official"]["harness"] == "harbor"
+    assert entry["official"]["agent"] == "Claude Code"
+    assert len(listed.json()["scores"]) == 1
+
+    assert replaced.status_code == 201
+    assert replaced.json()["method"] == "reported"
+    updated = after.json()["leaderboard"]
+    assert len(updated) == 1
+    assert updated[0]["score"] == 30.9
+    assert updated[0]["scored"] == 4068
+    assert deleted.status_code == 200
+    assert empty.json()["leaderboard"] == []
+
+    await service.aclose()
+
+
+async def test_official_score_validation(tmp_path: Path) -> None:
+    _install_swe_sweep(tmp_path)
+    service = _service(tmp_path)
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        unknown = await http.post(
+            "/benchmarks/nope/official-scores",
+            json={"target_id": "x", "score": 50, "samples": 1},
+        )
+        no_samples = await http.post(
+            "/benchmarks/swe-sweep/official-scores",
+            json={"target_id": "x", "score": 50},
+        )
+        bad_bugs = await http.post(
+            "/benchmarks/swe-sweep/official-scores",
+            json={
+                "target_id": "x",
+                "tasks": [{"task_id": "t1", "bugs_resolved": 2}],
+            },
+        )
+        missing_delete = await http.delete(
+            "/benchmarks/swe-sweep/official-scores/missing"
+        )
+
+    assert unknown.status_code == 404
+    assert no_samples.status_code == 422
+    assert "samples" in no_samples.json()["detail"]
+    assert bad_bugs.status_code == 422
+    assert "bugs_total" in bad_bugs.json()["detail"]
+    assert missing_delete.status_code == 404
+
+    await service.aclose()

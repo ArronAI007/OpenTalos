@@ -124,6 +124,76 @@ def build_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return ordered
 
 
+def official_entry(record: dict[str, Any], *, metric: str | None = None) -> dict[str, Any]:
+    """Convert one stored official score record into a leaderboard entry."""
+    score = float(record.get("score") or 0.0)
+    return {
+        "rank": 0,
+        "target": {
+            "kind": "official",
+            "target_id": str(record.get("target_id") or ""),
+            "label": record.get("target_label") or record.get("target_id"),
+            "agent_id": None,
+        },
+        "runs": 1,
+        "scored": int(record.get("samples") or 0),
+        "passed": None,
+        "failed": None,
+        "recorded": 0,
+        "timeouts": 0,
+        "incorrect": 0,
+        "errors": 0,
+        "pass_rate": round(score / 100.0, 4),
+        "score": round(score, 2),
+        "timeout_rate": 0.0,
+        "avg_latency_ms": None,
+        "total_tokens": None,
+        "last_run_at": record.get("updated_at") or record.get("created_at"),
+        "source": "official",
+        "metric": record.get("metric") or metric,
+        "metric_unit": "%",
+        "official": {
+            "target_id": record.get("target_id"),
+            "agent": record.get("agent"),
+            "harness": record.get("harness"),
+            "source": record.get("source"),
+            "method": record.get("method"),
+            "samples": record.get("samples"),
+            "details": record.get("details") or {},
+        },
+    }
+
+
+def merge_official_scores(
+    leaderboard: list[dict[str, Any]],
+    records: list[dict[str, Any]],
+    *,
+    metric: str | None = None,
+) -> list[dict[str, Any]]:
+    """Merge official-score entries into a run leaderboard and re-rank by score."""
+    combined: list[dict[str, Any]] = []
+    for entry in leaderboard:
+        entry.setdefault("source", "runs")
+        combined.append(entry)
+    combined.extend(official_entry(record, metric=metric) for record in records)
+
+    def sort_key(item: dict[str, Any]) -> tuple[float, float, str]:
+        score = item.get("score")
+        score_value = -float(score) if isinstance(score, (int, float)) else 1e9
+        latency = item.get("avg_latency_ms")
+        latency_value = (
+            float(latency) if isinstance(latency, (int, float)) else 1e9
+        )
+        target = item.get("target") if isinstance(item.get("target"), dict) else {}
+        label = str(target.get("label") or target.get("target_id") or "")
+        return (score_value, latency_value, label)
+
+    ordered = sorted(combined, key=sort_key)
+    for rank, item in enumerate(ordered, start=1):
+        item["rank"] = rank
+    return ordered
+
+
 def _latency_ms(report: object) -> int:
     if not isinstance(report, dict):
         return 0

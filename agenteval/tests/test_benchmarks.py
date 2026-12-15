@@ -16,6 +16,9 @@ AGENT_BENCHMARKS = {
     "gaia",
     "swe-bench",
     "terminal-bench",
+    "terminal-bench-science",
+    "swe-sweep",
+    "osworld-2.1",
     "bfcl",
     "tau-bench",
     "webarena",
@@ -36,6 +39,7 @@ LLM_BENCHMARKS = {
     "truthfulqa",
     "winogrande",
     "humaneval",
+    "thu-researchmath",
 }
 
 EXPECTED_BENCHMARKS = AGENT_BENCHMARKS | LLM_BENCHMARKS
@@ -58,6 +62,15 @@ def test_standard_catalog_is_complete_and_supports_both_targets() -> None:
     llm = [item for item in STANDARD_BENCHMARKS if item.id in LLM_BENCHMARKS]
     assert all(item.target_kinds == ["opentalos", "external"] for item in agent)
     assert all(item.target_kinds == ["llm"] for item in llm)
+    by_id = {item.id: item for item in STANDARD_BENCHMARKS}
+    # Each benchmark declares its own official score aggregation.
+    assert by_id["terminal-bench"].score_rule == "task_ratio"
+    assert by_id["terminal-bench-science"].score_rule == "task_ratio"
+    assert by_id["osworld-2.1"].score_rule == "task_ratio"
+    assert by_id["swe-sweep"].score_rule == "micro_average"
+    assert by_id["thu-researchmath"].score_rule == "accuracy"
+    assert by_id["swe-sweep"].metric == "Bug resolved"
+    assert by_id["osworld-2.1"].metric == "Success rate"
 
 
 def test_catalog_installs_and_tags_normalized_tasks(tmp_path: Path) -> None:

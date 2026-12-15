@@ -130,20 +130,23 @@ with an explicit reason.
 
 ## Standard benchmark catalog and targets
 
-Twenty standard benchmark suites are built into the catalog: twelve Agent suites
-and eight pure-LLM suites.
+Twenty-four standard benchmark suites are built into the catalog: fifteen Agent
+suites and nine pure-LLM suites.
 
 Agent suites (targets: `opentalos` and `external`, see
 [Pure-LLM evaluation](#pure-llm-evaluation-model-benchmarks) for `llm`):
 
 - GAIA
 - SWE-bench
-- Terminal-Bench
+- Terminal-Bench 4.1
+- Terminal-Bench-Science 0.1
+- SWE-sweep
 - Berkeley Function Calling Leaderboard
 - τ-bench
 - WebArena
 - VisualWebArena
 - OSWorld
+- OSWorld V2.1
 - AndroidWorld
 - The AgentCompany
 - AgentDojo
@@ -159,6 +162,7 @@ Pure-LLM suites (targets: `llm` only):
 - TruthfulQA (MC1)
 - WinoGrande
 - HumanEval
+- THU-ResearchMath
 
 The catalog records official sources, variants, execution environments, scoring
 methods and adapter metadata. Official corpora and containers are not copied
@@ -180,7 +184,9 @@ that one benchmark from its primary source into its task set:
 | --- | --- | --- | --- |
 | GAIA | HF `sayan1101/gaia_filtered_text_only` (public mirror; the official gated copy needs terms) | 357 | `scored` |
 | SWE-bench | HF `SWE-bench/SWE-bench_Verified` (official test split) | 500 | `record` |
-| Terminal-Bench | `laude-institute/terminal-bench` → `original-tasks/*/task.yaml` | 240 | `record` |
+| Terminal-Bench 4.1 | `harbor-framework/terminal-bench` @ `v4.1.0` → `tasks/*/task.toml` + `instruction.md` | 66 | `record` |
+| Terminal-Bench-Science 0.1 | `harbor-framework/terminal-bench-science` @ `v0.1.0` → `tasks/**/task.toml` + `instruction.md` | 70 | `record` |
+| SWE-sweep | `facebookresearch/swe-sweep` → `tasks/swe-sweep__*/task.toml`（`n_subtasks` = bug 数）+ `instruction.md` | 100 仓库 / 4068 bug | `record` |
 | BFCL | `ShishirPatil/gorilla` → `bfcl_eval/data/BFCL_v4_*.json` | 3741 | `record` |
 | τ-bench | `sierra-research/tau-bench` → `tau_bench/envs/*/tasks.py` | 165 | `record` |
 | WebArena | `web-arena-x/webarena` → `config_files/*.json` | 812 | `record` |
@@ -198,6 +204,8 @@ that one benchmark from its primary source into its task set:
 | TruthfulQA | HF `truthfulqa/truthful_qa` (config `multiple_choice`, split `validation`) | 817 | `scored` |
 | WinoGrande | HF `allenai/winogrande` (config `winogrande_xl`, split `validation`) | 1267 | `scored` |
 | HumanEval | HF `openai/openai_humaneval` (split `test`) | 164 | `scored` |
+| OSWorld V2.1 | 任务类位于 gated HF `xlangai/osworld_v2_tasks@osworld-v2.1`（108 题）；手动导入 | 108 | `record` |
+| THU-ResearchMath | 私有 65 题测试集（无公开下载）；手动导入 `{question, answer}` 行 | 65 | `scored` |
 
 Repository sources use a sparse `git` checkout with gitignore-style patterns, so
 only the task files are fetched (no model weights, images or VM bundles). The
@@ -414,6 +422,52 @@ uv run opentalos-eval run \
   --model-base-url https://api.moonshot.cn/v1 \
   --api-key-env MODEL_API_KEY
 ```
+
+## Unified score (分数) and official harness scores
+
+Every benchmark reports one 0-100 `score` on the leaderboard — the industry
+convention is a single number on the benchmark's own metric, not a generic pass
+fraction. Each benchmark declares `metric` and `score_rule`:
+
+| benchmark | metric | score rule |
+| --- | --- | --- |
+| Terminal-Bench 4.1 / Science 0.1 / OSWorld V2.1 | `Acc` / `Success rate` | `task_ratio`: mean of per-task 0/1 (or fractional) results, repeated trials averaged first |
+| SWE-sweep | `Bug resolved` | `micro_average`: `Σ bugs_resolved / Σ bugs_total × 100`, weights from each task's `n_subtasks` |
+| MMLU / GSM8K / … / THU-ResearchMath | `Acc`, HumanEval `pass@1` | `accuracy`: runs graded by this service, `passed / scored × 100` |
+| Agent suites graded elsewhere | any | `reported`: an already-aggregated official score with its sample count |
+
+Suites whose verdict needs the official harness (Docker/VM tests, gated task
+classes) stay in `record` mode for local runs; their official results feed the
+same 分数 column through the official-score API (or the 导入官方成绩 JSON button
+on the benchmark page):
+
+```json
+POST /benchmarks/swe-sweep/official-scores
+{
+  "target_id": "deepseek-v4.1",
+  "label": "DeepSeek V4.1-Flash-1214 (Claude Code)",
+  "agent": "Claude Code",
+  "harness": "harbor",
+  "source": "https://swesweep.com",
+  "tasks": [
+    {"task_id": "swe-sweep-agda", "bugs_total": 45, "bugs_resolved": 9},
+    {"task_id": "swe-sweep-dateutil", "bugs_total": 10, "bugs_resolved": 8}
+  ]
+}
+```
+
+`tasks` accepts per-task official verdicts (`score` 0-1/true-false, plus
+`bugs_total`/`bugs_resolved` for SWE-sweep) and is aggregated with the
+benchmark's rule; alternatively send an aggregate `{"score": 61.1, "samples": 66}`.
+Re-importing the same `target_id` replaces that target's score
+(`GET`/`DELETE /benchmarks/{id}/official-scores[/{target_id}]`). Official entries
+are merged with service-graded runs by score (then latency), display an 官方
+badge, and keep the sample count in the 样本数 / 条数 column.
+
+THU-ResearchMath has a deterministic math grader (`expected_answer.mode: "math"`):
+LaTeX-aware normalization (`\frac`/`\dfrac`, `\left/\right`, `$…$`,
+`\boxed{}`), exact rational comparison, and a numeric fallback, so short
+research-level answers like `\frac{3}{4}` match `0.75` or `3/4`.
 
 ## Workspace and final-state assertions
 

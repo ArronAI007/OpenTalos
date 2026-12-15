@@ -978,8 +978,13 @@ export function LlmEvaluationCenter() {
                       <tr>
                         <td className="py-3 pr-2 font-mono">#{entry.rank}</td>
                         <td className="py-3 pr-3">
-                          <p className="font-medium">
+                          <p className="flex flex-wrap items-center gap-1.5 font-medium">
                             {entry.target.label || entry.target.model || entry.target.target_id}
+                            {entry.source === "official" && (
+                              <span className="rounded bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-normal text-indigo-700">
+                                官方
+                              </span>
+                            )}
                           </p>
                           <p className="text-xs text-text-secondary">
                             {llmTargetSummary(entry.target)}
@@ -991,9 +996,16 @@ export function LlmEvaluationCenter() {
                               <p className="text-base font-semibold tabular-nums">
                                 {entry.score.toFixed(2)}
                               </p>
-                              <p className="text-[10px] text-text-secondary">
-                                通过 {entry.passed} · 失败 {entry.failed}
-                              </p>
+                              {entry.passed !== null &&
+                              entry.failed !== null ? (
+                                <p className="text-[10px] text-text-secondary">
+                                  通过 {entry.passed} · 失败 {entry.failed}
+                                </p>
+                              ) : (
+                                <p className="text-[10px] text-text-secondary">
+                                  官方成绩 · {entry.scored} 样本
+                                </p>
+                              )}
                             </>
                           ) : (
                             <span
@@ -1009,10 +1021,14 @@ export function LlmEvaluationCenter() {
                           {entry.timeouts} / {entry.errors}
                         </td>
                         <td className="py-3 pr-3 tabular-nums">
-                          {(entry.avg_latency_ms / 1000).toFixed(1)}s
+                          {typeof entry.avg_latency_ms === "number"
+                            ? `${(entry.avg_latency_ms / 1000).toFixed(1)}s`
+                            : "—"}
                         </td>
                         <td className="py-3 pr-3 tabular-nums">
-                          {entry.total_tokens}
+                          {typeof entry.total_tokens === "number"
+                            ? entry.total_tokens
+                            : "—"}
                         </td>
                         <td className="py-3 pr-3 text-xs text-text-secondary">
                           {formatTime(entry.last_run_at)}

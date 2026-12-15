@@ -134,17 +134,52 @@ DATASET_SOURCES: dict[str, DatasetSource] = {
     ),
     "terminal-bench": RepoSource(
         benchmark_id="terminal-bench",
-        label="Terminal-Bench 官方任务（original-tasks）",
+        label="Terminal-Bench 4.1（harbor-framework/terminal-bench v4.1.0，66 题）",
         mode="record",
         license="Apache-2.0（terminal-bench 仓库）",
         note=(
-            "任务来自官方仓库 original-tasks/*/task.yaml；通过率需在容器里跑官方"
-            " 测试，本服务只记录运行。"
+            "任务来自官方仓库 tag v4.1.0 的 tasks/*/（task.toml + instruction.md）；"
+            "判分需官方 Harbor harness 在任务容器里跑测试，本服务只记录运行，"
+            "官方成绩可在该 benchmark 下导入并计入分数。"
         ),
+        timeout_seconds=_LONG_TASK_TIMEOUT,
         spec=GitSpec(
-            repo="https://github.com/laude-institute/terminal-bench.git",
+            repo="https://github.com/harbor-framework/terminal-bench.git",
+            branch="v4.1.0",
+            patterns=("/tasks/*/task.toml", "/tasks/*/instruction.md"),
+        ),
+    ),
+    "terminal-bench-science": RepoSource(
+        benchmark_id="terminal-bench-science",
+        label="Terminal-Bench-Science 0.1（harbor-framework/terminal-bench-science v0.1.0，70 题）",
+        mode="record",
+        license="Apache-2.0（terminal-bench-science 仓库）",
+        note=(
+            "任务来自官方仓库 tag v0.1.0 的 tasks/<domain>/<task>/（task.toml + "
+            "instruction.md）；科学计算任务需要大型输入数据与官方 Harbor 验证环境。"
+        ),
+        timeout_seconds=_LONG_TASK_TIMEOUT,
+        spec=GitSpec(
+            repo="https://github.com/harbor-framework/terminal-bench-science.git",
+            branch="v0.1.0",
+            patterns=("/tasks/**/task.toml", "/tasks/**/instruction.md"),
+        ),
+    ),
+    "swe-sweep": RepoSource(
+        benchmark_id="swe-sweep",
+        label="SWE-sweep（facebookresearch/swe-sweep，100 仓库 / 4,068 个 bug）",
+        mode="record",
+        license="MIT/CC（facebookresearch/swe-sweep 仓库）",
+        note=(
+            "任务来自官方仓库 tasks/swe-sweep__*/（task.toml 含 n_subtasks = 该仓库"
+            "bug 数，instruction.md 为任务说明）；官方分数按 bug 数微平均："
+            "Σ已修复 bug / Σbug 总数 × 100，需官方 Harbor verifier 运行后导入。"
+        ),
+        timeout_seconds=_LONG_TASK_TIMEOUT,
+        spec=GitSpec(
+            repo="https://github.com/facebookresearch/swe-sweep.git",
             branch="main",
-            patterns=("/original-tasks/*/task.yaml",),
+            patterns=("/tasks/*/task.toml", "/tasks/*/instruction.md"),
         ),
     ),
     "bfcl": RepoSource(
@@ -389,6 +424,9 @@ _GIT_LAYOUTS: dict[str, tuple[tuple[str, ...], str]] = {
     "agentdojo": (("src/agentdojo/default_suites/*/*/user_tasks.py",), "python-prompts"),
     "mle-bench": (("mlebench/competitions/*/description.md",), "markdown"),
     "osworld": (("evaluation_examples/examples/*/*.json",), "json-single-instruction"),
+    "terminal-bench": (("tasks/*/task.toml",), "harbor"),
+    "terminal-bench-science": (("tasks/**/task.toml",), "harbor"),
+    "swe-sweep": (("tasks/*/task.toml",), "harbor"),
 }
 
 _BFCL_SKIP = ("multi_turn", "memory", "format_sensitivity", "possible_answer")
@@ -918,6 +956,92 @@ def _humaneval_task(split: str, row: dict[str, Any], index: int) -> EvalTask | N
     )
 
 
+def _row_text(row: dict[str, Any], keys: tuple[str, ...]) -> str | None:
+    for key in keys:
+        value = row.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return str(value)
+    return None
+
+
+def _numeric_answer_literal(answer: str) -> str | None:
+    """A short-answer math value we can grade numerically, or None."""
+    text = answer.strip().strip("$").replace(",", "").replace(" ", "")
+    if re.fullmatch(r"[-+]?\d+(?:\.\d+)?", text):
+        return text
+    match = re.fullmatch(r"([-+]?\d+)/(\d+)", text)
+    if match and int(match.group(2)):
+        value = int(match.group(1)) / int(match.group(2))
+        return str(int(value)) if value == int(value) else repr(value)
+    return None
+
+
+def _thu_researchmath_task(split: str, row: dict[str, Any], index: int) -> EvalTask | None:
+    """THU-ResearchMath row: {question, answer} graded by math equivalence."""
+    question = _row_text(row, ("question", "problem", "prompt", "instruction"))
+    answer = _row_text(
+        row, ("answer", "final_answer", "solution", "reference_answer", "reference")
+    )
+    if not question or not answer:
+        return None
+    identifier = _row_text(row, ("id", "task_id", "problem_id"))
+    slug = _slug(identifier) if identifier else f"manual-{index}"
+    numeric = _numeric_answer_literal(answer)
+    expected: dict[str, Any] = (
+        {"mode": "numeric", "answer": numeric, "tolerance": 1e-4}
+        if numeric is not None
+        else {"mode": "math", "answer": answer}
+    )
+    return _llm_task(
+        benchmark_id="thu-researchmath",
+        source="manual:thu-researchmath",
+        split=split,
+        slug=slug,
+        name=f"THU-ResearchMath · {identifier or f'#{index}'}",
+        prompt=f"{question}\n\n请逐步推理，并在最后一行写出最终答案。",
+        answer=expected,
+        extra={"manual": True},
+    )
+
+
+def _osworld_v2_task(split: str, row: dict[str, Any], index: int) -> EvalTask | None:
+    """OSWorld V2.1 task row: {id?, instruction} (official harness grades)."""
+    instruction = _row_text(row, ("instruction", "question", "prompt", "task"))
+    if not instruction:
+        return None
+    identifier = _row_text(row, ("id", "task_id")) or str(index)
+    slug = _slug(identifier)
+    metadata: dict[str, Any] = {
+        "source": "manual:osworld-2.1",
+        "benchmark_id": "osworld-2.1",
+        "split": split,
+        "scoring_mode": "record",
+    }
+    for key in ("snapshot", "related_apps", "domain", "source_url"):
+        if row.get(key) not in (None, "", []):
+            metadata[key] = row[key]
+    return EvalTask.model_validate(
+        {
+            "schema_version": 1,
+            "id": f"osworld-2.1-{slug}",
+            "name": f"OSWorld V2.1 · {slug}",
+            "description": "OSWorld V2.1 (record-only; official harness grades)",
+            "turns": [{"content": instruction}],
+            "timeout_seconds": _LONG_TASK_TIMEOUT,
+            "expected_reply": {"contains": [], "not_contains": []},
+            "expected_tools": {
+                "required_tools": [],
+                "forbidden_tools": [],
+                "max_calls": None,
+                "max_failures": None,
+            },
+            "metadata": metadata,
+        }
+    )
+
+
 _HF_TASK_BUILDERS: dict[str, Any] = {
     "swe-bench": lambda split, row, _index: _swe_task(split, row),
     "mmlu": _mmlu_task,
@@ -928,6 +1052,8 @@ _HF_TASK_BUILDERS: dict[str, Any] = {
     "truthfulqa": _truthfulqa_task,
     "winogrande": _winogrande_task,
     "humaneval": _humaneval_task,
+    "thu-researchmath": _thu_researchmath_task,
+    "osworld-2.1": _osworld_v2_task,
 }
 
 
@@ -1327,6 +1453,68 @@ def _parse_markdown(path: Path, root: Path) -> _Draft | None:
     )
 
 
+def _toml_string(text: str, key: str) -> str | None:
+    """Read a simple ``key = "value"`` line from a Harbor task.toml."""
+    match = re.search(
+        rf'^\s*{re.escape(key)}\s*=\s*"([^"]+)"',
+        text,
+        re.MULTILINE,
+    )
+    return match.group(1).strip() if match else None
+
+
+def _parse_harbor(path: Path, root: Path) -> _Draft | None:
+    """Parse one Harbor-style task directory (task.toml + instruction.md).
+
+    Used by Terminal-Bench, Terminal-Bench-Science and SWE-sweep, whose tasks
+    share ``tasks/<name>/task.toml`` + ``instruction.md``.
+    """
+    task_dir = path.parent
+    toml_text = path.read_text(encoding="utf-8", errors="replace")
+    instruction_path = task_dir / "instruction.md"
+    instruction = ""
+    if instruction_path.is_file():
+        instruction = instruction_path.read_text(encoding="utf-8", errors="replace")
+        instruction = re.sub(r"<!--.*?-->\s*", "", instruction, flags=re.DOTALL).strip()
+    description_value = _toml_string(toml_text, "description")
+    if not instruction:
+        instruction = description_value or ""
+    if not instruction.strip():
+        return None
+    relative = task_dir.relative_to(root)
+    parts = [part for part in relative.parts if part != "tasks"]
+    if not parts:
+        parts = [task_dir.name]
+    cleaned_parts = [
+        part.split("__", 1)[-1] if "__" in part else part for part in parts
+    ]
+    slug = _slug("-".join(cleaned_parts))
+    name = _toml_string(toml_text, "name") or parts[-1]
+    extra: dict[str, Any] = {"source_file": str(relative)}
+    bugs = re.search(r"^\s*n_subtasks\s*=\s*(\d+)", toml_text, re.MULTILINE)
+    if bugs:
+        extra["bugs_total"] = int(bugs.group(1))
+    upstream = _toml_string(toml_text, "upstream_task")
+    if upstream:
+        extra["upstream_task"] = upstream
+    clone_url = _toml_string(toml_text, "clone_url")
+    if clone_url:
+        extra["upstream_repo"] = clone_url
+    domain = _toml_string(toml_text, "domain")
+    if domain is None and len(parts) >= 2:
+        # tasks/<domain>/.../<task> (Terminal-Bench-Science); the domain is the
+        # first path segment after tasks/.
+        domain = parts[0]
+    if domain:
+        extra["domain"] = domain
+    return _Draft(
+        id=slug,
+        name=name,
+        instruction=instruction,
+        extra=extra,
+    )
+
+
 def _parse_python_prompts(path: Path, root: Path) -> list[_Draft]:
     try:
         tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
@@ -1378,6 +1566,9 @@ _PARSERS = {
         draft for draft in (_parse_markdown(path, root),) if draft is not None
     ],
     "python-prompts": _parse_python_prompts,
+    "harbor": lambda path, root: [
+        draft for draft in (_parse_harbor(path, root),) if draft is not None
+    ],
 }
 
 
@@ -1395,6 +1586,8 @@ def _drafts_for(source: DatasetSource, root: Path) -> list[_Draft]:
         else:
             produced = parser(path, root)  # type: ignore[assignment]
         for draft in produced:
+            if parser_name == "harbor":
+                draft.id = f"{source.benchmark_id}-{draft.id}"
             if draft.id in seen:
                 continue
             seen.add(draft.id)

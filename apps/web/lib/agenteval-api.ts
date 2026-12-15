@@ -92,6 +92,8 @@ export interface AgentEvalBenchmark {
   install_hint: string;
   /** Headline metric name, e.g. "Acc" or "pass@1". */
   metric: string | null;
+  /** How per-task results become the 0-100 score. */
+  score_rule?: "accuracy" | "task_ratio" | "micro_average";
   /** Public dataset the service can download on demand, null when local only. */
   remote_dataset: string | null;
   /** "scored" = our scorer decides, "record" = the official harness decides. */
@@ -114,13 +116,25 @@ export interface AgentEvalLeaderboardEntry {
   runs: number;
   /** Runs this service can grade (passed + failed); excludes recorded. */
   scored: number;
+  passed: number | null;
+  failed: number | null;
+  /** "runs" = graded by this service, "official" = imported harness score. */
+  source?: "runs" | "official";
+  /** Present for official-score rows: harness metadata + aggregation details. */
+  official?: {
+    target_id?: string;
+    agent?: string | null;
+    harness?: string | null;
+    source?: string | null;
+    method?: string | null;
+    samples?: number | null;
+    details?: Record<string, unknown>;
+  };
   /** Industry-style score: 0-100 percentage points (null with no scored run). */
   score: number | null;
   /** Headline metric of the benchmark, e.g. "Acc" or "pass@1". */
   metric?: string;
   metric_unit?: string;
-  passed: number;
-  failed: number;
   /** Execution-type runs that were recorded but not graded by this service. */
   recorded: number;
   /** Failures caused by the clock, not by the answer. */
@@ -131,8 +145,8 @@ export interface AgentEvalLeaderboardEntry {
   errors: number;
   pass_rate: number;
   timeout_rate: number;
-  avg_latency_ms: number;
-  total_tokens: number;
+  avg_latency_ms: number | null;
+  total_tokens: number | null;
   last_run_at: string | null;
 }
 
@@ -473,6 +487,71 @@ export async function deleteAgentEvalLeaderboardEntry(
   );
   if (!response.ok) {
     throw new Error(`delete evaluation result failed: ${response.status}`);
+  }
+  const data = (await response.json()) as { deleted: number };
+  return data.deleted;
+}
+
+export interface AgentEvalOfficialScoreTask {
+  task_id: string;
+  score?: number | boolean | null;
+  bugs_total?: number | null;
+  bugs_resolved?: number | null;
+}
+
+export interface AgentEvalOfficialScoreRequest {
+  target_id: string;
+  label?: string | null;
+  agent?: string | null;
+  harness?: string | null;
+  source?: string | null;
+  tasks?: AgentEvalOfficialScoreTask[];
+  score?: number | null;
+  samples?: number | null;
+}
+
+export interface AgentEvalOfficialScoreRecord {
+  id: string;
+  benchmark_id: string;
+  target_id: string;
+  target_label: string | null;
+  agent: string | null;
+  harness: string | null;
+  source: string | null;
+  score: number;
+  metric: string | null;
+  method: string;
+  samples: number;
+  details: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Import one official harness score (per-task results or an aggregate). */
+export async function importAgentEvalOfficialScores(
+  benchmarkId: string,
+  payload: AgentEvalOfficialScoreRequest
+): Promise<AgentEvalOfficialScoreRecord> {
+  return fetchJson(
+    `${AGENTEVAL_URL}/benchmarks/${encodeURIComponent(benchmarkId)}/official-scores`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function deleteAgentEvalOfficialScore(
+  benchmarkId: string,
+  targetId: string
+): Promise<number> {
+  const response = await fetch(
+    `${AGENTEVAL_URL}/benchmarks/${encodeURIComponent(benchmarkId)}/official-scores/${encodeURIComponent(targetId)}`,
+    { method: "DELETE" }
+  );
+  if (!response.ok) {
+    throw new Error(`delete official score failed: ${response.status}`);
   }
   const data = (await response.json()) as { deleted: number };
   return data.deleted;

@@ -48,7 +48,13 @@ BenchmarkCategory = Literal[
     "math",
     "commonsense",
     "safety",
+    "science",
 ]
+
+# How a benchmark turns per-task results into the single 0-100 leaderboard
+# score. ``accuracy``/``task_ratio`` are unweighted mean pass ratios;
+# ``micro_average`` is weighted by per-task bug counts (SWE-sweep).
+ScoreRule = Literal["accuracy", "task_ratio", "micro_average"]
 
 
 class BenchmarkSpec(BaseModel):
@@ -65,6 +71,7 @@ class BenchmarkSpec(BaseModel):
     # accuracy for MCQ/math suites, pass@1 for HumanEval. None falls back to
     # "Pass rate" in the leaderboard API.
     metric: str | None = None
+    score_rule: ScoreRule = "accuracy"
     target_kinds: list[Literal["opentalos", "external", "llm"]] = Field(
         default_factory=lambda: ["opentalos", "external"]
     )
@@ -102,14 +109,55 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
     ),
     BenchmarkSpec(
         id="terminal-bench",
-        name="Terminal-Bench",
+        name="Terminal-Bench 4.1",
         category="terminal",
-        description="在终端中完成安装、构建、调试、文件处理和服务操作。",
-        source_url="https://github.com/laude-institute/terminal-bench",
-        official_variants=["upstream"],
-        environment="隔离容器、Shell 和持久 workspace。",
-        scoring="官方任务测试与容器终态检查。",
-        install_hint="使用官方任务集与固定镜像；导入时保留容器的终态断言。",
+        description="在隔离终端环境中完成安装、构建、调试、科学计算与服务操作；官方 Harbor 任务集 v4.1.0（66 题）。",
+        source_url="https://github.com/harbor-framework/terminal-bench",
+        official_variants=["v3.0.0", "v4.0.0", "v4.1.0"],
+        environment="Harbor 任务容器（Docker）、Shell 和持久 workspace；官方 harness 判分。",
+        scoring="官方 Harbor 任务测试：通过任务数 / 总任务数 × 100（多次运行取均值）。",
+        install_hint="导入 harbor-framework/terminal-bench v4.1.0 的 66 个任务；通过率与分数需用官方 Harbor harness 运行后导入官方成绩。",
+        metric="Acc",
+        score_rule="task_ratio",
+    ),
+    BenchmarkSpec(
+        id="terminal-bench-science",
+        name="Terminal-Bench-Science 0.1",
+        category="science",
+        description="跨生命、物理、地球、数学与工程科学的真实科研计算流程（官方 v0.1.0，70 题）。",
+        source_url="https://github.com/harbor-framework/terminal-bench-science",
+        official_variants=["v0.1.0"],
+        environment="Harbor 任务容器（Docker）、大型科学输入数据与验证环境；官方 harness 判分。",
+        scoring="官方 Harbor 任务测试：通过任务数 / 总任务数 × 100（多次运行取均值）。",
+        install_hint="导入 harbor-framework/terminal-bench-science v0.1.0 的 70 个任务；分数需用官方 Harbor harness 运行后导入官方成绩。",
+        metric="Acc",
+        score_rule="task_ratio",
+    ),
+    BenchmarkSpec(
+        id="swe-sweep",
+        name="SWE-sweep",
+        category="coding",
+        description="在 100 个真实大型仓库中自主发现并修复全部可发现 bug（共 4,068 个 bug），无 bug 类型/位置提示。",
+        source_url="https://github.com/facebookresearch/swe-sweep",
+        official_variants=["main (v2026-11)"],
+        environment="每仓库独立容器与隐藏测试补丁；官方 Harbor verifier 环境判分。",
+        scoring="按 bug 数微平均：Σ(各仓库已修复 bug 数) / Σ(各仓库 bug 总数) × 100。",
+        install_hint="导入 facebookresearch/swe-sweep 的 100 个仓库任务（含 n_subtasks 权重）；分数需官方 harness 运行后导入官方成绩。",
+        metric="Bug resolved",
+        score_rule="micro_average",
+    ),
+    BenchmarkSpec(
+        id="osworld-2.1",
+        name="OSWorld V2.1",
+        category="desktop",
+        description="长时程真实桌面任务：跨应用操作、文件处理与网页工作流（OSWorld V2.1，108 题）。",
+        source_url="https://github.com/xlang-ai/OSWorld-V2",
+        official_variants=["osworld-v2.1"],
+        environment="OSWorld V2 桌面 VM/Docker 环境与官方评测器；任务类位于 gated HF 数据集 xlangai/osworld_v2_tasks@osworld-v2.1。",
+        scoring="官方评测器成功率：成功任务数 / 总任务数 × 100（多次运行取均值）。",
+        install_hint="任务实现受 gated 保护（需 HF_TOKEN 并接受协议）：请手动导入 OSWorld V2.1 任务行（JSON：{id, instruction}）或归一化 EvalTask JSONL；官方 harness 跑出的成绩可在此导入。",
+        metric="Success rate",
+        score_rule="task_ratio",
     ),
     BenchmarkSpec(
         id="bfcl",
@@ -318,6 +366,19 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         scoring="官方 test 脚本通过率（pass@1）。",
         install_hint="导入 openai/openai_humaneval 的 test 划分（164 题）。",
         metric="pass@1",
+        target_kinds=["llm"],
+    ),
+    BenchmarkSpec(
+        id="thu-researchmath",
+        name="THU-ResearchMath",
+        category="math",
+        description="清华大学 65 道研究级数学问题私有测试集；短答案数学等价判分。",
+        source_url="https://huggingface.co/datasets?search=ResearchMath",
+        official_variants=["65-question private set"],
+        environment="单轮纯文本 API 调用，无工具、无工作区。",
+        scoring="准确率：答对题数 / 总题数 × 100（数学等价判分，65 题步长约 1.54 分）。",
+        install_hint="官方 65 题集为私有测试集，不提供公开下载：请手动导入题目行（JSON/JSONL：{question, answer}）或归一化 EvalTask JSONL。",
+        metric="Acc",
         target_kinds=["llm"],
     ),
 )

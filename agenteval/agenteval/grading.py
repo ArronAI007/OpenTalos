@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 import unicodedata
+from fractions import Fraction
 from pathlib import Path
 
 from .domain import EvalTask
@@ -33,7 +34,7 @@ _EXPLICIT_CHOICE = re.compile(
 )
 _LETTER_LINE = re.compile(r"^[\(\[\uff08\u3010]?\s*([A-Za-z])\s*[\)\]\uff09\u3011.。:：,，、]?$")
 _LETTER_PREFIX = re.compile(r"^[\(\[\uff08\u3010]?\s*([A-Za-z])\s*[\)\]\uff09\u3011.:：、]")
-_BOXED = re.compile(r"\\boxed\s*\{([^{}]+)\}")
+_BOXED = re.compile(r"\\boxed\s*\{((?:[^{}]|\{[^{}]*\})*)\}")
 _HASH_ANSWER = re.compile(r"####\s*([^\n]+)")
 _EXPLICIT_NUMBER = re.compile(
     r"(?:答案|answer|result)\s*(?:是|为|is|:|\uff1a|=)?\s*([^\n]+)",
@@ -153,6 +154,85 @@ def _normalized(value: str, *, case_sensitive: bool) -> str:
     return text if case_sensitive else text.casefold()
 
 
+_INLINE_MATH = re.compile(r"\$([^$]+)\$")
+_LAST_NUMBER = re.compile(r"[-+]?\d+(?:\.\d+)?(?:\s*/\s*[-+]?\d+)?")
+
+
+def _math_candidates(reply: str) -> list[str]:
+    """Answer candidates: boxed / inline math / last line / trailing number."""
+    text = unicodedata.normalize("NFKC", reply).strip()
+    candidates: list[str] = []
+    boxed = _BOXED.findall(text)
+    if boxed:
+        candidates.append(boxed[-1])
+    candidates.extend(_INLINE_MATH.findall(text))
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if lines:
+        last_line = lines[-1]
+        candidates.append(last_line)
+        numbers = _LAST_NUMBER.findall(last_line)
+        if numbers:
+            candidates.append(numbers[-1])
+        tokens = last_line.split()
+        if tokens:
+            candidates.append(tokens[-1].strip(".,;:。，；"))
+    candidates.append(text)
+    return [item for item in candidates if item]
+
+
+def _normalize_math(value: str) -> str:
+    text = unicodedata.normalize("NFKC", value).strip().strip("$`")
+    text = re.sub(r"\\(left|right|displaystyle|textstyle)\b", "", text)
+    text = re.sub(r"\\(dfrac|tfrac)\b", r"\\frac", text)
+    text = re.sub(r"\\[,;!:]", "", text)
+    text = re.sub(r"\\(quad|qquad)\b", " ", text)
+    text = re.sub(r"\\cdot\b|\\times\b", "*", text)
+    text = re.sub(r"\s+", "", text).lower()
+    return text.rstrip(".")
+
+
+def _math_scalar(normalized: str) -> Fraction | None:
+    """Exact rational value of a simple numeric expression, if it has one."""
+    match = re.fullmatch(r"[-+]?\d+(?:\.\d+)?", normalized)
+    if match:
+        return Fraction(normalized)
+    match = re.fullmatch(r"[-+]?\d+/\d+", normalized)
+    if match:
+        return Fraction(normalized)
+    match = re.fullmatch(
+        r"([-+]?)\\frac\{([^{}]+)\}\{([^{}]+)\}", normalized
+    )
+    if match:
+        numerator = match.group(2)
+        denominator = match.group(3)
+        if re.fullmatch(r"\d+", numerator) and re.fullmatch(r"\d+", denominator):
+            value = Fraction(int(numerator), int(denominator))
+            return -value if match.group(1) == "-" else value
+    return None
+
+
+def _math_equivalent(candidate: str, expected: str) -> bool:
+    left = _normalize_math(candidate)
+    right = _normalize_math(expected)
+    if not left or not right:
+        return False
+    if left == right:
+        return True
+    left_value = _math_scalar(left)
+    right_value = _math_scalar(right)
+    if left_value is not None and right_value is not None:
+        return left_value == right_value
+    return False
+
+
+def _grade_math(task: EvalTask, reply: str) -> bool:
+    expected = task.expected_answer.answer or ""
+    return any(
+        _math_equivalent(candidate, expected)
+        for candidate in _math_candidates(reply)
+    )
+
+
 def _grade_code(task: EvalTask, reply: str, workspace_root: Path | None) -> bool:
     expectation = task.expected_answer
     if workspace_root is None or not expectation.test or not expectation.entry_point:
@@ -213,6 +293,8 @@ def grade_answer(
     if mode == "choice":
         letter = extract_choice(reply, len(expectation.choices) or None)
         return letter is not None and letter == expected.upper()
+    if mode == "math":
+        return _grade_math(task, reply)
     if mode == "numeric":
         got = extract_number(reply)
         if got is None:
