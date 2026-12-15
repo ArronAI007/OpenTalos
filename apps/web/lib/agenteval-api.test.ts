@@ -4,6 +4,7 @@ import {
   deleteAgentEvalOfficialScore,
   importAgentEvalOfficialScores,
   importBenchmarkFile,
+  importRemoteBenchmark,
 } from "@/lib/agenteval-api";
 
 const originalFetch = globalThis.fetch;
@@ -98,5 +99,39 @@ describe("official scores", () => {
     expect(String(fetchMock.mock.calls[0][0])).toMatch(
       /\/benchmarks\/swe-sweep\/official-scores\/deepseek-v4\.1$/
     );
+  });
+});
+
+describe("remote dataset import", () => {
+  test("posts source + dataset to the import-remote endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        benchmark_id: "ai-modelscope-gsm8k-test",
+        name: "MS GSM8K",
+        task_count: 1319,
+        source: "modelscope",
+        dataset: "AI-ModelScope/gsm8k",
+        resolved: { platform: "modelscope", split: "test" },
+        source_url: "https://modelscope.cn/datasets/AI-ModelScope/gsm8k",
+      }),
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const created = await importRemoteBenchmark({
+      source: "modelscope",
+      dataset: "AI-ModelScope/gsm8k",
+      name: "MS GSM8K",
+      split: "test",
+    });
+
+    expect(created.task_count).toBe(1319);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toMatch(/\/benchmarks\/import-remote$/);
+    expect(init.method).toBe("POST");
+    const body = JSON.parse(init.body);
+    expect(body.source).toBe("modelscope");
+    expect(body.dataset).toBe("AI-ModelScope/gsm8k");
+    expect(body.split).toBe("test");
   });
 });

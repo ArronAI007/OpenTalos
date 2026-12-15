@@ -10,8 +10,9 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
+import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, model_validator
@@ -29,6 +30,7 @@ from .external_runner import ExternalAgentRunner
 from .leaderboard import build_leaderboard, latest_target_runs, merge_official_scores
 from .llm_runner import LlmRunner
 from .policy import classify_run, failure_label
+from .remote_datasets import import_remote_benchmark
 from .runner import EvalRunner
 from .scoring import compute_official_score
 from .runner import write_report
@@ -99,6 +101,19 @@ class OfficialScoreTask(BaseModel):
     score: float | bool | None = None
     bugs_total: int | None = Field(default=None, ge=1)
     bugs_resolved: float | None = Field(default=None, ge=0)
+
+
+class RemoteBenchmarkRequest(BaseModel):
+    source: Literal["huggingface", "modelscope"]
+    dataset: str = Field(min_length=1, max_length=200)
+    name: str | None = Field(default=None, max_length=200)
+    benchmark_id: str | None = Field(default=None, max_length=100)
+    config: str | None = Field(default=None, max_length=100)
+    split: str | None = Field(default=None, max_length=100)
+    question_field: str | None = Field(default=None, max_length=100)
+    answer_field: str | None = Field(default=None, max_length=100)
+    choices_field: str | None = Field(default=None, max_length=100)
+    limit: int | None = Field(default=None, ge=1, le=100000)
 
 
 class OfficialScoreRequest(BaseModel):
@@ -458,6 +473,12 @@ def create_app(
                     "source": entry.get("source") or "runs",
                     "passed": entry.get("passed"),
                     "failed": entry.get("failed"),
+                    "avg_latency_ms": entry.get("avg_latency_ms"),
+                    "total_tokens": entry.get("total_tokens"),
+                    "timeouts": entry.get("timeouts"),
+                    "errors": entry.get("errors"),
+                    "incorrect": entry.get("incorrect"),
+                    "recorded": entry.get("recorded"),
                 }
             rows.append(
                 {
@@ -725,6 +746,30 @@ def create_app(
             "mode": "file",
             "note": "已从手动导入的文件安装任务集。",
         }
+
+    @app.post("/benchmarks/import-remote", status_code=201)
+    async def import_remote_dataset_route(
+        request: RemoteBenchmarkRequest,
+    ) -> dict[str, Any]:
+        """Create/refresh a custom LLM benchmark from HuggingFace or ModelScope."""
+        try:
+            return await import_remote_benchmark(
+                benchmarks,
+                source=request.source,
+                dataset=request.dataset,
+                name=request.name,
+                benchmark_id=request.benchmark_id,
+                config=request.config,
+                split=request.split,
+                question_field=request.question_field,
+                answer_field=request.answer_field,
+                choices_field=request.choices_field,
+                limit=request.limit,
+            )
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        except httpx.HTTPError as error:
+            raise HTTPException(502, f"远程数据集下载失败: {error}") from error
 
     @app.post("/benchmarks/gaia/import-text")
     async def import_gaia_text(split: str = Query(default="all")) -> dict[str, Any]:

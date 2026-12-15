@@ -128,6 +128,7 @@ async def get_bytes(
     client: httpx.AsyncClient,
     url: str,
     *,
+    params: dict[str, Any] | None = None,
     headers: dict[str, str] | None = None,
     attempts: int = DEFAULT_ATTEMPTS,
     base_delay: float = DEFAULT_BASE_DELAY,
@@ -138,6 +139,7 @@ async def get_bytes(
     response = await _get_with_retry(
         client,
         url,
+        params=params,
         headers=headers,
         attempts=attempts,
         base_delay=base_delay,

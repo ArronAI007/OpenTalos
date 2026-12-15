@@ -571,6 +571,12 @@ export interface AgentEvalMatrixCell {
   source: "runs" | "official";
   passed: number | null;
   failed: number | null;
+  avg_latency_ms?: number | null;
+  total_tokens?: number | null;
+  timeouts?: number | null;
+  errors?: number | null;
+  incorrect?: number | null;
+  recorded?: number | null;
 }
 
 export interface AgentEvalMatrixRow {
@@ -600,6 +606,40 @@ export async function getAgentEvalScoreMatrix(
     `${AGENTEVAL_URL}/benchmarks/matrix?scope=${encodeURIComponent(scope)}`,
     { cache: "no-store" }
   );
+}
+
+export interface AgentEvalRemoteImportRequest {
+  source: "huggingface" | "modelscope";
+  dataset: string;
+  name?: string | null;
+  benchmark_id?: string | null;
+  config?: string | null;
+  split?: string | null;
+  question_field?: string | null;
+  answer_field?: string | null;
+  choices_field?: string | null;
+  limit?: number | null;
+}
+
+export interface AgentEvalRemoteImportResponse {
+  benchmark_id: string;
+  name: string;
+  task_count: number;
+  source: string;
+  dataset: string;
+  resolved: Record<string, unknown>;
+  source_url: string;
+}
+
+/** Download a public dataset from HuggingFace / ModelScope as a custom benchmark. */
+export async function importRemoteBenchmark(
+  payload: AgentEvalRemoteImportRequest
+): Promise<AgentEvalRemoteImportResponse> {
+  return fetchJson(`${AGENTEVAL_URL}/benchmarks/import-remote`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function getAgentEvalReport(

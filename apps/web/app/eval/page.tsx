@@ -637,6 +637,12 @@ function EvaluationCenterPage({
       (target) => `${target.kind}:${target.target_id}:${target.agent_id ?? ""}`
     )
   );
+  const matrixRows = (matrix?.benchmarks ?? []).filter(
+    (row) => Object.keys(row.cells).length > 0 || row.id === selectedBenchmarkId
+  );
+  const matrixTargets = (matrix?.targets ?? []).filter((target) =>
+    matrixRows.some((row) => target.key in row.cells)
+  );
   const visibleLeaderboard = sortByRecentRun(
     showSelectedOnly
       ? leaderboard.filter(
@@ -1359,8 +1365,8 @@ function EvaluationCenterPage({
               分数总览（行 = Benchmark，列 = Agent / 模型）
             </h3>
             <ScoreMatrix
-              rows={matrix?.benchmarks ?? []}
-              targets={matrix?.targets ?? []}
+              rows={matrixRows}
+              targets={matrixTargets}
               selectedBenchmarkId={selectedBenchmarkId}
               onSelectBenchmark={setSelectedBenchmarkId}
             />

@@ -371,6 +371,40 @@ apply as for Agent targets. A failed model call (HTTP error, missing key) is
 classified as `error`, a deadline hit as `timeout`, and only a completed reply
 with the wrong answer as `incorrect`.
 
+### Importing other public datasets (HuggingFace / ModelScope)
+
+Beyond the built-in suites, any public tabular dataset can be turned into a
+custom pure-LLM benchmark from HuggingFace or ModelScope:
+
+```text
+POST /benchmarks/import-remote
+{
+  "source": "huggingface",          // or "modelscope"
+  "dataset": "AI-ModelScope/gsm8k", // owner/name
+  "name": "MS GSM8K",               // optional
+  "benchmark_id": "ms-gsm8k",       // optional (default derived from dataset+split)
+  "config": null, "split": "test",  // optional
+  "question_field": null, "answer_field": null, "choices_field": null
+}
+```
+
+- HuggingFace: Hub parquet CDN first (auto-picks config/split when omitted,
+  `test` > `validation` > `dev` > `train`), rows API / raw file tree fallback,
+  `HF_TOKEN` honoured for gated datasets.
+- ModelScope: dataset repo tree (`/api/v1/datasets/<id>/repo/tree`) + raw
+  files; parquet / jsonl / json / csv are all supported.
+- Field auto-detection: question (`question/problem/prompt/instruction/input/…`),
+  answer (`answer/final_answer/target/label/…`), choices
+  (`choices/options/candidates`). Rows with choices + letter/index/text answer
+  become `choice` tasks; numeric answers use the numeric grader, LaTeX-like
+  answers `math`, everything else `exact` (final-answer extraction tolerant of
+  prose). Overrides can be passed explicitly.
+- The created benchmark lives in `<data-dir>/benchmarks/custom.json` with
+  `target_kinds: ["llm"]`, metric `Acc`, and shows up in the catalog, the score
+  matrix and the leaderboard like any built-in suite. The web 纯大模型 page has
+  an "从 HuggingFace / ModelScope 导入数据集为新 Benchmark" form for the same
+  endpoint.
+
 ### Dataset downloads, retries and manual import
 
 Public datasets are fetched straight from the Hugging Face Hub's parquet files
@@ -468,6 +502,17 @@ THU-ResearchMath has a deterministic math grader (`expected_answer.mode: "math"`
 LaTeX-aware normalization (`\frac`/`\dfrac`, `\left/\right`, `$…$`,
 `\boxed{}`), exact rational comparison, and a numeric fallback, so short
 research-level answers like `\frac{3}{4}` match `0.75` or `3/4`.
+
+### Benchmark × model score matrix
+
+`GET /benchmarks/matrix?scope=llm|agent` returns an industry-style table: rows
+are benchmarks, columns are models/targets (run targets and imported official
+scores), every cell is the 0-100 score produced by that benchmark's own rule
+plus key metrics — `samples`, `avg_latency_ms`, `total_tokens`, `timeouts`,
+`errors`, `incorrect`, `recorded`. The web evaluation pages show it as a
+分数总览 table where rows/columns follow the multi-selected benchmarks and
+models; a metric switch (分数 / 平均耗时 / Token / 样本数) picks the headline
+cell value while the tooltip carries the full breakdown.
 
 ## Workspace and final-state assertions
 

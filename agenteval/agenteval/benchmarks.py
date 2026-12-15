@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Literal
@@ -389,11 +390,57 @@ class BenchmarkCatalog:
         self.data_dir = Path(data_dir)
         self.root = self.data_dir / "benchmarks"
 
+    @property
+    def custom_path(self) -> Path:
+        return self.root / "custom.json"
+
+    def custom_specs(self) -> list[BenchmarkSpec]:
+        """User-imported benchmarks (e.g. from HuggingFace / ModelScope)."""
+        path = self.custom_path
+        if not path.is_file():
+            return []
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        items = payload.get("benchmarks", []) if isinstance(payload, dict) else payload
+        specs: list[BenchmarkSpec] = []
+        for item in items if isinstance(items, list) else []:
+            try:
+                specs.append(BenchmarkSpec.model_validate(item))
+            except ValueError:
+                continue
+        return specs
+
+    def register_custom(self, spec: BenchmarkSpec) -> None:
+        """Persist a user-imported benchmark definition."""
+        if any(item.id == spec.id for item in STANDARD_BENCHMARKS):
+            raise ValueError(f"{spec.id} 是内置评估集，不能覆盖")
+        specs = [item for item in self.custom_specs() if item.id != spec.id]
+        specs.append(spec)
+        self.custom_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.custom_path.with_suffix(".json.tmp")
+        temporary.write_text(
+            json.dumps(
+                {"benchmarks": [item.model_dump(mode="json") for item in specs]},
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        os.replace(temporary, self.custom_path)
+
     def list(self) -> list[BenchmarkListing]:
-        return [self._listing(spec) for spec in STANDARD_BENCHMARKS]
+        return [
+            self._listing(spec)
+            for spec in (*STANDARD_BENCHMARKS, *self.custom_specs())
+        ]
 
     def get(self, benchmark_id: str) -> BenchmarkSpec:
         for spec in STANDARD_BENCHMARKS:
+            if spec.id == benchmark_id:
+                return spec
+        for spec in self.custom_specs():
             if spec.id == benchmark_id:
                 return spec
         raise KeyError(benchmark_id)

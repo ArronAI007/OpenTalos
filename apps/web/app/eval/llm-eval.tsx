@@ -22,6 +22,7 @@ import {
   getAgentEvalScoreMatrix,
   importBenchmarkDataset,
   importBenchmarkFile,
+  importRemoteBenchmark,
   listAgentEvalBenchmarks,
   listAgentEvalRuns,
   listAgentEvalTargets,
@@ -55,6 +56,7 @@ import { EvalTabs } from "./eval-tabs";
 import { ScoreMatrix } from "./score-matrix";
 
 const BENCHMARK_STORAGE_KEY = "opentalos.eval.llm.benchmark";
+const BENCHMARKS_STORAGE_KEY = "opentalos.eval.llm.benchmarks";
 const TARGETS_STORAGE_KEY = "opentalos.eval.llm.targets";
 const LIMIT_STORAGE_KEY = "opentalos.eval.llm.limit";
 
@@ -206,12 +208,27 @@ export function LlmEvaluationCenter() {
   const [selectedBenchmarkId, setSelectedBenchmarkId] = useState(
     () => readStored(BENCHMARK_STORAGE_KEY) ?? ""
   );
+  const [selectedBenchmarkIds, setSelectedBenchmarkIds] = useState<
+    Set<string>
+  >(() => {
+    const stored = readStored(BENCHMARKS_STORAGE_KEY);
+    return new Set(stored ? stored.split(",").filter(Boolean) : []);
+  });
+  const benchmarkSelectionReady = useRef(false);
   const [selectedTargetKeys, setSelectedTargetKeys] = useState<Set<string>>(
     () => {
       const stored = readStored(TARGETS_STORAGE_KEY);
       return new Set(stored ? stored.split(",").filter(Boolean) : []);
     }
   );
+  const [remoteSource, setRemoteSource] = useState<
+    "huggingface" | "modelscope"
+  >("huggingface");
+  const [remoteDataset, setRemoteDataset] = useState("");
+  const [remoteName, setRemoteName] = useState("");
+  const [remoteSplit, setRemoteSplit] = useState("");
+  const [remoteQuestionField, setRemoteQuestionField] = useState("");
+  const [remoteAnswerField, setRemoteAnswerField] = useState("");
   const [limitValue, setLimitValue] = useState(
     () => readStored(LIMIT_STORAGE_KEY) ?? NEW_BENCHMARK_DEFAULT_LIMIT
   );
@@ -293,6 +310,18 @@ export function LlmEvaluationCenter() {
         setBenchmarks(llm);
         setTargets(llmTargets(allTargets));
         setRuns(listed);
+        setSelectedBenchmarkIds((current) => {
+          const valid = new Set(llm.map((item) => item.id));
+          if (!benchmarkSelectionReady.current) {
+            benchmarkSelectionReady.current = true;
+            const kept = new Set(
+              Array.from(current).filter((id) => valid.has(id))
+            );
+            // First visit: all LLM benchmarks are checked (multi-select).
+            return kept.size > 0 ? kept : new Set(valid);
+          }
+          return new Set(Array.from(current).filter((id) => valid.has(id)));
+        });
         setSelectedBenchmarkId((current) =>
           current && llm.some((item) => item.id === current)
             ? current
@@ -341,12 +370,38 @@ export function LlmEvaluationCenter() {
   }, [selectedTargetKeys]);
 
   useEffect(() => {
+    writeStored(
+      BENCHMARKS_STORAGE_KEY,
+      Array.from(selectedBenchmarkIds).join(",")
+    );
+  }, [selectedBenchmarkIds]);
+
+  useEffect(() => {
     writeStored(LIMIT_STORAGE_KEY, limitValue);
   }, [limitValue]);
 
   const selectedBenchmark =
     benchmarks?.find((item) => item.id === selectedBenchmarkId) ??
     benchmarks?.[0];
+
+  const checkedBenchmarks = useMemo(
+    () =>
+      (benchmarks ?? []).filter((item) => selectedBenchmarkIds.has(item.id)),
+    [benchmarks, selectedBenchmarkIds]
+  );
+  const runBenchmarks = useMemo(() => {
+    const installed = checkedBenchmarks.filter((item) => item.installed);
+    if (installed.length > 0) return installed;
+    return selectedBenchmark?.installed ? [selectedBenchmark] : [];
+  }, [checkedBenchmarks, selectedBenchmark]);
+  const toggleBenchmark = useCallback((benchmarkId: string) => {
+    setSelectedBenchmarkIds((current) => {
+      const next = new Set(current);
+      if (next.has(benchmarkId)) next.delete(benchmarkId);
+      else next.add(benchmarkId);
+      return next;
+    });
+  }, []);
 
   const availableTargets = useMemo(
     () => [...targets, ...customTargets],
@@ -360,6 +415,32 @@ export function LlmEvaluationCenter() {
       ),
     [availableTargets, selectedTargetKeys]
   );
+
+  const matrixRows = useMemo(() => {
+    if (!matrix) return [];
+    if (checkedBenchmarks.length > 0) {
+      const ids = new Set(checkedBenchmarks.map((item) => item.id));
+      return matrix.benchmarks.filter((row) => ids.has(row.id));
+    }
+    return matrix.benchmarks.filter(
+      (row) =>
+        Object.keys(row.cells).length > 0 || row.id === selectedBenchmarkId
+    );
+  }, [matrix, checkedBenchmarks, selectedBenchmarkId]);
+
+  const matrixTargets = useMemo(() => {
+    if (selectedTargets.length > 0) {
+      // Chosen models are always columns, even before they have any score.
+      return selectedTargets.map((target) => ({
+        key: `llm:${target.target_id}:`,
+        label: target.label || target.model || target.target_id,
+        detail: llmTargetSummary(target),
+        kind: "llm" as const,
+        target_id: target.target_id,
+      }));
+    }
+    return matrix?.targets ?? [];
+  }, [matrix, selectedTargets]);
 
   const benchmarkRuns = useMemo(
     () =>
@@ -462,7 +543,10 @@ export function LlmEvaluationCenter() {
   );
 
   const handleRun = useCallback(async () => {
-    if (!selectedBenchmark?.installed) return;
+    if (runBenchmarks.length === 0) {
+      setError("请至少选择一个已导入数据的 Benchmark");
+      return;
+    }
     if (selectedTargets.length === 0) return;
     setBusy(true);
     setError(null);
@@ -483,19 +567,22 @@ export function LlmEvaluationCenter() {
           timeout_seconds: target.timeout_seconds ?? null,
         })
       );
-      const limit = parseLlmTaskLimit(
-        limitValue,
-        selectedBenchmark.task_count
-      );
-      const created = await createAgentEvalBenchmarkRuns(
-        selectedBenchmark.id,
-        payloadTargets,
-        limit
-      );
-      inFlightIdsRef.current = new Set(created.runs.map((run) => run.id));
-      setRuns((current) => mergeActiveRuns(current, created.runs));
+      const createdRuns: AgentEvalRunSummary[] = [];
+      let taskTotal = 0;
+      for (const benchmark of runBenchmarks) {
+        const limit = parseLlmTaskLimit(limitValue, benchmark.task_count);
+        const created = await createAgentEvalBenchmarkRuns(
+          benchmark.id,
+          payloadTargets,
+          limit
+        );
+        createdRuns.push(...created.runs);
+        taskTotal += created.task_count;
+      }
+      inFlightIdsRef.current = new Set(createdRuns.map((run) => run.id));
+      setRuns((current) => mergeActiveRuns(current, createdRuns));
       setNotice(
-        `已提交 ${created.task_count} 个任务 × ${created.target_count} 个大模型`
+        `已提交 ${runBenchmarks.length} 个 Benchmark × ${payloadTargets.length} 个模型 = ${createdRuns.length} 条运行（共 ${taskTotal} 题）`
       );
       await loadRuns();
     } catch (reason) {
@@ -506,8 +593,59 @@ export function LlmEvaluationCenter() {
   }, [
     limitValue,
     loadRuns,
-    selectedBenchmark,
+    runBenchmarks,
     selectedTargets,
+  ]);
+
+  const handleRemoteImport = useCallback(async () => {
+    if (!remoteDataset.trim()) {
+      setError("请填写数据集 ID（例如 owner/name）");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await importRemoteBenchmark({
+        source: remoteSource,
+        dataset: remoteDataset.trim(),
+        name: remoteName.trim() || null,
+        split: remoteSplit.trim() || null,
+        question_field: remoteQuestionField.trim() || null,
+        answer_field: remoteAnswerField.trim() || null,
+      });
+      await loadBenchmarks();
+      setSelectedBenchmarkId(created.benchmark_id);
+      setSelectedBenchmarkIds((current) =>
+        new Set(current).add(created.benchmark_id)
+      );
+      setNotice(
+        `已从 ${
+          remoteSource === "huggingface" ? "HuggingFace" : "ModelScope"
+        } 导入 ${created.name}：${created.task_count} 个任务`
+      );
+      setRemoteDataset("");
+      setRemoteName("");
+      setRemoteSplit("");
+      setRemoteQuestionField("");
+      setRemoteAnswerField("");
+      await loadMatrix();
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "远程数据集导入失败"
+      );
+    } finally {
+      setBusy(false);
+    }
+  }, [
+    loadBenchmarks,
+    loadMatrix,
+    remoteAnswerField,
+    remoteDataset,
+    remoteName,
+    remoteQuestionField,
+    remoteSource,
+    remoteSplit,
   ]);
 
   const addCustomTarget = useCallback(() => {
@@ -608,13 +746,16 @@ export function LlmEvaluationCenter() {
     );
   }
 
-  const plannedTaskCount = selectedBenchmark
-    ? Math.min(
-        parseLlmTaskLimit(limitValue, selectedBenchmark.task_count),
-        selectedBenchmark.task_count
-      )
-    : 0;
-  const plannedEvaluations = plannedTaskCount * selectedTargets.length;
+  const plannedTaskTotal = runBenchmarks.reduce(
+    (sum, benchmark) =>
+      sum +
+      Math.min(
+        parseLlmTaskLimit(limitValue, benchmark.task_count),
+        benchmark.task_count
+      ),
+    0
+  );
+  const plannedEvaluations = plannedTaskTotal * selectedTargets.length;
 
   return (
     <section className="space-y-5 p-6">
@@ -642,36 +783,122 @@ export function LlmEvaluationCenter() {
 
       <div className="grid gap-3 lg:grid-cols-[1.2fr_1fr]">
         <div className="rounded-xl border border-border bg-surface p-4">
-          <h2 className="text-sm font-medium">1. 选择大模型 Benchmark</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-medium">1. 选择大模型 Benchmark</h2>
+            <span className="text-xs text-text-secondary">
+              已选 {checkedBenchmarks.length} · 可多选
+            </span>
+          </div>
           <div className="mt-3 max-h-56 space-y-1 overflow-y-auto rounded-lg border border-border p-1">
             {benchmarks.map((benchmark) => (
-              <button
+              <div
                 key={benchmark.id}
-                type="button"
-                aria-pressed={selectedBenchmark?.id === benchmark.id}
-                onClick={() => setSelectedBenchmarkId(benchmark.id)}
-                className={`flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-left ${
+                className={`flex items-center gap-2 rounded-md px-2 py-1.5 ${
                   selectedBenchmark?.id === benchmark.id
                     ? "bg-sidebar"
                     : "hover:bg-sidebar/60"
                 }`}
               >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">
-                    {benchmark.name}
+                <input
+                  type="checkbox"
+                  checked={selectedBenchmarkIds.has(benchmark.id)}
+                  onChange={() => toggleBenchmark(benchmark.id)}
+                  aria-label={`选择 ${benchmark.name}`}
+                />
+                <button
+                  type="button"
+                  aria-pressed={selectedBenchmark?.id === benchmark.id}
+                  onClick={() => setSelectedBenchmarkId(benchmark.id)}
+                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">
+                      {benchmark.name}
+                    </span>
+                    <span className="block truncate text-xs text-text-secondary">
+                      {benchmark.category}
+                    </span>
                   </span>
-                  <span className="block truncate text-xs text-text-secondary">
-                    {benchmark.category}
+                  <span className="shrink-0 text-xs text-text-secondary">
+                    {benchmark.installed
+                      ? `${benchmark.task_count} 个任务`
+                      : "待导入"}
                   </span>
-                </span>
-                <span className="shrink-0 text-xs text-text-secondary">
-                  {benchmark.installed
-                    ? `${benchmark.task_count} 个任务`
-                    : "待导入"}
-                </span>
-              </button>
+                </button>
+              </div>
             ))}
           </div>
+          <details className="mt-3 rounded-lg border border-border p-3">
+            <summary className="cursor-pointer text-sm font-medium">
+              从 HuggingFace / ModelScope 导入数据集为新 Benchmark
+            </summary>
+            <div className="mt-3 space-y-2">
+              <label className="block text-sm">
+                数据集来源
+                <select
+                  value={remoteSource}
+                  onChange={(event) =>
+                    setRemoteSource(
+                      event.target.value as "huggingface" | "modelscope"
+                    )
+                  }
+                  className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2"
+                >
+                  <option value="huggingface">HuggingFace</option>
+                  <option value="modelscope">ModelScope</option>
+                </select>
+              </label>
+              <TextField
+                label="数据集 ID（owner/name）"
+                value={remoteDataset}
+                placeholder={
+                  remoteSource === "huggingface"
+                    ? "例如 openai/gsm8k"
+                    : "例如 AI-ModelScope/gsm8k"
+                }
+                onChange={setRemoteDataset}
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <TextField
+                  label="Benchmark 名称（可选）"
+                  value={remoteName}
+                  onChange={setRemoteName}
+                />
+                <TextField
+                  label="split（可选）"
+                  value={remoteSplit}
+                  placeholder="test / validation"
+                  onChange={setRemoteSplit}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <TextField
+                  label="题目字段（可选，自动识别）"
+                  value={remoteQuestionField}
+                  placeholder="question"
+                  onChange={setRemoteQuestionField}
+                />
+                <TextField
+                  label="答案字段（可选，自动识别）"
+                  value={remoteAnswerField}
+                  placeholder="answer"
+                  onChange={setRemoteAnswerField}
+                />
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleRemoteImport()}
+                className="rounded-lg border border-border px-3 py-1.5 text-xs disabled:opacity-50"
+              >
+                下载并创建 Benchmark
+              </button>
+              <p className="text-xs text-text-secondary">
+                从 HuggingFace / ModelScope 下载公开数据集（parquet / jsonl / json /
+                csv），自动识别题目、选项与答案字段并创建纯大模型 Benchmark。
+              </p>
+            </div>
+          </details>
           {selectedBenchmark && (
             <div className="mt-3 space-y-2 text-sm">
               <p className="text-text-secondary">
@@ -769,8 +996,8 @@ export function LlmEvaluationCenter() {
                     </option>
                   </select>
                   <span>
-                    将评估 {plannedTaskCount} 条 × {selectedTargets.length} 个模型 ={" "}
-                    {plannedEvaluations} 次
+                    将评估 {runBenchmarks.length} 个 Benchmark（共 {plannedTaskTotal}{" "}
+                    题）× {selectedTargets.length} 个模型 = {plannedEvaluations} 次
                   </span>
                 </label>
               )}
@@ -899,7 +1126,7 @@ export function LlmEvaluationCenter() {
             type="button"
             disabled={
               busy ||
-              !selectedBenchmark?.installed ||
+              runBenchmarks.length === 0 ||
               selectedTargets.length === 0
             }
             onClick={() => void handleRun()}
@@ -945,8 +1172,8 @@ export function LlmEvaluationCenter() {
           <div>
             <h2 className="text-sm font-medium">3. 大模型排行榜</h2>
             <p className="mt-1 text-xs text-text-secondary">
-              {selectedBenchmark?.name ?? "Benchmark"} ·
-              每个模型仅采用每个任务的最新一次结果 · 按分数、平均耗时排名
+              所选 Benchmark × 大模型：分数按各 Benchmark 官方计算逻辑折算 ·
+              每格为该模型最新结果
             </p>
           </div>
           {selectedBenchmark && (
@@ -956,8 +1183,8 @@ export function LlmEvaluationCenter() {
           )}
         </div>
         <ScoreMatrix
-          rows={matrix?.benchmarks ?? []}
-          targets={matrix?.targets ?? []}
+          rows={matrixRows}
+          targets={matrixTargets}
           selectedBenchmarkId={selectedBenchmarkId}
           onSelectBenchmark={setSelectedBenchmarkId}
         />

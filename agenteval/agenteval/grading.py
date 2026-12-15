@@ -314,7 +314,14 @@ def grade_answer(
     candidate = _normalized(reply, case_sensitive=case_sensitive)
     want = _normalized(expected, case_sensitive=case_sensitive)
     if mode == "exact":
-        return candidate == want
+        if candidate == want:
+            return True
+        # Industry "exact match": compare the extracted final answer too, so
+        # "The answer is Paris." matches "Paris" but "know" still misses "no".
+        for option in _math_candidates(reply):
+            if _normalized(option, case_sensitive=case_sensitive) == want:
+                return True
+        return False
     if mode == "contains":
         return want in candidate
     return False

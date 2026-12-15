@@ -619,11 +619,15 @@ async def test_score_matrix_puts_each_benchmark_on_its_own_rule(
     gaia_cell = rows["gaia"]["cells"]["opentalos:opentalos:"]
     assert gaia_cell["score"] == 100.0
     assert gaia_cell["source"] == "runs"
+    assert gaia_cell["avg_latency_ms"] == 120
+    assert gaia_cell["total_tokens"] == 12
 
     tb_cell = rows["terminal-bench"]["cells"]["official:k3.1-pro"]
     assert tb_cell["score"] == 68.2
     assert tb_cell["samples"] == 66
     assert tb_cell["source"] == "official"
+    assert tb_cell["avg_latency_ms"] is None
+    assert tb_cell["total_tokens"] is None
     assert rows["terminal-bench"]["metric"] == "Acc"
 
     sweep_cell = rows["swe-sweep"]["cells"]["official:deepseek-v4.1"]
