@@ -511,8 +511,19 @@ scores), every cell is the 0-100 score produced by that benchmark's own rule
 plus key metrics — `samples`, `avg_latency_ms`, `total_tokens`, `timeouts`,
 `errors`, `incorrect`, `recorded`. The web evaluation pages show it as a
 分数总览 table where rows/columns follow the multi-selected benchmarks and
-models; a metric switch (分数 / 平均耗时 / Token / 样本数) picks the headline
-cell value while the tooltip carries the full breakdown.
+models. All key metrics are unified in one table per cell (no metric switcher):
+the benchmark's 0-100 score (row maximum bold) plus sample coverage
+(`scored/total`), average latency, token usage and failure count; the CSV
+export carries every metric per target.
+
+Sampling for partial runs: `limit` picks **evenly spaced tasks** across the
+whole task set (deterministic stratified preview), never the first N rows —
+benchmark files are grouped (MMLU's first 20 rows are all `abstract_algebra`),
+so a prefix sample measured one subject instead of the suite. Local scores are
+zero-shot and graded by this service; differences from published leaderboard
+numbers normally come from sample coverage, few-shot/prompting, grading
+implementation, model version or temperature — always read the sample coverage
+together with the score.
 
 ## Workspace and final-state assertions
 

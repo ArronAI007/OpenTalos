@@ -1141,7 +1141,7 @@ function EvaluationCenterPage({
                           checked={!runAllTasks}
                           onChange={() => setRunAllTasks(false)}
                         />
-                        前
+                        抽样
                         <input
                           value={limit}
                           onChange={(event) => {
@@ -1182,7 +1182,8 @@ function EvaluationCenterPage({
                       !runAllTasks &&
                       plannedTaskCount < selectedBenchmark.task_count && (
                         <p className="mt-1 text-[11px] text-text-secondary">
-                          仅评估前 {plannedTaskCount} 条，其余{" "}
+                          均匀抽样 {plannedTaskCount} 条（覆盖全部{" "}
+                          {selectedBenchmark.task_count} 条的等距样本），其余{" "}
                           {selectedBenchmark.task_count - plannedTaskCount}{" "}
                           条本次跳过。
                         </p>

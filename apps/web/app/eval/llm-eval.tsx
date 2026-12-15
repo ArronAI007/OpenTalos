@@ -866,7 +866,7 @@ export function LlmEvaluationCenter() {
               Benchmark × 模型
             </h2>
             <p className={styles.sectionDescription}>
-              每格为该模型在该 Benchmark 上的最新结果；可切换分数、耗时、Token、失败数和样本数。
+              每格为该模型在该 Benchmark 上的最新结果：分数、样本覆盖、平均耗时、Token 与失败数统一展示在同一张表中。
             </p>
           </div>
           <span className={styles.dimensionBadge}>
@@ -1116,10 +1116,10 @@ export function LlmEvaluationCenter() {
                     onChange={(event) => setLimitValue(event.target.value)}
                     className={styles.input}
                   >
-                    <option value="10">前 10 条</option>
-                    <option value="20">前 20 条</option>
-                    <option value="50">前 50 条</option>
-                    <option value="200">前 200 条</option>
+                    <option value="10">均匀抽样 10 条</option>
+                    <option value="20">均匀抽样 20 条</option>
+                    <option value="50">均匀抽样 50 条</option>
+                    <option value="200">均匀抽样 200 条</option>
                     <option value="all">
                       全部 {selectedBenchmark.task_count} 条
                     </option>

@@ -814,7 +814,7 @@ def create_app(
         if not tasks:
             raise HTTPException(422, "benchmark has no runnable tasks")
         if not selected_ids:
-            tasks = tasks[: request.limit]
+            tasks = _sample_evenly(tasks, request.limit)
         targets = _deduplicate_targets(request.targets)
         disallowed = [
             target for target in targets if target.kind not in listing.target_kinds
@@ -844,6 +844,7 @@ def create_app(
             "benchmark_id": benchmark_id,
             "task_count": len(tasks),
             "target_count": len(targets),
+            "sampling": "explicit" if selected_ids else "even",
             "runs": runs,
         }
 
@@ -906,6 +907,24 @@ def create_app(
         return EvalRun.model_validate(run["result"])
 
     return app
+
+
+def _sample_evenly(tasks: list[EvalTask], limit: int) -> list[EvalTask]:
+    """Pick ``limit`` tasks spread evenly across the whole set.
+
+    Taking the first N rows is biased: benchmark files are grouped (MMLU's
+    first 20 rows are all ``abstract_algebra``), so a 20-task preview measured
+    one subject instead of the suite. Evenly spaced indices keep a small sample
+    representative and deterministic.
+    """
+    total = len(tasks)
+    if limit >= total:
+        return list(tasks)
+    if limit <= 0:
+        return []
+    step = total / limit
+    indices = sorted({min(total - 1, int((index + 0.5) * step)) for index in range(limit)})
+    return [tasks[index] for index in indices]
 
 
 def _deduplicate_targets(

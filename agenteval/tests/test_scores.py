@@ -643,3 +643,23 @@ async def test_score_matrix_puts_each_benchmark_on_its_own_rule(
     assert all(row["target_kinds"] == ["llm"] for row in llm.json()["benchmarks"])
 
     await service.aclose()
+
+
+def test_even_sampling_spreads_preview_across_whole_task_set() -> None:
+    from agenteval.service import _sample_evenly
+
+    tasks = [
+        EvalTask.model_validate(
+            {"id": f"t{index}", "name": f"t{index}", "turns": [{"content": "x"}]}
+        )
+        for index in range(57)
+    ]
+    picked = _sample_evenly(tasks, 10)
+    assert len(picked) == 10
+    indices = [int(task.id[1:]) for task in picked]
+    assert indices == sorted(indices)
+    # Spread across the whole ordered set instead of taking the first 10 rows.
+    assert indices[0] <= 5
+    assert indices[-1] >= 50
+    assert len(set(indices)) == 10
+    assert _sample_evenly(tasks, 100) == tasks

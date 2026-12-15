@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 
 import type {
@@ -65,8 +64,7 @@ const rows: AgentEvalMatrixRow[] = [
 ];
 
 describe("ScoreMatrix", () => {
-  test("renders the selected benchmark x model matrix and switches key metrics", async () => {
-    const user = userEvent.setup();
+  test("unifies score and key metrics in one table without a metric switcher", async () => {
     render(<ScoreMatrix rows={rows} targets={targets} />);
 
     expect(screen.getByTestId("score-matrix")).toBeInTheDocument();
@@ -74,14 +72,18 @@ describe("ScoreMatrix", () => {
     expect(screen.getByText("Model A")).toBeInTheDocument();
     expect(screen.getByText("Model B")).toBeInTheDocument();
     expect(screen.getByText("82.5")).toBeInTheDocument();
-    expect(screen.getByText(/通过 17 · 失败 3 · 1.3s · 1.5k tok/)).toBeInTheDocument();
-
-    const latency = screen.getByRole("button", { name: "平均耗时" });
-    await user.click(latency);
-
-    expect(latency).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("1.3s")).toBeInTheDocument();
-    expect(screen.getByText("750ms")).toBeInTheDocument();
+    expect(screen.getByText("64.0")).toBeInTheDocument();
+    expect(screen.getByText(/样本 20\/100/)).toBeInTheDocument();
+    expect(screen.getByText(/耗时 1\.3s/)).toBeInTheDocument();
+    expect(screen.getByText(/Token 1\.5k/)).toBeInTheDocument();
+    expect(screen.getByText(/失败 3/)).toBeInTheDocument();
+    // Official cells carry their own sample count and badge.
+    expect(screen.getByText(/样本 20 · 耗时 750ms/)).toBeInTheDocument();
+    expect(screen.getAllByText(/官方成绩/).length).toBeGreaterThanOrEqual(1);
+    // One unified table: no metric tabs to switch between.
+    expect(screen.queryByRole("group", { name: "矩阵指标" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "平均耗时" })).toBeNull();
+    expect(screen.getByRole("button", { name: "导出 CSV" })).toBeInTheDocument();
   });
 
   test("explains the empty state before both axes have results", () => {

@@ -1,22 +1,15 @@
 "use client";
 
-import { useState } from "react";
-
 import type {
   AgentEvalMatrixCell,
   AgentEvalMatrixRow,
   AgentEvalMatrixTarget,
 } from "@/lib/agenteval-api";
 import {
-  MATRIX_METRICS,
-  formatMatrixLatency,
   formatMatrixMetric,
-  formatMatrixTokens,
   matrixBestByRow,
-  matrixCsv,
-  matrixMetricNumber,
-  matrixMetricOption,
-  type EvalMatrixMetric,
+  matrixCellSummary,
+  matrixCsvAll,
 } from "@/lib/eval-matrix";
 import styles from "./llm-eval.module.css";
 
@@ -27,30 +20,16 @@ function scoreTone(cell: AgentEvalMatrixCell | undefined): string {
   return styles.scoreLow;
 }
 
-function secondaryText(cell: AgentEvalMatrixCell): string {
-  const parts: string[] = [];
-  if (typeof cell.passed === "number") parts.push(`通过 ${cell.passed}`);
-  if (typeof cell.failed === "number") parts.push(`失败 ${cell.failed}`);
-  if (typeof cell.avg_latency_ms === "number") {
-    parts.push(formatMatrixLatency(cell.avg_latency_ms));
-  }
-  if (typeof cell.total_tokens === "number") {
-    parts.push(`${formatMatrixTokens(cell.total_tokens)} tok`);
-  }
-  return parts.join(" · ");
-}
-
 function downloadCsv(
   rows: readonly AgentEvalMatrixRow[],
-  targets: readonly AgentEvalMatrixTarget[],
-  metric: EvalMatrixMetric
+  targets: readonly AgentEvalMatrixTarget[]
 ): void {
-  const csv = matrixCsv(rows, targets, metric);
+  const csv = matrixCsvAll(rows, targets);
   const blob = new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `llm-eval-${metric}-matrix.csv`;
+  link.download = "llm-eval-matrix.csv";
   document.body.append(link);
   link.click();
   link.remove();
@@ -58,9 +37,10 @@ function downloadCsv(
 }
 
 /**
- * Organic lab ledger: rows are benchmarks, columns are models. The selected
- * metric drives the full grid; score view keeps important secondary metrics
- * directly inside each cell instead of hiding them in hover-only tooltips.
+ * Organic lab ledger: rows are benchmarks, columns are models. All key
+ * metrics live in ONE unified table — each cell shows the benchmark's own
+ * 0-100 score plus sample coverage, average latency, tokens and failures
+ * (no metric switcher, everything visible at once).
  */
 export function ScoreMatrix({
   rows,
@@ -73,9 +53,7 @@ export function ScoreMatrix({
   selectedBenchmarkId?: string;
   onSelectBenchmark?: (benchmarkId: string) => void;
 }) {
-  const [metric, setMetric] = useState<EvalMatrixMetric>("score");
-  const activeMetric = matrixMetricOption(metric);
-  const bestByRow = matrixBestByRow(rows, targets, metric);
+  const bestByRow = matrixBestByRow(rows, targets, "score");
 
   if (rows.length === 0 || targets.length === 0) {
     return (
@@ -91,29 +69,16 @@ export function ScoreMatrix({
   return (
     <div data-testid="score-matrix">
       <div className={styles.matrixToolbar}>
-        <div className={styles.metricTabs} role="group" aria-label="矩阵指标">
-          {MATRIX_METRICS.map((option) => (
-            <button
-              key={option.key}
-              type="button"
-              aria-pressed={metric === option.key}
-              title={option.hint}
-              onClick={() => setMetric(option.key)}
-              className={`${styles.metricTab} ${
-                metric === option.key ? styles.metricTabActive : ""
-              }`}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <span className={styles.panelMeta}>
+          统一指标：分数 · 样本覆盖 · 平均耗时 · Token · 失败数
+        </span>
         <div className={styles.matrixActions}>
           <span className={styles.panelMeta}>
             {rows.length} × {targets.length}
           </span>
           <button
             type="button"
-            onClick={() => downloadCsv(rows, targets, metric)}
+            onClick={() => downloadCsv(rows, targets)}
             className={styles.secondaryButton}
           >
             导出 CSV
@@ -158,10 +123,10 @@ export function ScoreMatrix({
                   </td>
                   {targets.map((target) => {
                     const cell = row.cells[target.key];
-                    const value = matrixMetricNumber(cell, metric);
-                    const highlighted = value !== null && value === best;
-                    const secondary = cell && metric === "score"
-                      ? secondaryText(cell)
+                    const highlighted =
+                      cell !== undefined && cell.score === best;
+                    const summary = cell
+                      ? matrixCellSummary(cell, row.task_count).join(" · ")
                       : "";
                     return (
                       <td
@@ -169,30 +134,20 @@ export function ScoreMatrix({
                         className={styles.matrixValueCell}
                         title={
                           cell
-                            ? `分数 ${cell.score.toFixed(2)} · ${
-                                cell.samples ?? 0
-                              } 样本 · 平均耗时 ${formatMatrixLatency(
-                                cell.avg_latency_ms
-                              )} · Token ${formatMatrixTokens(
-                                cell.total_tokens
-                              )} · ${
-                                cell.source === "official"
-                                  ? "官方成绩"
-                                  : "本服务评分"
-                              }`
+                            ? `分数 ${cell.score.toFixed(2)} · ${summary}`
                             : undefined
                         }
                       >
                         {cell ? (
                           <span
-                            className={`${styles.cellValue} ${
-                              metric === "score" ? scoreTone(cell) : ""
-                            } ${highlighted ? styles.bestCell : ""}`}
+                            className={`${styles.cellValue} ${scoreTone(cell)} ${
+                              highlighted ? styles.bestCell : ""
+                            }`}
                           >
-                            {formatMatrixMetric(cell, metric)}
-                            {secondary && (
+                            {formatMatrixMetric(cell, "score")}
+                            {summary && (
                               <span className={styles.secondaryMetric}>
-                                {secondary}
+                                {summary}
                               </span>
                             )}
                           </span>
@@ -209,8 +164,9 @@ export function ScoreMatrix({
         </table>
       </div>
       <p className={styles.matrixCaption}>
-        当前显示：{activeMetric.label} · {activeMetric.hint} ·
-        {activeMetric.lowerIsBetter ? " 数值越低越好" : " 数值越高越好"}
+        每格统一展示：分数（粗体为该行最高分）· 样本覆盖（已评/总题数，官方成绩为样本数）·
+        平均耗时 · Token · 失败数。每个 Benchmark 按各自官方计算逻辑折算为 0–100
+        分数；本地分数与公开榜的差异通常来自抽样条数、few-shot/提示词、判分实现、模型版本与温度。
       </p>
     </div>
   );

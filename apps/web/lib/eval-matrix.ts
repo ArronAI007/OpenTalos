@@ -151,3 +151,75 @@ export function matrixCsv(
   return [header.map(csvCell).join(","), ...lines.map((line) => line.join(","))]
     .join("\r\n");
 }
+
+
+/** Sample coverage shown in the unified cell: scored / total tasks for runs. */
+export function matrixSampleCoverage(
+  cell: AgentEvalMatrixCell,
+  taskCount: number
+): string {
+  if (typeof cell.samples !== "number") return "—";
+  if (cell.source !== "official" && taskCount > 0) {
+    return `${cell.samples}/${taskCount}`;
+  }
+  return String(cell.samples);
+}
+
+/**
+ * All key metrics for one cell, rendered together under the score in the
+ * unified matrix table (no metric switcher).
+ */
+export function matrixCellSummary(
+  cell: AgentEvalMatrixCell,
+  taskCount: number
+): string[] {
+  const parts: string[] = [`样本 ${matrixSampleCoverage(cell, taskCount)}`];
+  if (typeof cell.avg_latency_ms === "number") {
+    parts.push(`耗时 ${formatMatrixLatency(cell.avg_latency_ms)}`);
+  }
+  if (typeof cell.total_tokens === "number") {
+    parts.push(`Token ${formatMatrixTokens(cell.total_tokens)}`);
+  }
+  const failures = matrixFailureCount(cell);
+  if (failures !== null && failures > 0) parts.push(`失败 ${failures}`);
+  if (cell.source === "official") parts.push("官方成绩");
+  return parts;
+}
+
+/** Export the whole unified matrix: every metric per target in one CSV. */
+export function matrixCsvAll(
+  rows: readonly AgentEvalMatrixRow[],
+  targets: readonly AgentEvalMatrixTarget[]
+): string {
+  const header = [
+    "Benchmark",
+    "Metric",
+    "Category",
+    ...targets.flatMap((target) => [
+      `${target.label} 分数`,
+      `${target.label} 样本数`,
+      `${target.label} 平均耗时(ms)`,
+      `${target.label} Token`,
+      `${target.label} 失败数`,
+    ]),
+  ];
+  const lines = rows.map((row) => {
+    const cells: Array<string | number | null | undefined> = [
+      row.name,
+      row.metric,
+      row.category,
+    ];
+    for (const target of targets) {
+      const cell = row.cells[target.key];
+      cells.push(
+        cell ? formatMatrixMetric(cell, "score") : "",
+        cell ? cell.samples ?? "" : "",
+        cell ? cell.avg_latency_ms ?? "" : "",
+        cell ? cell.total_tokens ?? "" : "",
+        cell ? matrixFailureCount(cell) ?? "" : ""
+      );
+    }
+    return cells.map(csvCell).join(",");
+  });
+  return [header.map(csvCell).join(","), ...lines].join("\r\n");
+}

@@ -7,9 +7,12 @@ import type {
 import {
   formatMatrixMetric,
   matrixBestByRow,
+  matrixCellSummary,
   matrixCsv,
+  matrixCsvAll,
   matrixFailureCount,
   matrixMetricNumber,
+  matrixSampleCoverage,
 } from "@/lib/eval-matrix";
 
 const targets: AgentEvalMatrixTarget[] = [
@@ -99,5 +102,28 @@ describe("eval matrix metrics", () => {
       'Benchmark,Metric,Category,Model A,Model B\r\n' +
         '"Math ""Suite""",Acc,math,82.5,64.0'
     );
+  });
+});
+
+describe("unified cell metrics", () => {
+  test("shows sample coverage for run cells and plain samples for official ones", () => {
+    expect(matrixSampleCoverage(rows[0].cells["llm:a:"], 100)).toBe("20/100");
+    expect(matrixSampleCoverage(rows[0].cells["llm:b:"], 100)).toBe("20");
+    expect(
+      matrixCellSummary(rows[0].cells["llm:a:"], 100)
+    ).toEqual(["样本 20/100", "耗时 1.3s", "Token 1.5k", "失败 3"]);
+    expect(
+      matrixCellSummary(rows[0].cells["llm:b:"], 100)
+    ).toEqual(["样本 20", "耗时 750ms", "Token 900", "失败 5", "官方成绩"]);
+  });
+
+  test("exports every metric per target in one CSV", () => {
+    const csv = matrixCsvAll(rows, targets);
+    const [header, line] = csv.split("\r\n");
+    expect(header).toContain("Model A 分数");
+    expect(header).toContain("Model A 样本数");
+    expect(header).toContain("Model B 失败数");
+    expect(line).toContain("82.5,20,1300,1500,3");
+    expect(line).toContain("64.0,20,750,900,5");
   });
 });
