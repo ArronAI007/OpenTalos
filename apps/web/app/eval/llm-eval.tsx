@@ -8,6 +8,7 @@ import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import {
   createAgentEvalBenchmarkRuns,
   getAgentEvalScoreMatrix,
+  importAgentEvalOfficialScores,
   importBenchmarkDataset,
   importBenchmarkFile,
   importRemoteBenchmark,
@@ -34,6 +35,10 @@ import {
   type LlmTargetDraft,
 } from "@/lib/agenteval-llm";
 import { isActiveRun } from "@/lib/eval-runs";
+import {
+  matrixRowsWithCells,
+  matrixTargetsBySource,
+} from "@/lib/eval-matrix";
 import { EvalTabs } from "./eval-tabs";
 import { ScoreMatrix } from "./score-matrix";
 
@@ -289,19 +294,25 @@ export function LlmEvaluationCenter() {
     return selectedBenchmark?.installed ? [selectedBenchmark] : [];
   }, [checkedBenchmarks, selectedBenchmark]);
 
-  const matrixRows = useMemo(() => {
-    if (!matrix) return [];
-    if (checkedBenchmarks.length > 0) {
-      const ids = new Set(checkedBenchmarks.map((item) => item.id));
-      return matrix.benchmarks.filter((row) => ids.has(row.id));
-    }
-    return matrix.benchmarks.filter(
-      (row) =>
-        Object.keys(row.cells).length > 0 || row.id === selectedBenchmarkId
-    );
-  }, [matrix, checkedBenchmarks, selectedBenchmarkId]);
-
-  const matrixTargets = useMemo(() => {
+  const matrixSplit = useMemo(
+    () => matrixTargetsBySource(matrix?.targets ?? []),
+    [matrix]
+  );
+  const officialTargets = matrixSplit.official;
+  const officialRows = useMemo(
+    () => matrixRowsWithCells(matrix?.benchmarks ?? [], officialTargets),
+    [matrix, officialTargets]
+  );
+  const localRowsFromApi = useMemo(
+    () => matrixRowsWithCells(matrix?.benchmarks ?? [], matrixSplit.local),
+    [matrix, matrixSplit.local]
+  );
+  const localRows = useMemo(() => {
+    if (checkedBenchmarks.length === 0) return localRowsFromApi;
+    const ids = new Set(checkedBenchmarks.map((item) => item.id));
+    return localRowsFromApi.filter((row) => ids.has(row.id));
+  }, [checkedBenchmarks, localRowsFromApi]);
+  const localMatrixTargets = useMemo(() => {
     if (selectedTargets.length > 0) {
       return selectedTargets.map((target) => ({
         key: `llm:${target.target_id}:`,
@@ -311,8 +322,8 @@ export function LlmEvaluationCenter() {
         target_id: target.target_id,
       }));
     }
-    return matrix?.targets ?? [];
-  }, [matrix, selectedTargets]);
+    return matrixSplit.local;
+  }, [matrixSplit.local, selectedTargets]);
 
   const installedCount =
     benchmarks?.filter((item) => item.installed).length ?? 0;
@@ -496,6 +507,34 @@ export function LlmEvaluationCenter() {
     remoteSplit,
   ]);
 
+  const handleOfficialScoreImport = useCallback(
+    async (file: File) => {
+      if (!selectedBenchmark) return;
+      setBusy(true);
+      setError(null);
+      setNotice(null);
+      try {
+        const parsed = JSON.parse(await file.text()) as unknown;
+        if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") {
+          throw new Error("官方成绩文件必须是 JSON 对象");
+        }
+        const record = await importAgentEvalOfficialScores(
+          selectedBenchmark.id,
+          parsed as Parameters<typeof importAgentEvalOfficialScores>[1]
+        );
+        await loadMatrix();
+        setNotice(
+          `已导入官方成绩：${record.target_label || record.target_id} · ${record.score.toFixed(2)} 分（${record.samples} 样本）`
+        );
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : "官方成绩导入失败");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [loadMatrix, selectedBenchmark]
+  );
+
   const addCustomTarget = useCallback(() => {
     try {
       const target = buildLlmTarget(draft);
@@ -648,6 +687,25 @@ export function LlmEvaluationCenter() {
                       const file = event.target.files?.[0];
                       event.target.value = "";
                       if (file) void handleFileImport(file);
+                    }}
+                  />
+                </label>
+                <label
+                  className={`cursor-pointer rounded-lg border border-border px-3 py-1.5 ${
+                    busy ? "opacity-50" : ""
+                  }`}
+                  title="导入官方 harness 发布的成绩（JSON：{target_id, tasks:[...]} 或 {target_id, score, samples}）"
+                >
+                  导入官方成绩 JSON
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    className="hidden"
+                    disabled={busy}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (file) void handleOfficialScoreImport(file);
                     }}
                   />
                 </label>
@@ -949,14 +1007,33 @@ export function LlmEvaluationCenter() {
           <div>
             <h2 className="text-sm font-medium">3. 评估分数</h2>
             <p className="mt-1 text-xs text-text-secondary">
-              行 = 勾选的 Benchmark，列 = 勾选的模型；每格为该模型在该 Benchmark
+              行 = Benchmark，列 = 模型；每格为该模型在该 Benchmark
               上的最新结果，分数、样本覆盖、耗时、Token 与失败数统一展示。
             </p>
           </div>
         </div>
+        <h3 className="mt-3 text-xs font-medium text-text-secondary">
+          官方成绩（公开榜单 / 官方 harness）
+        </h3>
+        <p className="mt-0.5 text-[11px] text-text-secondary">
+          官方发布的评测分数（如 THU-ResearchMath 65 题私有测试集）；可在上方“导入官方成绩
+          JSON”补充。
+        </p>
         <ScoreMatrix
-          rows={matrixRows}
-          targets={matrixTargets}
+          rows={officialRows}
+          targets={officialTargets}
+          selectedBenchmarkId={selectedBenchmarkId}
+          onSelectBenchmark={setSelectedBenchmarkId}
+        />
+        <h3 className="mt-5 border-t border-border pt-3 text-xs font-medium text-text-secondary">
+          我的评估结果（本服务运行）
+        </h3>
+        <p className="mt-0.5 text-[11px] text-text-secondary">
+          本服务运行并判分的本地评估结果：行 = 勾选的 Benchmark，列 = 勾选的模型。
+        </p>
+        <ScoreMatrix
+          rows={localRows}
+          targets={localMatrixTargets}
           selectedBenchmarkId={selectedBenchmarkId}
           onSelectBenchmark={setSelectedBenchmarkId}
         />

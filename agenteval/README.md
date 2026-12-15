@@ -528,9 +528,11 @@ research-level answers like `\frac{3}{4}` match `0.75` or `3/4`.
 are benchmarks, columns are models/targets (run targets and imported official
 scores), every cell is the 0-100 score produced by that benchmark's own rule
 plus key metrics — `samples`, `avg_latency_ms`, `total_tokens`, `timeouts`,
-`errors`, `incorrect`, `recorded`. The web evaluation pages show it as a
-分数总览 table where rows/columns follow the multi-selected benchmarks and
-models. All key metrics are unified in one table per cell (no metric switcher):
+`errors`, `incorrect`, `recorded`. The evaluation center has two tabs — **Agent 评估** and **大模型评估** — and each
+page renders the results as TWO tables with the same unified-metrics format:
+**官方成绩** (official harness / published scores imported via the
+official-score API) and **我的评估结果** (runs graded locally by this service).
+Rows/columns follow the multi-selected benchmarks and models. All key metrics are unified in one table per cell (no metric switcher):
 the benchmark's 0-100 score (row maximum bold) plus sample coverage
 (`scored/total`), average latency, token usage and failure count; the CSV
 export carries every metric per target.

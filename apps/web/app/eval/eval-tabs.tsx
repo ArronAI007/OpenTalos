@@ -2,13 +2,11 @@
 
 import Link from "next/link";
 
-export type EvalTabKey = "benchmark" | "custom" | "training" | "llm";
+export type EvalTabKey = "agent" | "llm";
 
 const TABS: Array<{ key: EvalTabKey; href: string; label: string }> = [
-  { key: "benchmark", href: "/eval", label: "标准评估集" },
-  { key: "llm", href: "/eval?scope=llm", label: "纯大模型" },
-  { key: "custom", href: "/eval?scope=custom", label: "自定义任务" },
-  { key: "training", href: "/eval?scope=agentrl", label: "训练前后评估" },
+  { key: "agent", href: "/eval", label: "Agent 评估" },
+  { key: "llm", href: "/eval?scope=llm", label: "大模型评估" },
 ];
 
 export function EvalTabs({ active }: { active: EvalTabKey }) {

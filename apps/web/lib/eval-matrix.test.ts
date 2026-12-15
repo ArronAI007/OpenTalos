@@ -12,7 +12,9 @@ import {
   matrixCsvAll,
   matrixFailureCount,
   matrixMetricNumber,
+  matrixRowsWithCells,
   matrixSampleCoverage,
+  matrixTargetsBySource,
 } from "@/lib/eval-matrix";
 
 const targets: AgentEvalMatrixTarget[] = [
@@ -125,5 +127,46 @@ describe("unified cell metrics", () => {
     expect(header).toContain("Model B 失败数");
     expect(line).toContain("82.5,20,1300,1500,3");
     expect(line).toContain("64.0,20,750,900,5");
+  });
+});
+
+
+describe("official vs local split", () => {
+  test("splits columns by source and keeps rows with cells", () => {
+    const withOfficial = [
+      ...targets,
+      {
+        key: "official:brand",
+        label: "Brand Model",
+        detail: "官方发布成绩",
+        kind: "official" as const,
+        target_id: "brand",
+      },
+    ];
+    const rowsWithOfficial = [
+      ...rows,
+      {
+        ...rows[0],
+        id: "official-only",
+        cells: {
+          "official:brand": {
+            score: 65.7,
+            samples: 65,
+            source: "official" as const,
+            passed: null,
+            failed: null,
+          },
+        },
+      },
+    ];
+    const split = matrixTargetsBySource(withOfficial);
+    expect(split.official.map((t) => t.key)).toEqual(["official:brand"]);
+    expect(split.local.map((t) => t.key)).toEqual(["llm:a:", "llm:b:"]);
+    expect(
+      matrixRowsWithCells(rowsWithOfficial, split.official).map((r) => r.id)
+    ).toEqual(["official-only"]);
+    expect(
+      matrixRowsWithCells(rowsWithOfficial, split.local).map((r) => r.id)
+    ).toEqual(["math,suite"]);
   });
 });

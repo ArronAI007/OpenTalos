@@ -223,3 +223,23 @@ export function matrixCsvAll(
   });
   return [header.map(csvCell).join(","), ...lines].join("\r\n");
 }
+
+/** Split matrix columns into official (published) scores vs local runs. */
+export function matrixTargetsBySource(
+  targets: readonly AgentEvalMatrixTarget[]
+): { official: AgentEvalMatrixTarget[]; local: AgentEvalMatrixTarget[] } {
+  return {
+    official: targets.filter((target) => target.kind === "official"),
+    local: targets.filter((target) => target.kind !== "official"),
+  };
+}
+
+/** Keep only matrix rows that have at least one cell among `targets`. */
+export function matrixRowsWithCells(
+  rows: readonly AgentEvalMatrixRow[],
+  targets: readonly AgentEvalMatrixTarget[]
+): AgentEvalMatrixRow[] {
+  return rows.filter((row) =>
+    targets.some((target) => target.key in row.cells)
+  );
+}

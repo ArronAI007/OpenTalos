@@ -51,6 +51,10 @@ import { TrashIcon } from "@/components/ui/icons";
 import { EvalTabs } from "./eval-tabs";
 import { LlmEvaluationCenter } from "./llm-eval";
 import { ScoreMatrix } from "./score-matrix";
+import {
+  matrixRowsWithCells,
+  matrixTargetsBySource,
+} from "@/lib/eval-matrix";
 
 const EMPTY_WORKSPACE = JSON.stringify(
   {
@@ -349,7 +353,7 @@ function EvalScope() {
     return (
       <div>
         <div className="px-6 pt-6">
-          <EvalTabs active="training" />
+          <EvalTabs active="agent" />
         </div>
         <AgentRLWorkspace section="evals" />
       </div>
@@ -615,7 +619,7 @@ function EvaluationCenterPage({
   if (!benchmarks) {
     return error ? (
       <section className="space-y-4 p-6">
-        <EvalTabs active={mode} />
+        <EvalTabs active="agent" />
         <ErrorState message={error} />
       </section>
     ) : (
@@ -637,11 +641,16 @@ function EvaluationCenterPage({
       (target) => `${target.kind}:${target.target_id}:${target.agent_id ?? ""}`
     )
   );
-  const matrixRows = (matrix?.benchmarks ?? []).filter(
-    (row) => Object.keys(row.cells).length > 0 || row.id === selectedBenchmarkId
+  const matrixSplit = matrixTargetsBySource(matrix?.targets ?? []);
+  const officialMatrixTargets = matrixSplit.official;
+  const officialMatrixRows = matrixRowsWithCells(
+    matrix?.benchmarks ?? [],
+    officialMatrixTargets
   );
-  const matrixTargets = (matrix?.targets ?? []).filter((target) =>
-    matrixRows.some((row) => target.key in row.cells)
+  const localMatrixTargets = matrixSplit.local;
+  const localMatrixRows = matrixRowsWithCells(
+    matrix?.benchmarks ?? [],
+    localMatrixTargets
   );
   const visibleLeaderboard = sortByRecentRun(
     showSelectedOnly
@@ -976,7 +985,7 @@ function EvaluationCenterPage({
 
   return (
     <section className="space-y-5 p-6">
-      <EvalTabs active={mode} />
+      <EvalTabs active="agent" />
       <div className="rounded-xl border border-border bg-surface p-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -1363,11 +1372,26 @@ function EvaluationCenterPage({
         {mode === "benchmark" && (
           <div className="mt-3 border-t border-border pt-3">
             <h3 className="text-xs font-medium text-text-secondary">
-              分数总览（行 = Benchmark，列 = Agent / 模型）
+              官方成绩（公开榜单 / 官方 harness）
             </h3>
+            <p className="mt-0.5 text-[11px] text-text-secondary">
+              官方发布的评测分数；可在上方“导入官方成绩 JSON”补充。
+            </p>
             <ScoreMatrix
-              rows={matrixRows}
-              targets={matrixTargets}
+              rows={officialMatrixRows}
+              targets={officialMatrixTargets}
+              selectedBenchmarkId={selectedBenchmarkId}
+              onSelectBenchmark={setSelectedBenchmarkId}
+            />
+            <h3 className="mt-5 border-t border-border pt-3 text-xs font-medium text-text-secondary">
+              我的评估结果（本服务运行）
+            </h3>
+            <p className="mt-0.5 text-[11px] text-text-secondary">
+              本服务运行并判分的本地评估结果（每个任务取最新结果）。
+            </p>
+            <ScoreMatrix
+              rows={localMatrixRows}
+              targets={localMatrixTargets}
               selectedBenchmarkId={selectedBenchmarkId}
               onSelectBenchmark={setSelectedBenchmarkId}
             />
@@ -1981,7 +2005,7 @@ function GeneralEvalPage() {
 
   return (
     <section className="space-y-5 p-6">
-      <EvalTabs active="custom" />
+      <EvalTabs active="agent" />
       <div className="rounded-xl border border-border bg-surface p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
