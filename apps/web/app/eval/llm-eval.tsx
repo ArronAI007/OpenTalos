@@ -19,6 +19,7 @@ import {
   getAgentEvalFailures,
   getAgentEvalLeaderboard,
   getAgentEvalReport,
+  getAgentEvalScoreMatrix,
   importBenchmarkDataset,
   importBenchmarkFile,
   listAgentEvalBenchmarks,
@@ -29,6 +30,7 @@ import {
   type AgentEvalLeaderboardEntry,
   type AgentEvalReport,
   type AgentEvalRunSummary,
+  type AgentEvalScoreMatrix,
   type AgentEvalTarget,
   type AgentEvalTargetPreset,
 } from "@/lib/agenteval-api";
@@ -50,6 +52,7 @@ import {
   sortByRecentRun,
 } from "@/lib/eval-runs";
 import { EvalTabs } from "./eval-tabs";
+import { ScoreMatrix } from "./score-matrix";
 
 const BENCHMARK_STORAGE_KEY = "opentalos.eval.llm.benchmark";
 const TARGETS_STORAGE_KEY = "opentalos.eval.llm.targets";
@@ -216,6 +219,7 @@ export function LlmEvaluationCenter() {
   const [leaderboard, setLeaderboard] = useState<AgentEvalLeaderboardEntry[]>(
     []
   );
+  const [matrix, setMatrix] = useState<AgentEvalScoreMatrix | null>(null);
   const [failures, setFailures] = useState<Record<string, AgentEvalFailureReport>>(
     {}
   );
@@ -241,6 +245,14 @@ export function LlmEvaluationCenter() {
     setRuns(listed);
   }, []);
 
+  const loadMatrix = useCallback(async () => {
+    try {
+      setMatrix(await getAgentEvalScoreMatrix("llm"));
+    } catch {
+      // The matrix is supplementary: keep the previous one on transient errors.
+    }
+  }, []);
+
   const refreshLeaderboard = useCallback(async (benchmarkId: string) => {
     if (!benchmarkId) {
       setLeaderboard([]);
@@ -248,7 +260,8 @@ export function LlmEvaluationCenter() {
     }
     const rows = await getAgentEvalLeaderboard(benchmarkId);
     setLeaderboard(sortByRecentRun(rows));
-  }, []);
+    void loadMatrix();
+  }, [loadMatrix]);
 
   // Runs continue inside the evaluation service while this page is unmounted,
   // so in-flight ids are re-discovered from the server on every poll and a
@@ -285,6 +298,7 @@ export function LlmEvaluationCenter() {
             ? current
             : llm[0]?.id ?? ""
         );
+        void loadMatrix();
       } catch (reason) {
         if (active) {
           setError(
@@ -298,7 +312,7 @@ export function LlmEvaluationCenter() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadMatrix]);
 
   useEffect(() => {
     if (!selectedBenchmarkId) return;
@@ -940,6 +954,17 @@ export function LlmEvaluationCenter() {
               {selectedBenchmark.task_count} 个可用任务
             </span>
           )}
+        </div>
+        <ScoreMatrix
+          rows={matrix?.benchmarks ?? []}
+          targets={matrix?.targets ?? []}
+          selectedBenchmarkId={selectedBenchmarkId}
+          onSelectBenchmark={setSelectedBenchmarkId}
+        />
+        <div className="mt-5 border-t border-border pt-3">
+          <h3 className="text-xs font-medium text-text-secondary">
+            所选 Benchmark 明细：{selectedBenchmark?.name ?? "—"}
+          </h3>
         </div>
         {leaderboard.length === 0 ? (
           <p className="mt-4 text-sm text-text-secondary">

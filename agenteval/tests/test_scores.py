@@ -13,7 +13,13 @@ from agenteval.datasets import (
     dataset_source,
     parse_benchmark_payload,
 )
-from agenteval.domain import EvalTask
+from agenteval.domain import (
+    AgentTurnResult,
+    EvalRun,
+    EvalRunManifest,
+    EvalTask,
+    ReplyScore,
+)
 from agenteval.grading import grade_answer
 from agenteval.leaderboard import merge_official_scores
 from agenteval.scoring import compute_official_score
@@ -514,3 +520,122 @@ def test_stale_checkout_with_another_source_is_recloned(
     clones.clear()
     assert _ensure_checkout(source, tmp_path) == cached
     assert clones == []
+
+
+class _PassingRunner:
+    async def run(self, task: EvalTask):
+        return EvalRun(
+            manifest=EvalRunManifest(
+                task_id=task.id,
+                task_name=task.name,
+                task_schema_version=task.schema_version,
+                base_url="http://opentalos.test",
+                model_name="mock-model",
+            ),
+            result=AgentTurnResult(
+                task_id="task-1",
+                reply="done",
+                status="completed",
+                latency_ms=120,
+                usage={"total_tokens": 12},
+            ),
+            score=ReplyScore(passed=True),
+        )
+
+
+async def test_score_matrix_puts_each_benchmark_on_its_own_rule(
+    tmp_path: Path,
+) -> None:
+    settings = ServiceSettings(
+        base_url="http://opentalos.test",
+        data_dir=tmp_path / "data",
+        max_concurrency=1,
+    )
+    service = EvaluationService(
+        settings,
+        store=EvalServiceStore(settings.data_dir / "service.db"),
+        runner_factory=lambda _client: _PassingRunner(),
+    )
+    catalog = BenchmarkCatalog(settings.data_dir)
+    catalog.install_tasks(
+        "gaia",
+        [
+            EvalTask.model_validate(
+                {
+                    "id": "gaia-1",
+                    "name": "GAIA 1",
+                    "turns": [{"content": "say done"}],
+                    "expected_reply": {"contains": ["done"]},
+                }
+            )
+        ],
+    )
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        created = await http.post(
+            "/benchmarks/gaia/runs",
+            json={
+                "targets": [{"kind": "opentalos", "target_id": "opentalos"}],
+                "limit": 1,
+            },
+        )
+        for run in created.json()["runs"]:
+            await service.wait(run["id"])
+        await http.post(
+            "/benchmarks/terminal-bench/official-scores",
+            json={
+                "target_id": "k3.1-pro",
+                "label": "K3.1 Pro",
+                "agent": "Claude Code",
+                "harness": "harbor",
+                "score": 68.2,
+                "samples": 66,
+            },
+        )
+        await http.post(
+            "/benchmarks/swe-sweep/official-scores",
+            json={
+                "target_id": "deepseek-v4.1",
+                "label": "DeepSeek V4.1",
+                "tasks": [
+                    {"task_id": "swe-sweep-agda", "bugs_total": 45, "bugs_resolved": 9},
+                    {"task_id": "swe-sweep-dateutil", "bugs_total": 10, "bugs_resolved": 8},
+                ],
+            },
+        )
+        agent = await http.get("/benchmarks/matrix", params={"scope": "agent"})
+        llm = await http.get("/benchmarks/matrix", params={"scope": "llm"})
+
+    payload = agent.json()
+    assert agent.status_code == 200
+    rows = {row["id"]: row for row in payload["benchmarks"]}
+    target_keys = [column["key"] for column in payload["targets"]]
+    assert "opentalos:opentalos:" in target_keys
+    assert "official:k3.1-pro" in target_keys
+    assert "official:deepseek-v4.1" in target_keys
+
+    gaia_cell = rows["gaia"]["cells"]["opentalos:opentalos:"]
+    assert gaia_cell["score"] == 100.0
+    assert gaia_cell["source"] == "runs"
+
+    tb_cell = rows["terminal-bench"]["cells"]["official:k3.1-pro"]
+    assert tb_cell["score"] == 68.2
+    assert tb_cell["samples"] == 66
+    assert tb_cell["source"] == "official"
+    assert rows["terminal-bench"]["metric"] == "Acc"
+
+    sweep_cell = rows["swe-sweep"]["cells"]["official:deepseek-v4.1"]
+    assert sweep_cell["score"] == round(17 / 55 * 100, 2)
+    assert sweep_cell["samples"] == 55
+    assert rows["swe-sweep"]["metric"] == "Bug resolved"
+    assert rows["swe-sweep"]["score_rule"] == "micro_average"
+
+    assert all("llm" not in row["target_kinds"] for row in payload["benchmarks"])
+    llm_rows = {row["id"]: row for row in llm.json()["benchmarks"]}
+    assert "terminal-bench" not in llm_rows
+    assert "mmlu" in llm_rows
+    assert all(row["target_kinds"] == ["llm"] for row in llm.json()["benchmarks"])
+
+    await service.aclose()

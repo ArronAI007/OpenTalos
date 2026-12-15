@@ -557,6 +557,51 @@ export async function deleteAgentEvalOfficialScore(
   return data.deleted;
 }
 
+export interface AgentEvalMatrixTarget {
+  key: string;
+  label: string;
+  detail: string;
+  kind: "opentalos" | "external" | "llm" | "official";
+  target_id: string;
+}
+
+export interface AgentEvalMatrixCell {
+  score: number;
+  samples: number | null;
+  source: "runs" | "official";
+  passed: number | null;
+  failed: number | null;
+}
+
+export interface AgentEvalMatrixRow {
+  id: string;
+  name: string;
+  category: string;
+  metric: string;
+  metric_unit: string;
+  score_rule: string;
+  target_kinds: AgentEvalTargetKind[];
+  installed: boolean;
+  task_count: number;
+  cells: Record<string, AgentEvalMatrixCell>;
+}
+
+export interface AgentEvalScoreMatrix {
+  scope: "llm" | "agent" | null;
+  targets: AgentEvalMatrixTarget[];
+  benchmarks: AgentEvalMatrixRow[];
+}
+
+/** Industry-style score matrix: rows = benchmarks, columns = targets. */
+export async function getAgentEvalScoreMatrix(
+  scope: "llm" | "agent"
+): Promise<AgentEvalScoreMatrix> {
+  return fetchJson(
+    `${AGENTEVAL_URL}/benchmarks/matrix?scope=${encodeURIComponent(scope)}`,
+    { cache: "no-store" }
+  );
+}
+
 export async function getAgentEvalReport(
   runId: string
 ): Promise<AgentEvalReport> {

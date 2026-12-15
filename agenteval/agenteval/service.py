@@ -355,6 +355,24 @@ def create_app(
         )
         return {"benchmark_id": benchmark_id, "task_count": count}
 
+    def _benchmark_entries(benchmark_id: str, listing: Any) -> list[dict[str, Any]]:
+        """Merged run + official-score leaderboard for one benchmark."""
+        metric = listing.metric or "Pass rate"
+        leaderboard = build_leaderboard(
+            evaluation.store.list_benchmark_runs(benchmark_id)
+        )
+        merged = merge_official_scores(
+            leaderboard,
+            evaluation.store.list_official_scores(benchmark_id),
+            metric=metric,
+        )
+        for entry in merged:
+            entry["benchmark_id"] = benchmark_id
+            entry["benchmark_name"] = listing.name
+            entry["metric"] = entry.get("metric") or metric
+            entry["metric_unit"] = "%"
+        return merged
+
     @app.get("/benchmarks/{benchmark_id}/leaderboard")
     async def benchmark_leaderboard(benchmark_id: str) -> dict[str, Any]:
         try:
@@ -365,19 +383,7 @@ def create_app(
             item for item in benchmarks.list() if item.id == benchmark_id
         )
         metric = listing.metric or "Pass rate"
-        leaderboard = build_leaderboard(
-            evaluation.store.list_benchmark_runs(benchmark_id)
-        )
-        leaderboard = merge_official_scores(
-            leaderboard,
-            evaluation.store.list_official_scores(benchmark_id),
-            metric=metric,
-        )
-        for entry in leaderboard:
-            entry["benchmark_id"] = benchmark_id
-            entry["benchmark_name"] = listing.name
-            entry["metric"] = entry.get("metric") or metric
-            entry["metric_unit"] = "%"
+        leaderboard = _benchmark_entries(benchmark_id, listing)
         return {
             "benchmark_id": benchmark_id,
             "benchmark_name": listing.name,
@@ -385,6 +391,107 @@ def create_app(
             "metric_unit": "%",
             "official_score_rule": listing.score_rule,
             "leaderboard": leaderboard,
+        }
+
+    @app.get("/benchmarks/matrix")
+    async def benchmark_matrix(
+        scope: str | None = Query(default=None, pattern="^(llm|agent)$"),
+    ) -> dict[str, Any]:
+        """Industry-style score matrix: rows = benchmarks, columns = targets.
+
+        Every cell is the 0-100 score computed with that benchmark's own rule
+        (official-score aggregation or service-graded runs), so different
+        benchmarks can be compared side by side like a release leaderboard.
+        """
+        rows: list[dict[str, Any]] = []
+        targets: dict[str, dict[str, Any]] = {}
+        for listing in benchmarks.list():
+            is_llm = "llm" in listing.target_kinds
+            if scope == "llm" and not is_llm:
+                continue
+            if scope == "agent" and is_llm:
+                continue
+            entries = _benchmark_entries(listing.id, listing)
+            cells: dict[str, dict[str, Any]] = {}
+            for entry in entries:
+                score = entry.get("score")
+                if score is None:
+                    continue
+                target = entry.get("target") if isinstance(entry.get("target"), dict) else {}
+                if entry.get("source") == "official":
+                    target_id = str(target.get("target_id") or "")
+                    key = f"official:{target_id}"
+                    official = entry.get("official") if isinstance(entry.get("official"), dict) else {}
+                    detail = " · ".join(
+                        str(part)
+                        for part in (official.get("agent"), official.get("harness"))
+                        if part
+                    ) or "官方成绩"
+                    column = {
+                        "key": key,
+                        "label": target.get("label") or target_id,
+                        "detail": detail,
+                        "kind": "official",
+                        "target_id": target_id,
+                    }
+                else:
+                    kind = str(target.get("kind") or "opentalos")
+                    target_id = str(target.get("target_id") or "")
+                    agent_id = str(target.get("agent_id") or "")
+                    key = f"{kind}:{target_id}:{agent_id}"
+                    detail = {
+                        "opentalos": "OpenTalos",
+                        "external": "External Agent",
+                        "llm": "纯大模型",
+                    }.get(kind, kind)
+                    column = {
+                        "key": key,
+                        "label": target.get("label") or target_id,
+                        "detail": detail,
+                        "kind": kind,
+                        "target_id": target_id,
+                    }
+                targets.setdefault(key, column)
+                cells[key] = {
+                    "score": score,
+                    "samples": entry.get("scored"),
+                    "source": entry.get("source") or "runs",
+                    "passed": entry.get("passed"),
+                    "failed": entry.get("failed"),
+                }
+            rows.append(
+                {
+                    "id": listing.id,
+                    "name": listing.name,
+                    "category": listing.category,
+                    "metric": listing.metric or "Pass rate",
+                    "metric_unit": "%",
+                    "score_rule": listing.score_rule,
+                    "target_kinds": listing.target_kinds,
+                    "installed": listing.installed,
+                    "task_count": listing.task_count,
+                    "cells": cells,
+                }
+            )
+
+        def column_sort_key(item: tuple[str, dict[str, Any]]) -> tuple[float, str]:
+            key, column = item
+            values = [
+                row["cells"][key]["score"]
+                for row in rows
+                if key in row["cells"]
+                and isinstance(row["cells"][key].get("score"), (int, float))
+            ]
+            mean = -(sum(values) / len(values)) if values else 1e9
+            return (mean, str(column.get("label") or ""))
+
+        ordered_targets = [
+            column for _key, column in sorted(targets.items(), key=column_sort_key)
+        ]
+        return {
+            "scope": scope,
+            "targets": ordered_targets,
+            "benchmarks": rows,
         }
 
     @app.get("/benchmarks/{benchmark_id}/official-scores")

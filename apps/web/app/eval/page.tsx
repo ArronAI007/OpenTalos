@@ -17,6 +17,7 @@ import {
   getAgentEvalFailures,
   getAgentEvalLeaderboard,
   getAgentEvalReport,
+  getAgentEvalScoreMatrix,
   importAgentEvalOfficialScores,
   importBenchmarkDataset,
   installAgentEvalBenchmarkTasks,
@@ -31,6 +32,7 @@ import {
   type AgentEvalLeaderboardEntry,
   type AgentEvalReport,
   type AgentEvalRunSummary,
+  type AgentEvalScoreMatrix,
   type AgentEvalTarget,
   type AgentEvalTargetPreset,
   type AgentEvalTask,
@@ -48,6 +50,7 @@ import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { TrashIcon } from "@/components/ui/icons";
 import { EvalTabs } from "./eval-tabs";
 import { LlmEvaluationCenter } from "./llm-eval";
+import { ScoreMatrix } from "./score-matrix";
 
 const EMPTY_WORKSPACE = JSON.stringify(
   {
@@ -390,6 +393,7 @@ function EvaluationCenterPage({
   const [leaderboard, setLeaderboard] = useState<AgentEvalLeaderboardEntry[]>(
     []
   );
+  const [matrix, setMatrix] = useState<AgentEvalScoreMatrix | null>(null);
   const [failureEntry, setFailureEntry] =
     useState<AgentEvalLeaderboardEntry | null>(null);
   const [failures, setFailures] = useState<AgentEvalFailure[]>([]);
@@ -473,13 +477,23 @@ function EvaluationCenterPage({
     };
   }, [refreshBenchmarks]);
 
+  const loadMatrix = useCallback(async () => {
+    try {
+      setMatrix(await getAgentEvalScoreMatrix("agent"));
+    } catch {
+      // The score matrix is supplementary: keep the previous one on errors.
+    }
+  }, []);
+
   const refreshLeaderboard = useCallback(async (benchmarkId: string) => {
     if (!benchmarkId) {
       setLeaderboard([]);
+      void loadMatrix();
       return;
     }
     setLeaderboard(await getAgentEvalLeaderboard(benchmarkId));
-  }, []);
+    void loadMatrix();
+  }, [loadMatrix]);
 
   const refreshCustomRuns = useCallback(async () => {
     const runs = await listAgentEvalRuns();
@@ -1339,6 +1353,24 @@ function EvaluationCenterPage({
             </div>
           )}
         </div>
+        {mode === "benchmark" && (
+          <div className="mt-3 border-t border-border pt-3">
+            <h3 className="text-xs font-medium text-text-secondary">
+              分数总览（行 = Benchmark，列 = Agent / 模型）
+            </h3>
+            <ScoreMatrix
+              rows={matrix?.benchmarks ?? []}
+              targets={matrix?.targets ?? []}
+              selectedBenchmarkId={selectedBenchmarkId}
+              onSelectBenchmark={setSelectedBenchmarkId}
+            />
+            <div className="mt-5 border-t border-border pt-3">
+              <h3 className="text-xs font-medium text-text-secondary">
+                所选 Benchmark 明细：{selectedBenchmark?.name ?? "—"}
+              </h3>
+            </div>
+          </div>
+        )}
         {mode === "benchmark" && inFlightRuns.length > 0 && (
           <div className="mt-3 rounded-lg border border-border bg-sidebar/40 p-3">
             <p className="text-xs text-text-secondary">
