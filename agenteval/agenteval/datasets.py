@@ -967,14 +967,14 @@ def _row_text(row: dict[str, Any], keys: tuple[str, ...]) -> str | None:
 
 
 def _numeric_answer_literal(answer: str) -> str | None:
-    """A short-answer math value we can grade numerically, or None."""
+    """A plain integer/decimal short answer we can grade numerically.
+
+    Fractions like ``3/4`` stay in ``math`` mode: the math grader compares them
+    as exact rationals and also accepts ``\\frac{3}{4}`` / ``0.75`` replies.
+    """
     text = answer.strip().strip("$").replace(",", "").replace(" ", "")
     if re.fullmatch(r"[-+]?\d+(?:\.\d+)?", text):
         return text
-    match = re.fullmatch(r"([-+]?\d+)/(\d+)", text)
-    if match and int(match.group(2)):
-        value = int(match.group(1)) / int(match.group(2))
-        return str(int(value)) if value == int(value) else repr(value)
     return None
 
 
@@ -1183,13 +1183,31 @@ def _checkout_root(data_dir: Path, benchmark_id: str) -> Path:
     return Path(data_dir) / "datasets" / benchmark_id
 
 
+def _checkout_identity(spec: GitSpec) -> dict[str, Any]:
+    return {
+        "repo": spec.repo,
+        "branch": spec.branch,
+        "patterns": list(spec.patterns),
+    }
+
+
 def _ensure_checkout(source: DatasetSource, data_dir: Path) -> Path:
     spec = source.git
     if spec is None:
         raise ValueError(f"{source.label}: 没有可下载的仓库来源")
     target = _checkout_root(data_dir, source.benchmark_id)
-    if (target / ".git").is_dir():
-        return target
+    marker = target / ".opentalos-checkout.json"
+    identity = _checkout_identity(spec)
+    if (target / ".git").is_dir() and marker.is_file():
+        try:
+            cached = json.loads(marker.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            cached = None
+        # A benchmark's source can change (e.g. Terminal-Bench moved from
+        # laude-institute/original-tasks to harbor-framework v4.1 tasks/*):
+        # reuse the checkout only when it is the same repo/branch/patterns.
+        if cached == identity:
+            return target
     if not shutil.which("git"):
         raise ValueError(
             "下载官方数据集需要本机 git（未找到）。请安装 git 后重试，"
@@ -1211,6 +1229,10 @@ def _ensure_checkout(source: DatasetSource, data_dir: Path) -> Path:
         ]
     )
     _git(["sparse-checkout", "set", "--no-cone", *spec.patterns], cwd=target)
+    marker.write_text(
+        json.dumps(identity, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
     return target
 
 

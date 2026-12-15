@@ -298,19 +298,25 @@ def test_thu_researchmath_rows_become_llm_tasks() -> None:
         "thu-researchmath",
         json.dumps(
             [
+                {"question": "12 × 12 = ?", "answer": "144"},
                 {"question": "1/2 + 1/4 = ?", "answer": "3/4"},
                 {"question": "Prove the bound.", "answer": r"\frac{n(n+1)}{2}"},
                 {"question": "missing answer"},
             ]
         ),
     )
-    assert len(tasks) == 2
-    first, second = tasks
-    assert first.expected_answer.mode == "numeric"
-    assert first.expected_answer.answer == "0.75"
-    assert second.expected_answer.mode == "math"
-    assert grade_answer(first, "#### 0.75") is True
-    assert grade_answer(second, r"\frac{n(n+1)}{2}") is True
+    assert len(tasks) == 3
+    numeric, fraction, symbolic = tasks
+    assert numeric.expected_answer.mode == "numeric"
+    assert numeric.expected_answer.answer == "144"
+    assert grade_answer(numeric, "#### 144") is True
+    # Fractions stay in math mode so \frac{3}{4} and 0.75 both match.
+    assert fraction.expected_answer.mode == "math"
+    assert fraction.expected_answer.answer == "3/4"
+    assert grade_answer(fraction, r"最终答案：\(\frac{3}{4}\)") is True
+    assert grade_answer(fraction, "0.75") is True
+    assert symbolic.expected_answer.mode == "math"
+    assert grade_answer(symbolic, r"\frac{n(n+1)}{2}") is True
 
 
 def test_osworld_v2_rows_are_record_tasks() -> None:
@@ -470,3 +476,41 @@ async def test_official_score_validation(tmp_path: Path) -> None:
     assert missing_delete.status_code == 404
 
     await service.aclose()
+
+
+def test_stale_checkout_with_another_source_is_recloned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Changing a benchmark's git source invalidates the cached checkout."""
+    from agenteval.datasets import _ensure_checkout
+
+    source = dataset_source("terminal-bench")
+    assert source is not None
+    cached = tmp_path / "datasets" / "terminal-bench"
+    (cached / ".git").mkdir(parents=True)
+    # Old checkout written without a marker (or for another repo) must not be
+    # reused: it contains original-tasks/* and no tasks/*/task.toml.
+    (cached / "original-tasks").mkdir()
+
+    clones: list[list[str]] = []
+
+    def fake_git(args, *, cwd=None):
+        clones.append(list(args))
+        if args[0] == "clone":
+            target = Path(args[-1])
+            (target / ".git").mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr("agenteval.datasets._git", fake_git)
+    result = _ensure_checkout(source, tmp_path)
+
+    assert result == cached
+    assert clones and clones[0][0] == "clone"
+    assert str(source.git.repo) in clones[0]
+    marker = json.loads((cached / ".opentalos-checkout.json").read_text())
+    assert marker["repo"] == source.git.repo
+    assert marker["branch"] == "v4.1.0"
+
+    # Second call reuses the fresh checkout without cloning again.
+    clones.clear()
+    assert _ensure_checkout(source, tmp_path) == cached
+    assert clones == []

@@ -154,7 +154,7 @@ def _normalized(value: str, *, case_sensitive: bool) -> str:
     return text if case_sensitive else text.casefold()
 
 
-_INLINE_MATH = re.compile(r"\$([^$]+)\$")
+_INLINE_MATH = re.compile(r"\$([^$]+)\$|\\\((.+?)\\\)|\\\[(.+?)\\\]", re.DOTALL)
 _LAST_NUMBER = re.compile(r"[-+]?\d+(?:\.\d+)?(?:\s*/\s*[-+]?\d+)?")
 
 
@@ -165,7 +165,10 @@ def _math_candidates(reply: str) -> list[str]:
     boxed = _BOXED.findall(text)
     if boxed:
         candidates.append(boxed[-1])
-    candidates.extend(_INLINE_MATH.findall(text))
+    for groups in _INLINE_MATH.findall(text):
+        for group in groups:
+            if group:
+                candidates.append(group)
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if lines:
         last_line = lines[-1]
@@ -182,6 +185,7 @@ def _math_candidates(reply: str) -> list[str]:
 
 def _normalize_math(value: str) -> str:
     text = unicodedata.normalize("NFKC", value).strip().strip("$`")
+    text = re.sub(r"\\[()\[\]]", "", text)
     text = re.sub(r"\\(left|right|displaystyle|textstyle)\b", "", text)
     text = re.sub(r"\\(dfrac|tfrac)\b", r"\\frac", text)
     text = re.sub(r"\\[,;!:]", "", text)
