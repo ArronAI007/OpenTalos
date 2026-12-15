@@ -29,6 +29,7 @@ function benchmark(
     environment: "",
     scoring: "",
     install_hint: "",
+    metric: "Acc",
     remote_dataset: "owner/dataset",
     dataset_mode: "scored",
     dataset_label: "dataset",

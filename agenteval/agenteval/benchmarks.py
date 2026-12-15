@@ -61,6 +61,10 @@ class BenchmarkSpec(BaseModel):
     environment: str
     scoring: str
     install_hint: str
+    # Headline metric name shown on the leaderboard (industry convention):
+    # accuracy for MCQ/math suites, pass@1 for HumanEval. None falls back to
+    # "Pass rate" in the leaderboard API.
+    metric: str | None = None
     target_kinds: list[Literal["opentalos", "external", "llm"]] = Field(
         default_factory=lambda: ["opentalos", "external"]
     )
@@ -222,6 +226,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="单轮纯文本 API 调用，无工具、无工作区。",
         scoring="四选一准确率（A-D 选项字母匹配）。",
         install_hint="导入 cais/mmlu 的 all 配置（test 划分），由本服务直接判分。",
+        metric="Acc",
         target_kinds=["llm"],
     ),
     BenchmarkSpec(
@@ -234,6 +239,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="单轮纯文本 API 调用，无工具、无工作区。",
         scoring="十选一准确率（A-J 选项字母匹配）。",
         install_hint="导入 TIGER-Lab/MMLU-Pro 的 test 划分后直接运行。",
+        metric="Acc",
         target_kinds=["llm"],
     ),
     BenchmarkSpec(
@@ -246,6 +252,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="单轮纯文本 API 调用，无工具、无工作区。",
         scoring="最终数值精确匹配（容差 1e-4）。",
         install_hint="导入 openai/gsm8k 的 main 配置（test 划分），由本服务直接判分。",
+        metric="Acc",
         target_kinds=["llm"],
     ),
     BenchmarkSpec(
@@ -258,6 +265,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="单轮纯文本 API 调用，无工具、无工作区。",
         scoring="四选一准确率（A-D 选项字母匹配）。",
         install_hint="导入 Rowan/hellaswag 的 validation 划分后直接运行。",
+        metric="Acc",
         target_kinds=["llm"],
     ),
     BenchmarkSpec(
@@ -270,6 +278,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="单轮纯文本 API 调用，无工具、无工作区。",
         scoring="选项字母精确匹配。",
         install_hint="导入 allenai/ai2_arc 的 ARC-Challenge 配置（test 划分）。",
+        metric="Acc",
         target_kinds=["llm"],
     ),
     BenchmarkSpec(
@@ -282,6 +291,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="单轮纯文本 API 调用，无工具、无工作区。",
         scoring="MC1 准确率（正确选项字母匹配）。",
         install_hint="导入 truthfulqa/truthful_qa 的 multiple_choice 配置（validation 划分）。",
+        metric="Acc",
         target_kinds=["llm"],
     ),
     BenchmarkSpec(
@@ -294,6 +304,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="单轮纯文本 API 调用，无工具、无工作区。",
         scoring="二选一准确率（A/B 选项字母匹配）。",
         install_hint="导入 allenai/winogrande 的 winogrande_xl 配置（validation 划分）。",
+        metric="Acc",
         target_kinds=["llm"],
     ),
     BenchmarkSpec(
@@ -306,6 +317,7 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         environment="在临时目录内用子进程执行官方 test 脚本，超时 20 秒。",
         scoring="官方 test 脚本通过率（pass@1）。",
         install_hint="导入 openai/openai_humaneval 的 test 划分（164 题）。",
+        metric="pass@1",
         target_kinds=["llm"],
     ),
 )

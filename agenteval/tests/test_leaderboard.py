@@ -56,7 +56,9 @@ def test_leaderboard_uses_latest_result_per_agent_and_task() -> None:
     assert leaderboard[0]["runs"] == 2
     assert leaderboard[0]["passed"] == 2
     assert leaderboard[0]["pass_rate"] == 1.0
+    assert leaderboard[0]["score"] == 100.0
     assert leaderboard[1]["failed"] == 1
+    assert leaderboard[1]["score"] == 0.0
 
 
 def _timeout_run(task_id: str, target_id: str, *, created_at: str) -> dict:
@@ -122,6 +124,7 @@ def test_leaderboard_separates_timeouts_from_wrong_answers() -> None:
     assert entry["incorrect"] == 1
     assert entry["errors"] == 0
     assert entry["timeout_rate"] == round(2 / 3, 4)
+    assert entry["score"] == 0.0
 
 
 def test_leaderboard_records_execution_runs_without_a_pass_rate() -> None:
@@ -155,6 +158,7 @@ def test_leaderboard_records_execution_runs_without_a_pass_rate() -> None:
     assert entry["failed"] == 0
     assert entry["recorded"] == 1
     assert entry["pass_rate"] == 1.0
+    assert entry["score"] == 100.0
 
 
 def test_leaderboard_survives_an_agent_with_only_record_runs() -> None:
@@ -193,3 +197,36 @@ def test_leaderboard_survives_an_agent_with_only_record_runs() -> None:
     assert entry["failed"] == 0
     assert entry["pass_rate"] == 0.0
     assert entry["avg_latency_ms"] == 30_000.0
+
+def test_leaderboard_score_is_an_industry_style_percentage() -> None:
+    rows = [
+        _run("t1", "model-a", passed=True, created_at="2026-12-12T01:00:00"),
+        _run("t2", "model-a", passed=True, created_at="2026-12-12T01:00:00"),
+        _run("t3", "model-a", passed=False, created_at="2026-12-12T01:00:00"),
+    ]
+    entry = build_leaderboard(rows)[0]
+    assert entry["scored"] == 3
+    assert entry["score"] == round(2 / 3 * 100, 2)
+    assert entry["score"] == 66.67
+
+
+def test_record_only_target_has_no_score() -> None:
+    record_run = {
+        "task_id": "swe-1",
+        "status": "completed",
+        "created_at": "2026-12-12T02:00:00",
+        "ended_at": "2026-12-12T02:00:00",
+        "target": {
+            "kind": "external",
+            "target_id": "pi",
+            "label": "pi",
+            "agent_id": "pi",
+        },
+        "result": {
+            "manifest": {"scoring_mode": "record"},
+            "result": {"status": "completed"},
+        },
+    }
+    entry = build_leaderboard([record_run])[0]
+    assert entry["scored"] == 0
+    assert entry["score"] is None

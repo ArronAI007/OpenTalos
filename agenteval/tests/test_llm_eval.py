@@ -883,11 +883,15 @@ async def test_service_runs_pure_llm_benchmark_and_reports_leaderboard(
         leaderboard = await http.get("/benchmarks/mmlu/leaderboard")
         report = await http.get(f"/evaluation-runs/{runs[0]['id']}/report")
 
+    assert leaderboard.json()["metric"] == "Acc"
+    assert leaderboard.json()["metric_unit"] == "%"
     entry = leaderboard.json()["leaderboard"][0]
     assert entry["target"]["kind"] == "llm"
     assert entry["scored"] == 1
     assert entry["passed"] == 1
     assert entry["pass_rate"] == 1.0
+    assert entry["score"] == 100.0
+    assert entry["metric"] == "Acc"
     assert entry["total_tokens"] == 6
     body = report.json()
     assert body["manifest"]["adapter"] == "llm-http-v1"

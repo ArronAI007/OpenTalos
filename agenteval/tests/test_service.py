@@ -448,8 +448,10 @@ async def test_service_runs_benchmark_for_multiple_agents(
     assert created.json()["target_count"] == 2
     assert leaderboard.status_code == 200
     assert len(leaderboard.json()["leaderboard"]) == 2
+    assert leaderboard.json()["metric"] == "Pass rate"
+    assert leaderboard.json()["metric_unit"] == "%"
     assert all(
-        item["pass_rate"] == 1.0
+        item["pass_rate"] == 1.0 and item["score"] == 100.0
         for item in leaderboard.json()["leaderboard"]
     )
 

@@ -51,6 +51,8 @@ def build_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "incorrect": 0,
                 "errors": 0,
                 "pass_rate": 0.0,
+                # Industry-style score: 0-100 points, None when no scored run.
+                "score": None,
                 "timeout_rate": 0.0,
                 "avg_latency_ms": 0.0,
                 "total_tokens": 0,
@@ -108,7 +110,9 @@ def build_leaderboard(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     )
     for rank, item in enumerate(ordered, start=1):
         item["rank"] = rank
-        item["pass_rate"] = round(pass_rate(item), 4)
+        rate = pass_rate(item)
+        item["pass_rate"] = round(rate, 4)
+        item["score"] = round(rate * 100, 2) if item["scored"] else None
         item["timeout_rate"] = (
             round(item["timeouts"] / item["scored"], 4) if item["scored"] else 0.0
         )

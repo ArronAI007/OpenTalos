@@ -349,7 +349,15 @@ def create_app(
         for entry in leaderboard:
             entry["benchmark_id"] = benchmark_id
             entry["benchmark_name"] = listing.name
-        return {"benchmark_id": benchmark_id, "leaderboard": leaderboard}
+            entry["metric"] = listing.metric or "Pass rate"
+            entry["metric_unit"] = "%"
+        return {
+            "benchmark_id": benchmark_id,
+            "benchmark_name": listing.name,
+            "metric": listing.metric or "Pass rate",
+            "metric_unit": "%",
+            "leaderboard": leaderboard,
+        }
 
     @app.get("/benchmarks/{benchmark_id}/failures")
     async def benchmark_failures(

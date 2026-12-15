@@ -90,6 +90,8 @@ export interface AgentEvalBenchmark {
   environment: string;
   scoring: string;
   install_hint: string;
+  /** Headline metric name, e.g. "Acc" or "pass@1". */
+  metric: string | null;
   /** Public dataset the service can download on demand, null when local only. */
   remote_dataset: string | null;
   /** "scored" = our scorer decides, "record" = the official harness decides. */
@@ -112,6 +114,11 @@ export interface AgentEvalLeaderboardEntry {
   runs: number;
   /** Runs this service can grade (passed + failed); excludes recorded. */
   scored: number;
+  /** Industry-style score: 0-100 percentage points (null with no scored run). */
+  score: number | null;
+  /** Headline metric of the benchmark, e.g. "Acc" or "pass@1". */
+  metric?: string;
+  metric_unit?: string;
   passed: number;
   failed: number;
   /** Execution-type runs that were recorded but not graded by this service. */

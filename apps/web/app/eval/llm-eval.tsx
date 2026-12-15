@@ -86,10 +86,6 @@ function formatTime(value: string | null): string {
   return parsed.toLocaleString();
 }
 
-function percent(value: number): string {
-  return `${(value * 100).toFixed(1)}%`;
-}
-
 function Metric({
   label,
   value,
@@ -956,9 +952,16 @@ export function LlmEvaluationCenter() {
                 <tr>
                   <th className="py-2 pr-2">排名</th>
                   <th className="py-2 pr-3">模型</th>
-                  <th className="py-2 pr-3">条数</th>
-                  <th className="py-2 pr-3">通过 / 失败</th>
-                  <th className="py-2 pr-3">通过率</th>
+                  <th
+                    className="py-2 pr-3"
+                    title="与业界排行榜一致：按该 Benchmark 的官方指标给出 0-100 分"
+                  >
+                    分数
+                    <span className="ml-1 font-normal">
+                      ({selectedBenchmark?.metric ?? "Acc"}, %)
+                    </span>
+                  </th>
+                  <th className="py-2 pr-3">样本数</th>
                   <th className="py-2 pr-3">超时 / 错误</th>
                   <th className="py-2 pr-3">平均耗时</th>
                   <th className="py-2 pr-3">Token</th>
@@ -982,25 +985,26 @@ export function LlmEvaluationCenter() {
                             {llmTargetSummary(entry.target)}
                           </p>
                         </td>
-                        <td className="py-3 pr-3 tabular-nums">{entry.runs}</td>
-                        <td className="py-3 pr-3 tabular-nums">
-                          <span className="font-medium text-emerald-700">
-                            {entry.passed}
-                          </span>
-                          <span className="text-text-secondary"> / </span>
-                          <span
-                            className={
-                              entry.failed > 0
-                                ? "font-medium text-red-600"
-                                : "text-text-secondary"
-                            }
-                          >
-                            {entry.failed}
-                          </span>
+                        <td className="py-3 pr-3">
+                          {typeof entry.score === "number" ? (
+                            <>
+                              <p className="text-base font-semibold tabular-nums">
+                                {entry.score.toFixed(2)}
+                              </p>
+                              <p className="text-[10px] text-text-secondary">
+                                通过 {entry.passed} · 失败 {entry.failed}
+                              </p>
+                            </>
+                          ) : (
+                            <span
+                              className="text-text-secondary"
+                              title="没有可评分的运行结果"
+                            >
+                              —
+                            </span>
+                          )}
                         </td>
-                        <td className="py-3 pr-3 tabular-nums">
-                          {percent(entry.pass_rate)}
-                        </td>
+                        <td className="py-3 pr-3 tabular-nums">{entry.scored}</td>
                         <td className="py-3 pr-3 tabular-nums text-xs">
                           {entry.timeouts} / {entry.errors}
                         </td>
@@ -1043,14 +1047,14 @@ export function LlmEvaluationCenter() {
                       </tr>
                       {failureTargetKey === key && (
                         <tr>
-                          <td colSpan={10} className="bg-sidebar/40 p-3">
+                          <td colSpan={9} className="bg-sidebar/40 p-3">
                             <FailureList report={failures[key]} />
                           </td>
                         </tr>
                       )}
                       {reportRunId && latest && reportRunId === latest.id && (
                         <tr>
-                          <td colSpan={10}>
+                          <td colSpan={9}>
                             {reports[latest.id] ? (
                               <LlmReportView report={reports[latest.id]} />
                             ) : (
