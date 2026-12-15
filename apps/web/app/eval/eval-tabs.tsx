@@ -5,8 +5,8 @@ import Link from "next/link";
 export type EvalTabKey = "agent" | "llm";
 
 const TABS: Array<{ key: EvalTabKey; href: string; label: string }> = [
-  { key: "agent", href: "/eval", label: "Agent 评估" },
   { key: "llm", href: "/eval?scope=llm", label: "大模型评估" },
+  { key: "agent", href: "/eval", label: "Agent 评估" },
 ];
 
 export function EvalTabs({ active }: { active: EvalTabKey }) {
