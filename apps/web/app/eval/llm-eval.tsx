@@ -39,6 +39,7 @@ import {
   matrixRowsWithCells,
   matrixTargetsBySource,
 } from "@/lib/eval-matrix";
+import { DatasetHelp } from "./dataset-help";
 import { EvalTabs } from "./eval-tabs";
 import { ScoreMatrix } from "./score-matrix";
 
@@ -614,52 +615,33 @@ export function LlmEvaluationCenter() {
                   onChange={() => toggleBenchmark(benchmark.id)}
                   aria-label={`选择 ${benchmark.name}`}
                 />
-                <button
-                  type="button"
-                  aria-pressed={selectedBenchmark?.id === benchmark.id}
-                  onClick={() => setSelectedBenchmarkId(benchmark.id)}
-                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      aria-pressed={selectedBenchmark?.id === benchmark.id}
+                      onClick={() => setSelectedBenchmarkId(benchmark.id)}
+                      className="min-w-0 truncate text-left text-sm font-medium"
+                    >
                       {benchmark.name}
-                    </span>
-                    <span className="block truncate text-xs text-text-secondary">
-                      {benchmark.category}
-                    </span>
+                    </button>
+                    <DatasetHelp benchmark={benchmark} />
                   </span>
-                  <span className="shrink-0 text-xs text-text-secondary">
-                    {benchmark.installed
-                      ? `${benchmark.task_count} 个任务`
-                      : "待导入"}
+                  <span className="block truncate text-xs text-text-secondary">
+                    {benchmark.category}
                   </span>
-                </button>
+                </span>
+                <span className="shrink-0 text-xs text-text-secondary">
+                  {benchmark.installed
+                    ? `${benchmark.task_count} 个任务`
+                    : "待导入"}
+                </span>
               </div>
             ))}
           </div>
           {selectedBenchmark && (
             <div className="mt-3 space-y-1.5 text-xs">
-              <p className="text-text">{selectedBenchmark.description}</p>
-              <p className="text-text-secondary">
-                评分方式：{selectedBenchmark.scoring}
-                {selectedBenchmark.score_method
-                  ? `（${selectedBenchmark.score_method}）`
-                  : ""}
-              </p>
-              {selectedBenchmark.dataset_label && (
-                <p className="text-text-secondary">
-                  数据集：{selectedBenchmark.dataset_label}
-                  {selectedBenchmark.dataset_license
-                    ? ` · ${selectedBenchmark.dataset_license}`
-                    : ""}
-                </p>
-              )}
-              {selectedBenchmark.dataset_note && (
-                <p className="leading-relaxed text-text-secondary">
-                  {selectedBenchmark.dataset_note}
-                </p>
-              )}
-              <div className="flex flex-wrap items-center gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
                 <Link
                   href={selectedBenchmark.source_url}
                   target="_blank"

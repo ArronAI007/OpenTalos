@@ -48,6 +48,7 @@ import {
 import { ErrorState } from "@/components/ui/ErrorState";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { TrashIcon } from "@/components/ui/icons";
+import { DatasetHelp } from "./dataset-help";
 import { EvalTabs } from "./eval-tabs";
 import { LlmEvaluationCenter } from "./llm-eval";
 import { ScoreMatrix } from "./score-matrix";
@@ -1020,20 +1021,25 @@ function EvaluationCenterPage({
             <>
               <div className="mt-3 max-h-56 space-y-1 overflow-y-auto rounded-lg border border-border p-1">
                 {benchmarks.map((benchmark) => (
-                  <button
+                  <div
                     key={benchmark.id}
-                    type="button"
-                    aria-pressed={selectedBenchmark?.id === benchmark.id}
-                    onClick={() => setSelectedBenchmarkId(benchmark.id)}
-                    className={`flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-left ${
+                    className={`flex w-full items-center gap-3 rounded-md px-2.5 py-2 ${
                       selectedBenchmark?.id === benchmark.id
                         ? "bg-sidebar"
                         : "hover:bg-sidebar/60"
                     }`}
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">
-                        {benchmark.name}
+                      <span className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-pressed={selectedBenchmark?.id === benchmark.id}
+                          onClick={() => setSelectedBenchmarkId(benchmark.id)}
+                          className="min-w-0 truncate text-left text-sm font-medium"
+                        >
+                          {benchmark.name}
+                        </button>
+                        <DatasetHelp benchmark={benchmark} />
                       </span>
                       <span className="block truncate text-xs text-text-secondary">
                         {benchmark.category}
@@ -1042,30 +1048,11 @@ function EvaluationCenterPage({
                     <span className="shrink-0 text-xs text-text-secondary">
                       {benchmark.installed ? `${benchmark.task_count} 个任务` : "待导入"}
                     </span>
-                  </button>
+                  </div>
                 ))}
               </div>
               {selectedBenchmark && (
                 <div className="mt-3 space-y-2 text-sm">
-                  <p className="text-text-secondary">
-                    {selectedBenchmark.description}
-                  </p>
-                  <p className="text-xs text-text-secondary">
-                    {selectedBenchmark.scoring}
-                  </p>
-                  {selectedBenchmark.dataset_label && (
-                    <p className="text-xs text-text-secondary">
-                      数据来源：{selectedBenchmark.dataset_label}
-                      {selectedBenchmark.dataset_license
-                        ? ` · ${selectedBenchmark.dataset_license}`
-                        : ""}
-                    </p>
-                  )}
-                  {selectedBenchmark.dataset_note && (
-                    <p className="text-[11px] leading-relaxed text-text-secondary">
-                      {selectedBenchmark.dataset_note}
-                    </p>
-                  )}
                   {!selectedBenchmark.installed && (
                     <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
                       <p>该评估集还没有任务数据，导入后才能运行。</p>
