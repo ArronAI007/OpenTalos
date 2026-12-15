@@ -436,7 +436,7 @@ def create_app(
             metric=listing.metric or "Pass rate",
             method=computed["method"],
             samples=computed["samples"],
-            details={**computed["details"], "trials": len(request.tasks)},
+            details=computed["details"],
         )
         return record
 

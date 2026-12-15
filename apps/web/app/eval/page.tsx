@@ -428,10 +428,16 @@ function EvaluationCenterPage({
   }, [limit]);
 
   const refreshBenchmarks = useCallback(async () => {
-    const [nextBenchmarks, nextTargets] = await Promise.all([
+    const [allBenchmarks, allTargets] = await Promise.all([
       listAgentEvalBenchmarks(),
       listAgentEvalTargets(),
     ]);
+    // Agent evaluation pages list Agent suites and Agent targets only; the
+    // pure-LLM suites/targets live on /eval?scope=llm.
+    const nextBenchmarks = allBenchmarks.filter(
+      (item) => !item.target_kinds.includes("llm")
+    );
+    const nextTargets = allTargets.filter((target) => target.kind !== "llm");
     setBenchmarks(nextBenchmarks);
     setTargets(nextTargets);
     setSelectedBenchmarkId((current) => {
@@ -1730,7 +1736,7 @@ function GeneralEvalPage() {
   const loadAll = useCallback(async () => {
     setHistoryError(null);
     try {
-      const [nextCapabilities, nextTasks, nextRuns, nextTargets] =
+      const [nextCapabilities, nextTasks, nextRuns, allTargets] =
         await Promise.all([
         getAgentEvalCapabilities(),
         listAgentEvalTasks(),
@@ -1740,7 +1746,7 @@ function GeneralEvalPage() {
       setCapabilities(nextCapabilities);
       setTasks(nextTasks);
       setRuns(nextRuns);
-      setTargets(nextTargets);
+      setTargets(allTargets.filter((target) => target.kind !== "llm"));
       setSelectedTaskIds((current) =>
         current.size
           ? new Set(
