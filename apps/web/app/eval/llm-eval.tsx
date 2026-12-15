@@ -7,14 +7,11 @@ import { ErrorState } from "@/components/ui/ErrorState";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import {
   createAgentEvalBenchmarkRuns,
-  getAgentEvalScoreMatrix,
   importAgentEvalOfficialScores,
   importBenchmarkDataset,
   importBenchmarkFile,
   importRemoteBenchmark,
-  listAgentEvalBenchmarks,
   listAgentEvalRuns,
-  listAgentEvalTargets,
   type AgentEvalBenchmark,
   type AgentEvalRunSummary,
   type AgentEvalScoreMatrix,
@@ -34,6 +31,15 @@ import {
   resolveLlmBenchmarkSelection,
   type LlmTargetDraft,
 } from "@/lib/agenteval-llm";
+import {
+  cachedEvalBenchmarks,
+  cachedEvalMatrix,
+  cachedEvalTargets,
+  invalidateEvalCache,
+  peekEvalBenchmarks,
+  peekEvalMatrix,
+  peekEvalTargets,
+} from "@/lib/eval-cache";
 import { isActiveRun } from "@/lib/eval-runs";
 import {
   matrixRowsWithCells,
@@ -101,9 +107,14 @@ function TextField({
 
 export function LlmEvaluationCenter() {
   const [benchmarks, setBenchmarks] = useState<AgentEvalBenchmark[] | null>(
-    null
+    () => {
+      const cached = peekEvalBenchmarks();
+      return cached ? llmBenchmarks(cached) : null;
+    }
   );
-  const [targets, setTargets] = useState<AgentEvalTargetPreset[]>([]);
+  const [targets, setTargets] = useState<AgentEvalTargetPreset[]>(() =>
+    llmTargets(peekEvalTargets() ?? [])
+  );
   const [customTargets, setCustomTargets] = useState<
     AgentEvalTargetPreset[]
   >([]);
@@ -130,7 +141,9 @@ export function LlmEvaluationCenter() {
     () => readStored(PASS_K_STORAGE_KEY) ?? "1"
   );
   const [runs, setRuns] = useState<AgentEvalRunSummary[]>([]);
-  const [matrix, setMatrix] = useState<AgentEvalScoreMatrix | null>(null);
+  const [matrix, setMatrix] = useState<AgentEvalScoreMatrix | null>(() =>
+    peekEvalMatrix("llm")
+  );
   const [draft, setDraft] = useState<LlmTargetDraft>(EMPTY_LLM_DRAFT);
   const [remoteSource, setRemoteSource] = useState<
     "huggingface" | "modelscope"
@@ -140,22 +153,24 @@ export function LlmEvaluationCenter() {
   const [remoteSplit, setRemoteSplit] = useState("");
   const [remoteQuestionField, setRemoteQuestionField] = useState("");
   const [remoteAnswerField, setRemoteAnswerField] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    () => peekEvalBenchmarks() === null
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const inFlightIdsRef = useRef<Set<string>>(new Set());
 
-  const loadBenchmarks = useCallback(async () => {
-    const all = await listAgentEvalBenchmarks();
+  const loadBenchmarks = useCallback(async (force = false) => {
+    const all = await cachedEvalBenchmarks(force);
     const llm = llmBenchmarks(all);
     setBenchmarks(llm);
     return llm;
   }, []);
 
-  const loadMatrix = useCallback(async () => {
+  const loadMatrix = useCallback(async (force = false) => {
     try {
-      setMatrix(await getAgentEvalScoreMatrix("llm"));
+      setMatrix(await cachedEvalMatrix("llm", force));
     } catch {
       // Supplementary table: keep the previous one on transient errors.
     }
@@ -166,8 +181,8 @@ export function LlmEvaluationCenter() {
     void (async () => {
       try {
         const [allBenchmarks, allTargets, listed] = await Promise.all([
-          listAgentEvalBenchmarks(),
-          listAgentEvalTargets(),
+          cachedEvalBenchmarks(),
+          cachedEvalTargets(),
           listAgentEvalRuns(),
         ]);
         if (!active) return;
@@ -257,6 +272,7 @@ export function LlmEvaluationCenter() {
         );
         if (settled) {
           inFlightIdsRef.current = new Set();
+          invalidateEvalCache({ matrix: true, leaderboards: true });
           await loadMatrix();
         }
       } catch {
@@ -370,6 +386,7 @@ export function LlmEvaluationCenter() {
       setNotice(
         `已导入 ${selectedBenchmark.name}：${imported.task_count} 个任务`
       );
+      invalidateEvalCache({ benchmarks: true });
       await loadBenchmarks();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "数据集导入失败");
@@ -389,6 +406,7 @@ export function LlmEvaluationCenter() {
         setNotice(
           `已从文件导入 ${selectedBenchmark.name}：${imported.task_count} 个任务`
         );
+        invalidateEvalCache({ benchmarks: true });
         await loadBenchmarks();
       } catch (reason) {
         setError(reason instanceof Error ? reason.message : "数据集文件导入失败");
@@ -449,6 +467,7 @@ export function LlmEvaluationCenter() {
         taskTotal += created.task_count;
       }
       inFlightIdsRef.current = new Set(createdRuns.map((run) => run.id));
+      invalidateEvalCache({ matrix: true, leaderboards: true });
       setRuns((current) => [...createdRuns, ...current]);
       setNotice(
         `已提交 ${runBenchmarks.length} 个 Benchmark × ${payloadTargets.length} 个模型 = ${createdRuns.length} 条运行（共 ${taskTotal} 题，均匀抽样）`
@@ -480,6 +499,7 @@ export function LlmEvaluationCenter() {
         question_field: remoteQuestionField.trim() || null,
         answer_field: remoteAnswerField.trim() || null,
       });
+      invalidateEvalCache({ benchmarks: true, matrix: true });
       await loadBenchmarks();
       setSelectedBenchmarkId(created.benchmark_id);
       setSelectedBenchmarkIds((current) =>
@@ -527,6 +547,7 @@ export function LlmEvaluationCenter() {
           selectedBenchmark.id,
           parsed as Parameters<typeof importAgentEvalOfficialScores>[1]
         );
+        invalidateEvalCache({ matrix: true, leaderboards: true });
         await loadMatrix();
         setNotice(
           `已导入官方成绩：${record.target_label || record.target_id} · ${record.score.toFixed(2)} 分（${record.samples} 样本）`

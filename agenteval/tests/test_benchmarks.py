@@ -150,3 +150,19 @@ def test_legacy_jsonl_with_raw_separator_still_loads(tmp_path: Path) -> None:
     assert loaded[0].turns[0].content == "a\x85b"
     listing = next(item for item in catalog.list() if item.id == "mmlu")
     assert listing.task_count == 1
+
+
+def test_task_count_is_cached_until_the_task_file_changes(tmp_path: Path) -> None:
+    catalog = BenchmarkCatalog(tmp_path)
+    catalog.install_tasks("mmlu", [_task("mmlu-1")])
+    first = next(item for item in catalog.list() if item.id == "mmlu")
+    assert first.task_count == 1
+    assert list(catalog._count_cache.values()) == [1]
+
+    # Changing the file invalidates the cached count (mtime/size key).
+    import time
+
+    time.sleep(0.01)
+    catalog.install_tasks("mmlu", [_task("mmlu-1"), _task("mmlu-2")])
+    second = next(item for item in catalog.list() if item.id == "mmlu")
+    assert second.task_count == 2

@@ -439,6 +439,10 @@ class BenchmarkCatalog:
     def __init__(self, data_dir: Path | str) -> None:
         self.data_dir = Path(data_dir)
         self.root = self.data_dir / "benchmarks"
+        # Task counts are pure file statistics: cache them per (path, mtime, size)
+        # so listing benchmarks does not re-read every installed JSONL (MMLU is
+        # 20 MB) on each request.
+        self._count_cache: dict[tuple[str, int, int], int] = {}
 
     @property
     def custom_path(self) -> Path:
@@ -552,11 +556,31 @@ class BenchmarkCatalog:
         ]
         return self.install_tasks(benchmark_id, tasks)
 
+    def _task_count(self, path: Path) -> int:
+        try:
+            stat = path.stat()
+        except OSError:
+            return 0
+        key = (str(path), stat.st_mtime_ns, stat.st_size)
+        cached = self._count_cache.get(key)
+        if cached is not None:
+            return cached
+        try:
+            with path.open("rb") as handle:
+                data = handle.read()
+        except OSError:
+            return 0
+        count = data.count(b"\n")
+        if data and not data.endswith(b"\n"):
+            count += 1
+        for stale in [item for item in self._count_cache if item[0] == key[0]]:
+            self._count_cache.pop(stale, None)
+        self._count_cache[key] = count
+        return count
+
     def _listing(self, spec: BenchmarkSpec) -> BenchmarkListing:
         path = self.tasks_path(spec.id)
-        count = 0
-        if path.is_file():
-            count = len(_jsonl_lines(path.read_text(encoding="utf-8")))
+        count = self._task_count(path) if path.is_file() else 0
         return BenchmarkListing(
             **spec.model_dump(),
             installed=count > 0,

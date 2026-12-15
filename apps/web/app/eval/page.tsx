@@ -15,13 +15,10 @@ import {
   deleteAgentEvalTask,
   getAgentEvalCapabilities,
   getAgentEvalFailures,
-  getAgentEvalLeaderboard,
   getAgentEvalReport,
-  getAgentEvalScoreMatrix,
   importAgentEvalOfficialScores,
   importBenchmarkDataset,
   installAgentEvalBenchmarkTasks,
-  listAgentEvalBenchmarks,
   listAgentEvalRuns,
   listAgentEvalTasks,
   listAgentEvalTargets,
@@ -52,6 +49,17 @@ import { DatasetHelp } from "./dataset-help";
 import { EvalTabs } from "./eval-tabs";
 import { LlmEvaluationCenter } from "./llm-eval";
 import { ScoreMatrix } from "./score-matrix";
+import {
+  cachedEvalBenchmarks,
+  cachedEvalLeaderboard,
+  cachedEvalMatrix,
+  cachedEvalTargets,
+  invalidateEvalCache,
+  peekEvalBenchmarks,
+  peekEvalLeaderboard,
+  peekEvalMatrix,
+  peekEvalTargets,
+} from "@/lib/eval-cache";
 import {
   matrixRowsWithCells,
   matrixTargetsBySource,
@@ -378,9 +386,16 @@ function EvaluationCenterPage({
   mode: "benchmark" | "custom";
 }) {
   const [benchmarks, setBenchmarks] = useState<AgentEvalBenchmark[] | null>(
-    null
+    () => {
+      const cached = peekEvalBenchmarks();
+      return cached
+        ? cached.filter((item) => !item.target_kinds.includes("llm"))
+        : null;
+    }
   );
-  const [targets, setTargets] = useState<AgentEvalTargetPreset[]>([]);
+  const [targets, setTargets] = useState<AgentEvalTargetPreset[]>(() =>
+    (peekEvalTargets() ?? []).filter((target) => target.kind !== "llm")
+  );
   // Selection survives a sidebar switch: /eval is unmounted every time the user
   // leaves it, which used to reset the benchmark and agent selection.
   const [selectedBenchmarkId, setSelectedBenchmarkId] = useState(
@@ -396,9 +411,11 @@ function EvaluationCenterPage({
     }
   );
   const [leaderboard, setLeaderboard] = useState<AgentEvalLeaderboardEntry[]>(
-    []
+    () => peekEvalLeaderboard(selectedBenchmarkId) ?? []
   );
-  const [matrix, setMatrix] = useState<AgentEvalScoreMatrix | null>(null);
+  const [matrix, setMatrix] = useState<AgentEvalScoreMatrix | null>(() =>
+    peekEvalMatrix("agent")
+  );
   const [failureEntry, setFailureEntry] =
     useState<AgentEvalLeaderboardEntry | null>(null);
   const [failures, setFailures] = useState<AgentEvalFailure[]>([]);
@@ -436,10 +453,10 @@ function EvaluationCenterPage({
     if (limit.trim()) writeStoredString(EVAL_LIMIT_STORAGE_KEY, limit.trim());
   }, [limit]);
 
-  const refreshBenchmarks = useCallback(async () => {
+  const refreshBenchmarks = useCallback(async (force = false) => {
     const [allBenchmarks, allTargets] = await Promise.all([
-      listAgentEvalBenchmarks(),
-      listAgentEvalTargets(),
+      cachedEvalBenchmarks(force),
+      cachedEvalTargets(force),
     ]);
     // Agent evaluation pages list Agent suites and Agent targets only; the
     // pure-LLM suites/targets live on /eval?scope=llm.
@@ -482,22 +499,22 @@ function EvaluationCenterPage({
     };
   }, [refreshBenchmarks]);
 
-  const loadMatrix = useCallback(async () => {
+  const loadMatrix = useCallback(async (force = false) => {
     try {
-      setMatrix(await getAgentEvalScoreMatrix("agent"));
+      setMatrix(await cachedEvalMatrix("agent", force));
     } catch {
       // The score matrix is supplementary: keep the previous one on errors.
     }
   }, []);
 
-  const refreshLeaderboard = useCallback(async (benchmarkId: string) => {
+  const refreshLeaderboard = useCallback(async (benchmarkId: string, force = false) => {
     if (!benchmarkId) {
       setLeaderboard([]);
-      void loadMatrix();
+      void loadMatrix(force);
       return;
     }
-    setLeaderboard(await getAgentEvalLeaderboard(benchmarkId));
-    void loadMatrix();
+    setLeaderboard(await cachedEvalLeaderboard(benchmarkId, force));
+    void loadMatrix(force);
   }, [loadMatrix]);
 
   const refreshCustomRuns = useCallback(async () => {
@@ -583,6 +600,7 @@ function EvaluationCenterPage({
     setActiveRuns((current) => mergeActiveRuns(current, runs));
     if (settled) {
       if (mode === "benchmark") {
+        invalidateEvalCache({ leaderboards: true, matrix: true });
         await refreshLeaderboard(selectedBenchmarkId);
       } else {
         await refreshCustomRuns();
@@ -697,6 +715,7 @@ function EvaluationCenterPage({
         selectedBenchmark.id,
         tasks
       );
+      invalidateEvalCache({ benchmarks: true, leaderboards: true, matrix: true });
       await refreshBenchmarks();
       await refreshLeaderboard(selectedBenchmark.id);
       setNotice(
@@ -747,6 +766,7 @@ function EvaluationCenterPage({
         selectedBenchmark.id,
         [sample]
       );
+      invalidateEvalCache({ benchmarks: true, leaderboards: true, matrix: true });
       await refreshBenchmarks();
       await refreshLeaderboard(selectedBenchmark.id);
       setNotice(
@@ -775,6 +795,7 @@ function EvaluationCenterPage({
           selectedBenchmark.id,
           entry.target.target_id
         );
+        invalidateEvalCache({ leaderboards: true, matrix: true });
         await refreshLeaderboard(selectedBenchmark.id);
         setNotice("已删除官方成绩");
         return;
@@ -815,6 +836,7 @@ function EvaluationCenterPage({
         selectedBenchmark.id,
         parsed as Parameters<typeof importAgentEvalOfficialScores>[1]
       );
+      invalidateEvalCache({ leaderboards: true, matrix: true });
       await refreshLeaderboard(selectedBenchmark.id);
       setNotice(
         `已导入官方成绩：${record.target_label || record.target_id} · ${record.score.toFixed(2)} 分（${record.samples} 样本）`
@@ -836,6 +858,7 @@ function EvaluationCenterPage({
     try {
       // Only the selected benchmark is downloaded; other catalogs are untouched.
       const result = await importBenchmarkDataset(selectedBenchmark.id);
+      invalidateEvalCache({ benchmarks: true, leaderboards: true, matrix: true });
       await refreshBenchmarks();
       await refreshLeaderboard(selectedBenchmark.id);
       const splits = Object.entries(result.splits)
@@ -938,6 +961,7 @@ function EvaluationCenterPage({
         requestTargets,
         plannedTaskCount
       );
+      invalidateEvalCache({ leaderboards: true, matrix: true });
       setActiveRuns(response.runs);
       setNotice(
         `已提交 ${response.task_count} 个任务 × ${response.target_count} 个 Agent`
