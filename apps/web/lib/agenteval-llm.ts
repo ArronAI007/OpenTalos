@@ -119,3 +119,51 @@ export function parseLlmTaskLimit(value: string, total: number): number {
   if (!Number.isFinite(parsed) || parsed < 1) return 20;
   return Math.min(parsed, Math.max(1, total));
 }
+
+/** Accept either an owner/name pair or a dataset page URL from HF / ModelScope. */
+export function normalizeRemoteDatasetId(
+  source: "huggingface" | "modelscope",
+  value: string
+): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  try {
+    const url = new URL(trimmed);
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    const allowed =
+      source === "huggingface"
+        ? host === "huggingface.co"
+        : host === "modelscope.cn";
+    if (allowed) {
+      const parts = url.pathname
+        .split("/")
+        .map((part) => part.trim())
+        .filter(Boolean);
+      if (parts[0] === "datasets" && parts.length >= 3) {
+        return `${parts[1]}/${parts[2]}`;
+      }
+    }
+  } catch {
+    // Plain owner/name input is handled below.
+  }
+  return trimmed
+    .replace(/^datasets\//, "")
+    .replace(/^\/+|\/+$/g, "");
+}
+
+/**
+ * Restore the multi-select state without confusing a first visit with an
+ * explicit "clear all". Stale saved ids fall back to selecting everything.
+ */
+export function resolveLlmBenchmarkSelection(
+  stored: string | null,
+  availableIds: readonly string[]
+): Set<string> {
+  const available = new Set(availableIds);
+  if (stored === null) return available;
+  const selected = new Set(
+    stored.split(",").filter((id) => id && available.has(id))
+  );
+  if (stored !== "" && selected.size === 0) return available;
+  return selected;
+}

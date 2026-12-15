@@ -8,7 +8,9 @@ import {
   llmTargetKey,
   llmTargets,
   llmTargetSummary,
+  normalizeRemoteDatasetId,
   parseLlmTaskLimit,
+  resolveLlmBenchmarkSelection,
 } from "@/lib/agenteval-llm";
 import type {
   AgentEvalBenchmark,
@@ -158,5 +160,62 @@ describe("parseLlmTaskLimit", () => {
     expect(parseLlmTaskLimit("all", 0)).toBe(1);
     expect(parseLlmTaskLimit("abc", 50)).toBe(20);
     expect(parseLlmTaskLimit("500", 20)).toBe(20);
+  });
+});
+
+describe("normalizeRemoteDatasetId", () => {
+  test.each([
+    ["huggingface", "openai/gsm8k", "openai/gsm8k"],
+    [
+      "huggingface",
+      "https://huggingface.co/datasets/openai/gsm8k/tree/main",
+      "openai/gsm8k",
+    ],
+    [
+      "modelscope",
+      "https://modelscope.cn/datasets/AI-ModelScope/gsm8k",
+      "AI-ModelScope/gsm8k",
+    ],
+    [
+      "modelscope",
+      "https://www.modelscope.cn/datasets/AI-ModelScope/gsm8k/tree/master",
+      "AI-ModelScope/gsm8k",
+    ],
+  ])("extracts owner/name for %s", (source, value, expected) => {
+    expect(
+      normalizeRemoteDatasetId(
+        source as "huggingface" | "modelscope",
+        value
+      )
+    ).toBe(expected);
+  });
+});
+
+describe("resolveLlmBenchmarkSelection", () => {
+  const available = ["gsm8k", "mmlu", "humaneval"];
+
+  test("selects all benchmarks on a first visit", () => {
+    expect(Array.from(resolveLlmBenchmarkSelection(null, available))).toEqual(
+      available
+    );
+  });
+
+  test("keeps an explicit clear-all selection", () => {
+    expect(Array.from(resolveLlmBenchmarkSelection("", available))).toEqual(
+      []
+    );
+  });
+
+  test("keeps valid saved ids and falls back when every id is stale", () => {
+    expect(
+      Array.from(
+        resolveLlmBenchmarkSelection("stale,mmlu", available)
+      )
+    ).toEqual(["mmlu"]);
+    expect(
+      Array.from(
+        resolveLlmBenchmarkSelection("removed-a,removed-b", available)
+      )
+    ).toEqual(available);
   });
 });

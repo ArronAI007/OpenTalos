@@ -10,7 +10,6 @@ import {
 } from "react";
 import Link from "next/link";
 
-import { ErrorState } from "@/components/ui/ErrorState";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { TrashIcon } from "@/components/ui/icons";
 import {
@@ -43,7 +42,9 @@ import {
   llmTargetKey,
   llmTargetSummary,
   llmTargets,
+  normalizeRemoteDatasetId,
   parseLlmTaskLimit,
+  resolveLlmBenchmarkSelection,
   type LlmTargetDraft,
 } from "@/lib/agenteval-llm";
 import {
@@ -54,6 +55,7 @@ import {
 } from "@/lib/eval-runs";
 import { EvalTabs } from "./eval-tabs";
 import { ScoreMatrix } from "./score-matrix";
+import styles from "./llm-eval.module.css";
 
 const BENCHMARK_STORAGE_KEY = "opentalos.eval.llm.benchmark";
 const BENCHMARKS_STORAGE_KEY = "opentalos.eval.llm.benchmarks";
@@ -310,18 +312,13 @@ export function LlmEvaluationCenter() {
         setBenchmarks(llm);
         setTargets(llmTargets(allTargets));
         setRuns(listed);
-        setSelectedBenchmarkIds((current) => {
-          const valid = new Set(llm.map((item) => item.id));
-          if (!benchmarkSelectionReady.current) {
-            benchmarkSelectionReady.current = true;
-            const kept = new Set(
-              Array.from(current).filter((id) => valid.has(id))
-            );
-            // First visit: all LLM benchmarks are checked (multi-select).
-            return kept.size > 0 ? kept : new Set(valid);
-          }
-          return new Set(Array.from(current).filter((id) => valid.has(id)));
-        });
+        setSelectedBenchmarkIds(
+          resolveLlmBenchmarkSelection(
+            readStored(BENCHMARKS_STORAGE_KEY),
+            llm.map((item) => item.id)
+          )
+        );
+        benchmarkSelectionReady.current = true;
         setSelectedBenchmarkId((current) =>
           current && llm.some((item) => item.id === current)
             ? current
@@ -370,6 +367,7 @@ export function LlmEvaluationCenter() {
   }, [selectedTargetKeys]);
 
   useEffect(() => {
+    if (!benchmarkSelectionReady.current) return;
     writeStored(
       BENCHMARKS_STORAGE_KEY,
       Array.from(selectedBenchmarkIds).join(",")
@@ -390,10 +388,10 @@ export function LlmEvaluationCenter() {
     [benchmarks, selectedBenchmarkIds]
   );
   const runBenchmarks = useMemo(() => {
-    const installed = checkedBenchmarks.filter((item) => item.installed);
-    if (installed.length > 0) return installed;
-    return selectedBenchmark?.installed ? [selectedBenchmark] : [];
-  }, [checkedBenchmarks, selectedBenchmark]);
+    // Only explicitly checked, imported benchmarks may run. Falling back to the
+    // selected detail row here used to run an unchecked benchmark.
+    return checkedBenchmarks.filter((item) => item.installed);
+  }, [checkedBenchmarks]);
   const toggleBenchmark = useCallback((benchmarkId: string) => {
     setSelectedBenchmarkIds((current) => {
       const next = new Set(current);
@@ -418,15 +416,9 @@ export function LlmEvaluationCenter() {
 
   const matrixRows = useMemo(() => {
     if (!matrix) return [];
-    if (checkedBenchmarks.length > 0) {
-      const ids = new Set(checkedBenchmarks.map((item) => item.id));
-      return matrix.benchmarks.filter((row) => ids.has(row.id));
-    }
-    return matrix.benchmarks.filter(
-      (row) =>
-        Object.keys(row.cells).length > 0 || row.id === selectedBenchmarkId
-    );
-  }, [matrix, checkedBenchmarks, selectedBenchmarkId]);
+    const ids = new Set(checkedBenchmarks.map((item) => item.id));
+    return matrix.benchmarks.filter((row) => ids.has(row.id));
+  }, [matrix, checkedBenchmarks]);
 
   const matrixTargets = useMemo(() => {
     if (selectedTargets.length > 0) {
@@ -452,9 +444,19 @@ export function LlmEvaluationCenter() {
     [runs, selectedBenchmarkId]
   );
 
-  const activeRuns = useMemo(
-    () => benchmarkRuns.filter(isActiveRun),
-    [benchmarkRuns]
+  const matrixRuns = useMemo(
+    () =>
+      runs.filter(
+        (run) =>
+          run.target?.kind === "llm" &&
+          run.benchmark_id !== null &&
+          selectedBenchmarkIds.has(run.benchmark_id)
+      ),
+    [runs, selectedBenchmarkIds]
+  );
+  const activeMatrixRuns = useMemo(
+    () => matrixRuns.filter(isActiveRun),
+    [matrixRuns]
   );
 
   const latestRunsByTarget = useMemo(() => {
@@ -470,7 +472,7 @@ export function LlmEvaluationCenter() {
     return latest;
   }, [benchmarkRuns]);
 
-  const activeRunCount = activeRuns.length;
+  const activeRunCount = activeMatrixRuns.length;
 
   useEffect(() => {
     let cancelled = false;
@@ -547,7 +549,10 @@ export function LlmEvaluationCenter() {
       setError("请至少选择一个已导入数据的 Benchmark");
       return;
     }
-    if (selectedTargets.length === 0) return;
+    if (selectedTargets.length === 0) {
+      setError("请至少选择一个可用的大模型");
+      return;
+    }
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -598,8 +603,9 @@ export function LlmEvaluationCenter() {
   ]);
 
   const handleRemoteImport = useCallback(async () => {
-    if (!remoteDataset.trim()) {
-      setError("请填写数据集 ID（例如 owner/name）");
+    const dataset = normalizeRemoteDatasetId(remoteSource, remoteDataset);
+    if (!dataset) {
+      setError("请填写数据集 ID 或 HuggingFace / ModelScope 数据集页面 URL");
       return;
     }
     setBusy(true);
@@ -608,7 +614,7 @@ export function LlmEvaluationCenter() {
     try {
       const created = await importRemoteBenchmark({
         source: remoteSource,
-        dataset: remoteDataset.trim(),
+        dataset,
         name: remoteName.trim() || null,
         split: remoteSplit.trim() || null,
         question_field: remoteQuestionField.trim() || null,
@@ -622,7 +628,7 @@ export function LlmEvaluationCenter() {
       setNotice(
         `已从 ${
           remoteSource === "huggingface" ? "HuggingFace" : "ModelScope"
-        } 导入 ${created.name}：${created.task_count} 个任务`
+        } 导入 ${created.name}（${dataset}）：${created.task_count} 个任务`
       );
       setRemoteDataset("");
       setRemoteName("");
@@ -758,107 +764,237 @@ export function LlmEvaluationCenter() {
   const plannedEvaluations = plannedTaskTotal * selectedTargets.length;
 
   return (
-    <section className="space-y-5 p-6">
+    <div className={styles.page}>
       <EvalTabs active="llm" />
-      <div className="rounded-xl border border-border bg-surface p-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-semibold">纯大模型评估</h1>
-            <p className="mt-1 text-sm text-text-secondary">
-              直接调用模型 API 回答 Benchmark 题目，不经过 Agent、工具或工作区。
-            </p>
-          </div>
-          <p className="text-sm text-text-secondary">
-            {installedCount} / {benchmarks.length} 个评估集已导入
+
+      <header className={styles.masthead}>
+        <div className={styles.mastheadMain}>
+          <p className={styles.eyebrow}>模型评估记录</p>
+          <h1 className={styles.title}>纯大模型评估矩阵</h1>
+          <p className={styles.description}>
+            多选 Benchmark 与模型，生成一张可直接比较的二维评估表；每一列都是一个模型，每一行都是一个按官方规则折算的评估集。
           </p>
         </div>
-      </div>
+        <div className={styles.statusRail}>
+          <span className={`${styles.statusPill} ${styles.statusPillStrong}`}>
+            {`${installedCount} / ${benchmarks.length} 个评估集已导入`}
+          </span>
+          <span className={styles.statusPill}>
+            {`${checkedBenchmarks.length} 个 Benchmark`}
+          </span>
+          <span className={styles.statusPill}>
+            {`${selectedTargets.length} 个模型`}
+          </span>
+        </div>
+      </header>
 
-      {error && <ErrorState message={error} />}
-      {notice && (
-        <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
-          {notice}
-        </p>
-      )}
+      {error && <div className={styles.error} role="alert">{error}</div>}
+      {notice && <div className={styles.notice}>{notice}</div>}
 
-      <div className="grid gap-3 lg:grid-cols-[1.2fr_1fr]">
-        <div className="rounded-xl border border-border bg-surface p-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-medium">1. 选择大模型 Benchmark</h2>
-            <span className="text-xs text-text-secondary">
-              已选 {checkedBenchmarks.length} · 可多选
+      <section className={styles.runBar} aria-label="评估运行摘要">
+        <div className={styles.runMetrics}>
+          <div className={styles.runMetric}>
+            <span className={styles.runMetricLabel}>Benchmarks</span>
+            <strong className={styles.runMetricValue}>
+              {runBenchmarks.length}
+            </strong>
+            <span className={styles.runMetricHint}>
+              {`已选 ${checkedBenchmarks.length} · 待导入 ${
+                checkedBenchmarks.filter((item) => !item.installed).length
+              }`}
             </span>
           </div>
-          <div className="mt-3 max-h-56 space-y-1 overflow-y-auto rounded-lg border border-border p-1">
-            {benchmarks.map((benchmark) => (
-              <div
-                key={benchmark.id}
-                className={`flex items-center gap-2 rounded-md px-2 py-1.5 ${
-                  selectedBenchmark?.id === benchmark.id
-                    ? "bg-sidebar"
-                    : "hover:bg-sidebar/60"
-                }`}
+          <div className={styles.runMetric}>
+            <span className={styles.runMetricLabel}>模型</span>
+            <strong className={styles.runMetricValue}>
+              {selectedTargets.length}
+            </strong>
+            <span className={styles.runMetricHint}>
+              {`${
+                availableTargets.filter((target) => target.available).length
+              } 个可用 · 可多选`}
+            </span>
+          </div>
+          <div className={styles.runMetric}>
+            <span className={styles.runMetricLabel}>计划评估</span>
+            <strong className={styles.runMetricValue}>
+              {plannedEvaluations}
+            </strong>
+            <span className={styles.runMetricHint}>
+              {`${plannedTaskTotal} 题 × ${selectedTargets.length} 个模型`}
+            </span>
+          </div>
+        </div>
+        <div className={styles.runActions}>
+          <button
+            type="button"
+            disabled={
+              busy ||
+              runBenchmarks.length === 0 ||
+              selectedTargets.length === 0
+            }
+            onClick={() => void handleRun()}
+            className={styles.runPrimary}
+          >
+            {busy ? "提交中…" : "运行所选矩阵"}
+          </button>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={() =>
+              document
+                .getElementById("llm-eval-config")
+                ?.scrollIntoView({ behavior: "smooth", block: "start" })
+            }
+          >
+            调整评估范围
+          </button>
+        </div>
+      </section>
+
+      {activeMatrixRuns.length > 0 && (
+        <div className={styles.notice}>
+          {`正在评估 ${activeMatrixRuns.length} 条运行；完成后矩阵会自动刷新。`}
+        </div>
+      )}
+
+      <section className={styles.matrixPanel} aria-labelledby="llm-matrix-title">
+        <div className={styles.sectionHeader}>
+          <div>
+            <p className={styles.sectionKicker}>评估结果</p>
+            <h2 id="llm-matrix-title" className={styles.sectionTitle}>
+              Benchmark × 模型
+            </h2>
+            <p className={styles.sectionDescription}>
+              每格为该模型在该 Benchmark 上的最新结果；可切换分数、耗时、Token、失败数和样本数。
+            </p>
+          </div>
+          <span className={styles.dimensionBadge}>
+            <strong>
+              {matrixRows.length} × {matrixTargets.length}
+            </strong>
+            <small>Benchmark × 模型</small>
+          </span>
+        </div>
+        <ScoreMatrix
+          rows={matrixRows}
+          targets={matrixTargets}
+          selectedBenchmarkId={selectedBenchmarkId}
+          onSelectBenchmark={setSelectedBenchmarkId}
+        />
+      </section>
+
+      <div id="llm-eval-config" className={styles.selectionGrid}>
+        <article className={styles.panel}>
+          <div className={styles.panelHeader}>
+            <div>
+              <h2 className={styles.panelTitle}>1. 选择 Benchmark</h2>
+              <p className={styles.panelMeta}>
+                {`已选 ${checkedBenchmarks.length} · 可运行 ${runBenchmarks.length}`}
+              </p>
+            </div>
+            <div className={styles.panelTools}>
+              <button
+                type="button"
+                className={styles.quietButton}
+                onClick={() =>
+                  setSelectedBenchmarkIds(
+                    new Set(benchmarks.map((benchmark) => benchmark.id))
+                  )
+                }
               >
-                <input
-                  type="checkbox"
-                  checked={selectedBenchmarkIds.has(benchmark.id)}
-                  onChange={() => toggleBenchmark(benchmark.id)}
-                  aria-label={`选择 ${benchmark.name}`}
-                />
-                <button
-                  type="button"
-                  aria-pressed={selectedBenchmark?.id === benchmark.id}
-                  onClick={() => setSelectedBenchmarkId(benchmark.id)}
-                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                全选
+              </button>
+              <button
+                type="button"
+                className={styles.quietButton}
+                onClick={() => setSelectedBenchmarkIds(new Set())}
+              >
+                清空
+              </button>
+            </div>
+          </div>
+
+          <div className={styles.choiceList}>
+            {benchmarks.map((benchmark) => {
+              const active = selectedBenchmark?.id === benchmark.id;
+              return (
+                <div
+                  key={benchmark.id}
+                  className={`${styles.choice} ${
+                    active ? styles.choiceActive : ""
+                  } ${benchmark.installed ? "" : styles.choiceUnavailable}`}
                 >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">
-                      {benchmark.name}
+                  <input
+                    type="checkbox"
+                    checked={selectedBenchmarkIds.has(benchmark.id)}
+                    onChange={() => toggleBenchmark(benchmark.id)}
+                    aria-label={`选择 ${benchmark.name}`}
+                    className={styles.choiceCheckbox}
+                  />
+                  <button
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSelectedBenchmarkId(benchmark.id)}
+                    className={styles.choiceBody}
+                  >
+                    <span className={styles.choiceName}>{benchmark.name}</span>
+                    <span className={styles.choiceMeta}>
+                      {`${benchmark.category} · ${
+                        selectedBenchmarkIds.has(benchmark.id)
+                          ? "已进入矩阵"
+                          : "点击勾选加入矩阵"
+                      }`}
                     </span>
-                    <span className="block truncate text-xs text-text-secondary">
-                      {benchmark.category}
-                    </span>
-                  </span>
-                  <span className="shrink-0 text-xs text-text-secondary">
+                  </button>
+                  <span className={styles.choiceCount}>
                     {benchmark.installed
-                      ? `${benchmark.task_count} 个任务`
+                      ? `${benchmark.task_count} 题`
                       : "待导入"}
                   </span>
-                </button>
-              </div>
-            ))}
+                </div>
+              );
+            })}
+            {benchmarks.length === 0 && (
+              <p className={styles.hint}>还没有可用的纯大模型 Benchmark。</p>
+            )}
           </div>
-          <details className="mt-3 rounded-lg border border-border p-3">
-            <summary className="cursor-pointer text-sm font-medium">
-              从 HuggingFace / ModelScope 导入数据集为新 Benchmark
+
+          <details className={styles.importPanel}>
+            <summary className={styles.importToggle}>
+              从 HuggingFace / ModelScope 导入数据集
             </summary>
-            <div className="mt-3 space-y-2">
-              <label className="block text-sm">
-                数据集来源
-                <select
-                  value={remoteSource}
-                  onChange={(event) =>
-                    setRemoteSource(
-                      event.target.value as "huggingface" | "modelscope"
-                    )
-                  }
-                  className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2"
-                >
-                  <option value="huggingface">HuggingFace</option>
-                  <option value="modelscope">ModelScope</option>
-                </select>
-              </label>
+            <div className={styles.importBody}>
+              <div
+                className={styles.sourceSwitch}
+                role="group"
+                aria-label="数据集来源"
+              >
+                {(["huggingface", "modelscope"] as const).map((source) => (
+                  <button
+                    key={source}
+                    type="button"
+                    aria-pressed={remoteSource === source}
+                    onClick={() => setRemoteSource(source)}
+                    className={`${styles.sourceButton} ${
+                      remoteSource === source ? styles.sourceButtonActive : ""
+                    }`}
+                  >
+                    {source === "huggingface" ? "HuggingFace" : "ModelScope"}
+                  </button>
+                ))}
+              </div>
               <TextField
-                label="数据集 ID（owner/name）"
+                label="数据集 ID 或页面 URL"
                 value={remoteDataset}
                 placeholder={
                   remoteSource === "huggingface"
-                    ? "例如 openai/gsm8k"
-                    : "例如 AI-ModelScope/gsm8k"
+                    ? "openai/gsm8k 或 huggingface.co/datasets/…"
+                    : "AI-ModelScope/gsm8k 或 modelscope.cn/datasets/…"
                 }
                 onChange={setRemoteDataset}
               />
-              <div className="grid grid-cols-2 gap-2">
+              <div className={`${styles.formGrid} ${styles.formGridTwo}`}>
                 <TextField
                   label="Benchmark 名称（可选）"
                   value={remoteName}
@@ -871,7 +1007,7 @@ export function LlmEvaluationCenter() {
                   onChange={setRemoteSplit}
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className={`${styles.formGrid} ${styles.formGridTwo}`}>
                 <TextField
                   label="题目字段（可选，自动识别）"
                   value={remoteQuestionField}
@@ -885,75 +1021,72 @@ export function LlmEvaluationCenter() {
                   onChange={setRemoteAnswerField}
                 />
               </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleRemoteImport()}
-                className="rounded-lg border border-border px-3 py-1.5 text-xs disabled:opacity-50"
-              >
-                下载并创建 Benchmark
-              </button>
-              <p className="text-xs text-text-secondary">
-                从 HuggingFace / ModelScope 下载公开数据集（parquet / jsonl / json /
-                csv），自动识别题目、选项与答案字段并创建纯大模型 Benchmark。
-              </p>
+              <div className={styles.importAction}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleRemoteImport()}
+                  className={styles.secondaryButton}
+                >
+                  下载并创建 Benchmark
+                </button>
+                <span className={styles.panelMeta}>
+                  支持 parquet / jsonl / json / csv，自动识别题目、选项与答案字段。
+                </span>
+              </div>
             </div>
           </details>
+
           {selectedBenchmark && (
-            <div className="mt-3 space-y-2 text-sm">
-              <p className="text-text-secondary">
+            <details className={styles.detailBox}>
+              <summary>
+                {`查看 ${selectedBenchmark.name} 的判分、来源与文件导入`}
+              </summary>
+              <p className={styles.hint}>
                 {selectedBenchmark.description}
               </p>
-              <dl className="grid gap-1 text-xs text-text-secondary">
-                <div className="flex gap-2">
-                  <dt className="w-16 shrink-0">判分</dt>
-                  <dd className="text-text">{selectedBenchmark.scoring}</dd>
-                </div>
-                <div className="flex gap-2">
-                  <dt className="w-16 shrink-0">数据集</dt>
-                  <dd className="text-text">
-                    {selectedBenchmark.dataset_label ??
-                      selectedBenchmark.install_hint}
-                  </dd>
-                </div>
+              <dl className={styles.detailGrid}>
+                <dt>判分</dt>
+                <dd>{selectedBenchmark.scoring}</dd>
+                <dt>数据集</dt>
+                <dd>
+                  {selectedBenchmark.dataset_label ??
+                    selectedBenchmark.install_hint}
+                </dd>
                 {selectedBenchmark.dataset_license && (
-                  <div className="flex gap-2">
-                    <dt className="w-16 shrink-0">许可</dt>
-                    <dd className="text-text">
-                      {selectedBenchmark.dataset_license}
-                    </dd>
-                  </div>
+                  <>
+                    <dt>许可</dt>
+                    <dd>{selectedBenchmark.dataset_license}</dd>
+                  </>
                 )}
-                <div className="flex gap-2">
-                  <dt className="w-16 shrink-0">来源</dt>
-                  <dd>
-                    <Link
-                      href={selectedBenchmark.source_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline"
-                    >
-                      {selectedBenchmark.remote_dataset ??
-                        selectedBenchmark.source_url}
-                    </Link>
-                  </dd>
-                </div>
+                <dt>来源</dt>
+                <dd>
+                  <Link
+                    href={selectedBenchmark.source_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={styles.detailLink}
+                  >
+                    {selectedBenchmark.remote_dataset ??
+                      selectedBenchmark.source_url}
+                  </Link>
+                </dd>
               </dl>
-              <p className="text-xs text-text-secondary">
-                {selectedBenchmark.dataset_note}
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
+              {selectedBenchmark.dataset_note && (
+                <p className={styles.hint}>{selectedBenchmark.dataset_note}</p>
+              )}
+              <div className={styles.importAction}>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => void handleImport()}
-                  className="rounded-lg border border-border px-3 py-1.5 text-xs disabled:opacity-50"
+                  className={styles.secondaryButton}
                 >
                   {busy ? "处理中…" : "导入公开数据集"}
                 </button>
                 <label
-                  className={`cursor-pointer rounded-lg border border-border px-3 py-1.5 text-xs ${
-                    busy ? "opacity-50" : ""
+                  className={`${styles.secondaryButton} ${
+                    busy ? styles.choiceUnavailable : ""
                   }`}
                 >
                   手动导入数据集
@@ -969,23 +1102,19 @@ export function LlmEvaluationCenter() {
                     }}
                   />
                 </label>
-                <span className="text-xs text-text-secondary">
+                <span className={styles.panelMeta}>
                   {selectedBenchmark.installed
                     ? `已安装 ${selectedBenchmark.task_count} 个任务`
                     : "尚未导入任务"}
                 </span>
               </div>
-              <p className="text-xs text-text-secondary">
-                下载失败时可手动导入：支持该评估集官方数据行（JSON 数组 / JSONL /
-                datasets-server rows 导出）或归一化 EvalTask JSONL。
-              </p>
               {selectedBenchmark.installed && (
-                <label className="flex items-center gap-2 text-xs text-text-secondary">
-                  本次评估条数
+                <label className={styles.field}>
+                  本次每个 Benchmark 评估条数
                   <select
                     value={limitValue}
                     onChange={(event) => setLimitValue(event.target.value)}
-                    className="rounded-lg border border-border bg-sidebar px-2 py-1 text-text"
+                    className={styles.input}
                   >
                     <option value="10">前 10 条</option>
                     <option value="20">前 20 条</option>
@@ -995,44 +1124,74 @@ export function LlmEvaluationCenter() {
                       全部 {selectedBenchmark.task_count} 条
                     </option>
                   </select>
-                  <span>
-                    将评估 {runBenchmarks.length} 个 Benchmark（共 {plannedTaskTotal}{" "}
-                    题）× {selectedTargets.length} 个模型 = {plannedEvaluations} 次
+                  <span className={styles.hint}>
+                    将评估 {runBenchmarks.length} 个 Benchmark（共{" "}
+                    {plannedTaskTotal} 题）× {selectedTargets.length} 个模型 ={" "}
+                    {plannedEvaluations} 次。
                   </span>
                 </label>
               )}
-            </div>
+            </details>
           )}
-        </div>
+        </article>
 
-        <div className="rounded-xl border border-border bg-surface p-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-medium">2. 选择大模型</h2>
-            <span className="text-xs text-text-secondary">
-              已选 {selectedTargets.length}
-            </span>
+        <article className={styles.panel}>
+          <div className={styles.panelHeader}>
+            <div>
+              <h2 className={styles.panelTitle}>2. 选择大模型</h2>
+              <p className={styles.panelMeta}>
+                {`已选 ${selectedTargets.length} · 每个模型成为矩阵的一列`}
+              </p>
+            </div>
+            <div className={styles.panelTools}>
+              <button
+                type="button"
+                className={styles.quietButton}
+                onClick={() =>
+                  setSelectedTargetKeys(
+                    new Set(
+                      availableTargets
+                        .filter((target) => target.available)
+                        .map(targetKey)
+                    )
+                  )
+                }
+              >
+                全选
+              </button>
+              <button
+                type="button"
+                className={styles.quietButton}
+                onClick={() => setSelectedTargetKeys(new Set())}
+              >
+                清空
+              </button>
+            </div>
           </div>
-          <div className="mt-3 space-y-2">
+
+          <div className={styles.choiceList}>
             {availableTargets.map((target) => {
               const key = targetKey(target);
+              const checked = selectedTargetKeys.has(key);
               return (
                 <label
                   key={key}
-                  className={`flex items-center gap-3 rounded-lg border border-border p-3 text-sm ${
-                    target.available ? "" : "opacity-55"
-                  }`}
+                  className={`${styles.choice} ${
+                    checked ? styles.choiceActive : ""
+                  } ${target.available ? "" : styles.choiceUnavailable}`}
                 >
                   <input
                     type="checkbox"
-                    checked={selectedTargetKeys.has(key)}
+                    checked={checked}
                     disabled={!target.available}
                     onChange={() => toggleTarget(key)}
+                    className={styles.choiceCheckbox}
                   />
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium">
+                  <span className={styles.choiceBody}>
+                    <span className={styles.choiceName}>
                       {target.label || target.model || target.target_id}
                     </span>
-                    <span className="block text-xs text-text-secondary">
+                    <span className={styles.choiceMeta}>
                       {target.available
                         ? llmTargetSummary(target)
                         : target.reason || "缺少模型或 API Key，配置后可用"}
@@ -1042,27 +1201,28 @@ export function LlmEvaluationCenter() {
               );
             })}
             {availableTargets.length === 0 && (
-              <p className="text-xs text-text-secondary">
+              <p className={styles.hint}>
                 还没有可用的大模型：请在 .env 配置 MODEL_NAME / MODEL_API_KEY，或在下方添加自定义模型。
               </p>
             )}
           </div>
-          <details className="mt-3 rounded-lg border border-border p-3">
-            <summary className="cursor-pointer text-sm font-medium">
-              添加自定义模型
-            </summary>
-            <div className="mt-3 space-y-2">
-              <TextField
-                label="模型名"
-                value={draft.model}
-                onChange={(value) => setDraft({ ...draft, model: value })}
-              />
-              <TextField
-                label="目标 ID（可选）"
-                value={draft.targetId}
-                onChange={(value) => setDraft({ ...draft, targetId: value })}
-              />
-              <label className="block text-sm">
+
+          <details className={styles.importPanel}>
+            <summary className={styles.importToggle}>添加自定义模型</summary>
+            <div className={styles.importBody}>
+              <div className={`${styles.formGrid} ${styles.formGridTwo}`}>
+                <TextField
+                  label="模型名"
+                  value={draft.model}
+                  onChange={(value) => setDraft({ ...draft, model: value })}
+                />
+                <TextField
+                  label="目标 ID（可选）"
+                  value={draft.targetId}
+                  onChange={(value) => setDraft({ ...draft, targetId: value })}
+                />
+              </div>
+              <label className={styles.field}>
                 接口协议
                 <select
                   value={draft.provider}
@@ -1073,32 +1233,32 @@ export function LlmEvaluationCenter() {
                         .value as LlmTargetDraft["provider"],
                     })
                   }
-                  className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2"
+                  className={styles.input}
                 >
                   <option value="openai-compatible">OpenAI 兼容</option>
                   <option value="anthropic">Anthropic</option>
                 </select>
               </label>
-              <TextField
-                label="API 地址（可选）"
-                value={draft.baseUrl}
-                placeholder={DEFAULT_LLM_BASE_URLS[draft.provider]}
-                onChange={(value) => setDraft({ ...draft, baseUrl: value })}
-              />
-              <TextField
-                label="API Key 环境变量（可选）"
-                value={draft.apiKeyEnv}
-                placeholder="MODEL_API_KEY"
-                onChange={(value) => setDraft({ ...draft, apiKeyEnv: value })}
-              />
-              <div className="grid grid-cols-2 gap-2">
+              <div className={`${styles.formGrid} ${styles.formGridTwo}`}>
+                <TextField
+                  label="API 地址（可选）"
+                  value={draft.baseUrl}
+                  placeholder={DEFAULT_LLM_BASE_URLS[draft.provider]}
+                  onChange={(value) => setDraft({ ...draft, baseUrl: value })}
+                />
+                <TextField
+                  label="API Key 环境变量（可选）"
+                  value={draft.apiKeyEnv}
+                  placeholder="MODEL_API_KEY"
+                  onChange={(value) => setDraft({ ...draft, apiKeyEnv: value })}
+                />
+              </div>
+              <div className={`${styles.formGrid} ${styles.formGridTwo}`}>
                 <TextField
                   label="最大输出 Token"
                   value={draft.maxTokens}
                   placeholder="1024"
-                  onChange={(value) =>
-                    setDraft({ ...draft, maxTokens: value })
-                  }
+                  onChange={(value) => setDraft({ ...draft, maxTokens: value })}
                 />
                 <TextField
                   label="温度"
@@ -1112,124 +1272,67 @@ export function LlmEvaluationCenter() {
               <button
                 type="button"
                 onClick={addCustomTarget}
-                className="rounded-lg border border-border px-3 py-1.5 text-xs"
+                className={styles.secondaryButton}
               >
                 添加并选中
               </button>
-              <p className="text-xs text-text-secondary">
+              <p className={styles.hint}>
                 本机/内网地址默认被拒绝（防止 SSRF）；评测本地服务时请把主机名加入
                 AGENTEVAL_LLM_ALLOWED_HOSTS。
               </p>
             </div>
           </details>
-          <button
-            type="button"
-            disabled={
-              busy ||
-              runBenchmarks.length === 0 ||
-              selectedTargets.length === 0
-            }
-            onClick={() => void handleRun()}
-            className="mt-3 w-full rounded-lg bg-text px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-          >
-            {busy ? "提交中…" : "运行评估"}
-          </button>
-          {activeRuns.length > 0 && (
-            <div className="mt-3 rounded-lg border border-border bg-sidebar/50 p-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium">评估进行中</span>
-                <span className="tabular-nums text-text-secondary">
-                  {benchmarkRuns.length - activeRuns.length} /{" "}
-                  {benchmarkRuns.length}
-                </span>
-              </div>
-              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-border">
-                <div
-                  className="h-full rounded-full bg-accent transition-all"
-                  style={{
-                    width: `${
-                      benchmarkRuns.length
-                        ? ((benchmarkRuns.length - activeRuns.length) /
-                            benchmarkRuns.length) *
-                          100
-                        : 0
-                    }%`,
-                  }}
-                />
-              </div>
-              <p className="mt-2 text-xs text-text-secondary">
-                正在评估 {activeRuns.length} 条 · 已完成{" "}
-                {benchmarkRuns.length - activeRuns.length} 条 · 总计{" "}
-                {benchmarkRuns.length} 条
-              </p>
-            </div>
-          )}
-        </div>
+        </article>
       </div>
 
-      <div className="rounded-xl border border-border bg-surface p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <section className={styles.leaderboardPanel}>
+        <div className={styles.sectionHeader}>
           <div>
-            <h2 className="text-sm font-medium">3. 大模型排行榜</h2>
-            <p className="mt-1 text-xs text-text-secondary">
-              所选 Benchmark × 大模型：分数按各 Benchmark 官方计算逻辑折算 ·
-              每格为该模型最新结果
+            <p className={styles.sectionKicker}>明细与诊断</p>
+            <h2 className={styles.sectionTitle}>
+              所选 Benchmark 明细：{selectedBenchmark?.name ?? "—"}
+            </h2>
+            <p className={styles.sectionDescription}>
+              每个模型仅采用每个任务的最新一次结果；可展开失败样本和单次运行报告。
             </p>
           </div>
           {selectedBenchmark && (
-            <span className="text-xs text-text-secondary">
+            <span className={styles.statusPill}>
               {selectedBenchmark.task_count} 个可用任务
             </span>
           )}
         </div>
-        <ScoreMatrix
-          rows={matrixRows}
-          targets={matrixTargets}
-          selectedBenchmarkId={selectedBenchmarkId}
-          onSelectBenchmark={setSelectedBenchmarkId}
-        />
-        <div className="mt-5 border-t border-border pt-3">
-          <h3 className="text-xs font-medium text-text-secondary">
-            所选 Benchmark 明细：{selectedBenchmark?.name ?? "—"}
-          </h3>
-        </div>
         {leaderboard.length === 0 ? (
-          <p className="mt-4 text-sm text-text-secondary">
+          <p className={styles.sectionDescription}>
             尚无排行榜成绩。导入任务并运行至少一个大模型后会显示排名。
           </p>
         ) : (
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[900px] text-left text-sm">
-              <thead className="border-b border-border text-xs text-text-secondary">
+          <div className={styles.matrixScroll}>
+            <table className={styles.leaderboardTable}>
+              <thead>
                 <tr>
-                  <th className="py-2 pr-2">排名</th>
-                  <th className="py-2 pr-3">模型</th>
-                  <th
-                    className="py-2 pr-3"
-                    title="与业界排行榜一致：按该 Benchmark 的官方指标给出 0-100 分"
-                  >
-                    分数
-                    <span className="ml-1 font-normal">
-                      ({selectedBenchmark?.metric ?? "Acc"}, %)
-                    </span>
+                  <th>排名</th>
+                  <th>模型</th>
+                  <th title="与业界排行榜一致：按该 Benchmark 的官方指标给出 0-100 分">
+                    分数 ({selectedBenchmark?.metric ?? "Acc"}, %)
                   </th>
-                  <th className="py-2 pr-3">样本数</th>
-                  <th className="py-2 pr-3">超时 / 错误</th>
-                  <th className="py-2 pr-3">平均耗时</th>
-                  <th className="py-2 pr-3">Token</th>
-                  <th className="py-2 pr-3">最近运行 ↓</th>
-                  <th className="py-2 pr-1 text-right">操作</th>
+                  <th>样本数</th>
+                  <th>超时 / 错误</th>
+                  <th>平均耗时</th>
+                  <th>Token</th>
+                  <th>最近运行 ↓</th>
+                  <th className="text-right">操作</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody>
                 {leaderboard.map((entry) => {
                   const key = targetKey(entry.target);
                   const latest = latestRunsByTarget.get(key);
                   return (
                     <Fragment key={key}>
                       <tr>
-                        <td className="py-3 pr-2 font-mono">#{entry.rank}</td>
-                        <td className="py-3 pr-3">
+                        <td className="font-mono">#{entry.rank}</td>
+                        <td>
                           <p className="flex flex-wrap items-center gap-1.5 font-medium">
                             {entry.target.label || entry.target.model || entry.target.target_id}
                             {entry.source === "official" && (
@@ -1242,14 +1345,13 @@ export function LlmEvaluationCenter() {
                             {llmTargetSummary(entry.target)}
                           </p>
                         </td>
-                        <td className="py-3 pr-3">
+                        <td>
                           {typeof entry.score === "number" ? (
                             <>
                               <p className="text-base font-semibold tabular-nums">
                                 {entry.score.toFixed(2)}
                               </p>
-                              {entry.passed !== null &&
-                              entry.failed !== null ? (
+                              {entry.passed !== null && entry.failed !== null ? (
                                 <p className="text-[10px] text-text-secondary">
                                   通过 {entry.passed} · 失败 {entry.failed}
                                 </p>
@@ -1268,24 +1370,24 @@ export function LlmEvaluationCenter() {
                             </span>
                           )}
                         </td>
-                        <td className="py-3 pr-3 tabular-nums">{entry.scored}</td>
-                        <td className="py-3 pr-3 tabular-nums text-xs">
+                        <td className="tabular-nums">{entry.scored}</td>
+                        <td className="tabular-nums text-xs">
                           {entry.timeouts} / {entry.errors}
                         </td>
-                        <td className="py-3 pr-3 tabular-nums">
+                        <td className="tabular-nums">
                           {typeof entry.avg_latency_ms === "number"
                             ? `${(entry.avg_latency_ms / 1000).toFixed(1)}s`
                             : "—"}
                         </td>
-                        <td className="py-3 pr-3 tabular-nums">
+                        <td className="tabular-nums">
                           {typeof entry.total_tokens === "number"
                             ? entry.total_tokens
                             : "—"}
                         </td>
-                        <td className="py-3 pr-3 text-xs text-text-secondary">
+                        <td className="text-xs text-text-secondary">
                           {formatTime(entry.last_run_at)}
                         </td>
-                        <td className="py-3 pr-1 text-right">
+                        <td className="text-right">
                           <div className="flex items-center justify-end gap-2 text-xs">
                             <button
                               type="button"
@@ -1340,11 +1442,10 @@ export function LlmEvaluationCenter() {
             </table>
           </div>
         )}
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }
-
 function FailureList({
   report,
 }: {
@@ -1411,13 +1512,13 @@ function TextField({
   onChange: (value: string) => void;
 }) {
   return (
-    <label className="block text-sm">
+    <label className={styles.field}>
       {label}
       <input
         value={value}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
-        className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2"
+        className={styles.input}
       />
     </label>
   );
