@@ -130,11 +130,12 @@ async def _fetch_huggingface_rows(
                 "（gated 数据集需先在网页上接受协议）"
             ) from error
     if isinstance(listing, dict) and listing:
-        resolved_config = (
-            config
-            if config in listing
-            else ("default" if "default" in listing else sorted(listing)[0])
+        available_configs = list(listing)
+        preferred_config = next(
+            (name for name in ("default", "main") if name in listing),
+            sorted(available_configs)[0],
         )
+        resolved_config = config if config in listing else preferred_config
         splits = listing.get(resolved_config)
         if isinstance(splits, dict) and splits:
             resolved_split = (
@@ -267,9 +268,23 @@ async def _fetch_modelscope_rows(
         raise ValueError(
             f"ModelScope 数据集 {dataset} 中没有 parquet/jsonl/json/csv 数据文件"
         )
+    # ModelScope mirrors keep the HF layout: <config>/<split>-*.parquet (e.g.
+    # openai/gsm8k has main/ and socratic/; only one config must be imported).
+    top_dirs = sorted({f.split("/", 1)[0] for f in files if "/" in f})
+    resolved_config = config
+    if resolved_config is None and top_dirs:
+        resolved_config = next(
+            (name for name in ("default", "main") if name in top_dirs),
+            top_dirs[0],
+        )
     candidates = files
-    if config:
-        filtered = [f for f in candidates if config in f]
+    if resolved_config:
+        filtered = [
+            f
+            for f in candidates
+            if f.split("/", 1)[0] == resolved_config
+            or (len(top_dirs) == 0 and resolved_config in f)
+        ]
         candidates = filtered or candidates
     if split:
         filtered = [f for f in candidates if split in f]
@@ -299,7 +314,7 @@ async def _fetch_modelscope_rows(
     return rows, {
         "platform": "modelscope",
         "dataset": dataset,
-        "config": config,
+        "config": resolved_config,
         "split": resolved_split,
         "files": used[:5],
     }
@@ -429,6 +444,12 @@ def build_generic_llm_tasks(
                 }
         if expected is None:
             answer_text = str(answer).strip()
+            # GSM8K-style answers carry the rationale plus "#### <final>";
+            # grade the final answer, not the whole derivation.
+            if "####" in answer_text:
+                final = answer_text.rsplit("####", 1)[-1].strip()
+                if final:
+                    answer_text = final
             numeric = _numeric_answer_literal(answer_text)
             if numeric is not None:
                 expected = {"mode": "numeric", "answer": numeric, "tolerance": 1e-4}

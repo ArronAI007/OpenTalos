@@ -279,3 +279,56 @@ async def test_import_remote_reports_bad_mapping(
     assert response.status_code == 422
     assert "foo" in response.json()["detail"]
     await service.aclose()
+
+
+async def test_modelscope_prefers_the_main_config_over_socratic(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pages: dict[str, dict[str, Any]] = {
+        "": {
+            "Data": {
+                "Files": [
+                    {"Type": "tree", "Path": "main"},
+                    {"Type": "tree", "Path": "socratic"},
+                ]
+            }
+        },
+        "main": {
+            "Data": {"Files": [{"Type": "blob", "Path": "main/test-0.parquet"}]}
+        },
+        "socratic": {
+            "Data": {
+                "Files": [{"Type": "blob", "Path": "socratic/test-0.parquet"}]
+            }
+        },
+    }
+
+    async def fake_get_json(_client, _url, *, params=None, **_kwargs):
+        return pages[(params or {}).get("Root", "")]
+
+    async def fake_get_bytes(_client, _url, *, params=None, **_kwargs):
+        assert (params or {}).get("FilePath") == "main/test-0.parquet"
+        return _parquet_bytes(ROWS[:2])
+
+    monkeypatch.setattr("agenteval.remote_datasets.get_json", fake_get_json)
+    monkeypatch.setattr("agenteval.remote_datasets.get_bytes", fake_get_bytes)
+    async with httpx.AsyncClient() as client:
+        rows, resolved = await _fetch_modelscope_rows(
+            client, "AI-ModelScope/gsm8k", split="test"
+        )
+
+    assert resolved["config"] == "main"
+    assert resolved["files"] == ["main/test-0.parquet"]
+    assert len(rows) == 2
+
+
+def test_generic_builder_extracts_gsm8k_final_answer() -> None:
+    rows = [
+        {
+            "question": "Tom has 3 apples and buys 4 more.",
+            "answer": "3 + 4 = 7\n#### 7",
+        }
+    ]
+    tasks = build_generic_llm_tasks(rows, benchmark_id="x", benchmark_name="X")
+    assert tasks[0].expected_answer.mode == "numeric"
+    assert tasks[0].expected_answer.answer == "7"
