@@ -9,6 +9,10 @@ declare global {
           url: string,
           filename?: string
         ) => Promise<{ saved?: string | null; cancelled?: boolean; error?: string }>;
+        save_text_file?: (
+          content: string,
+          filename?: string
+        ) => Promise<{ saved?: string | null; cancelled?: boolean; error?: string }>;
       };
     };
   }

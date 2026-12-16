@@ -103,3 +103,49 @@ def test_reports_window_not_ready(monkeypatch, fake_webview) -> None:
     )
 
     assert result == {"saved": None, "error": "window not ready"}
+
+
+def test_save_text_file_writes_csv_via_native_dialog(fake_webview, tmp_path: Path) -> None:
+    module, install = fake_webview
+    target = tmp_path / "eval-matrix.csv"
+
+    class Window:
+        def create_file_dialog(self, kind, save_filename=None):
+            assert kind == "save"
+            assert save_filename == "eval-matrix.csv"
+            return str(target)
+
+    install(Window())
+    result = DesktopBridge().save_text_file("\ufeffBenchmark,分数\nMMLU,100.0", "eval-matrix.csv")
+
+    assert result == {"saved": str(target)}
+    assert target.read_text(encoding="utf-8") == "\ufeffBenchmark,分数\nMMLU,100.0"
+
+
+def test_save_text_file_strips_path_components_from_filename(fake_webview, tmp_path: Path) -> None:
+    module, install = fake_webview
+    target = tmp_path / "x.csv"
+    seen: list[str] = []
+
+    class Window:
+        def create_file_dialog(self, kind, save_filename=None):
+            seen.append(save_filename)
+            return str(target)
+
+    install(Window())
+    DesktopBridge().save_text_file("data", "../etc/passwd")
+    assert seen == ["passwd"]
+
+
+def test_save_text_file_validates_content_and_window(fake_webview) -> None:
+    module, install = fake_webview
+    install(None)
+    module.windows = []
+    assert DesktopBridge().save_text_file(123, "a.csv") == {
+        "saved": None,
+        "error": "content must be a string",
+    }
+    assert DesktopBridge().save_text_file("data", "a.csv") == {
+        "saved": None,
+        "error": "window not ready",
+    }

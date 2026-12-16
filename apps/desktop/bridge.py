@@ -26,14 +26,7 @@ class DesktopBridge:
             return {"ok": False, "status": "conflict", "error": "shortcut must be a string"}
         return shortcuts.apply_shortcut(value)
 
-    def save_usage_csv(self, url: str, filename: str = "opentalos-usage.csv") -> dict:
-        if not isinstance(url, str) or not url.startswith(("http://127.0.0.1:", "http://localhost:")):
-            return {"saved": None, "error": "invalid export URL"}
-        try:
-            with urllib.request.urlopen(url, timeout=60) as response:
-                payload = response.read()
-        except Exception as error:  # noqa: BLE001
-            return {"saved": None, "error": str(error)}
+    def _save_bytes(self, payload: bytes, filename: str) -> dict:
         try:
             import webview
 
@@ -42,7 +35,7 @@ class DesktopBridge:
                 return {"saved": None, "error": "window not ready"}
             target = window.create_file_dialog(
                 webview.SAVE_DIALOG,
-                save_filename=filename or "opentalos-usage.csv",
+                save_filename=filename or "export.csv",
             )
             if not target:
                 return {"saved": None, "cancelled": True}
@@ -51,3 +44,25 @@ class DesktopBridge:
             return {"saved": str(path)}
         except Exception as error:  # noqa: BLE001
             return {"saved": None, "error": str(error)}
+
+    def save_usage_csv(self, url: str, filename: str = "opentalos-usage.csv") -> dict:
+        if not isinstance(url, str) or not url.startswith(("http://127.0.0.1:", "http://localhost:")):
+            return {"saved": None, "error": "invalid export URL"}
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                payload = response.read()
+        except Exception as error:  # noqa: BLE001
+            return {"saved": None, "error": str(error)}
+        return self._save_bytes(payload, filename or "opentalos-usage.csv")
+
+    def save_text_file(self, content: str, filename: str = "export.csv") -> dict:
+        """Save text produced in the webview (e.g. evaluation CSV) via a native
+        save dialog. WKWebView does not support blob-anchor downloads, so this
+        is how the desktop shell exports generated tables."""
+        if not isinstance(content, str):
+            return {"saved": None, "error": "content must be a string"}
+        payload = content.encode("utf-8")
+        if len(payload) > 50 * 1024 * 1024:
+            return {"saved": None, "error": "file is too large to export"}
+        safe_name = Path(str(filename or "export.csv")).name or "export.csv"
+        return self._save_bytes(payload, safe_name)

@@ -1840,6 +1840,8 @@ const EN: Record<string, string> = {
   "数据集：": "Dataset:",
   "评分方式：": "Scoring:",
   "来源：": "Source:",
+  "CSV 导出失败：桌面导出接口未就绪": "CSV export failed: desktop export bridge is not ready",
+  "未知错误": "unknown error",
   "暂无官方成绩": "No official scores yet",
   "导入官方成绩 JSON（或从公开榜单导入）后，这里会显示各模型在官方评测口径下的分数。": "Import official score JSON (or publish from a public leaderboard) to see model scores under each benchmark's official protocol.",
   "还没有本地评估结果": "No local results yet",

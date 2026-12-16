@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import { render, screen } from "@testing-library/react";
-import { describe, expect, test } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type {
   AgentEvalMatrixRow,
@@ -90,6 +91,48 @@ describe("ScoreMatrix", () => {
     render(<ScoreMatrix rows={[]} targets={[]} />);
     expect(screen.getByTestId("score-matrix-empty")).toHaveTextContent(
       "矩阵还没有结果"
+    );
+  });
+});
+
+describe("ScoreMatrix CSV export", () => {
+  afterEach(() => {
+    delete (window as unknown as { pywebview?: unknown }).pywebview;
+  });
+
+  test("uses the desktop bridge when running inside the webview", async () => {
+    const save = vi.fn().mockResolvedValue({ saved: "/tmp/eval-matrix.csv" });
+    (window as unknown as { pywebview?: unknown }).pywebview = {
+      api: { save_text_file: save },
+    };
+    const user = userEvent.setup();
+    render(<ScoreMatrix rows={rows} targets={targets} />);
+
+    await user.click(screen.getByRole("button", { name: "导出 CSV" }));
+
+    expect(save).toHaveBeenCalledTimes(1);
+    const [content, filename] = save.mock.calls[0];
+    expect(filename).toBe("eval-matrix.csv");
+    expect(content).toContain("Benchmark,Metric,Category");
+    expect(content).toContain("82.5,20,1300,1500,3");
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "已导出：/tmp/eval-matrix.csv"
+    );
+  });
+
+  test("reports export errors instead of failing silently", async () => {
+    (window as unknown as { pywebview?: unknown }).pywebview = {
+      api: {
+        save_text_file: vi.fn().mockResolvedValue({ saved: null, error: "disk full" }),
+      },
+    };
+    const user = userEvent.setup();
+    render(<ScoreMatrix rows={rows} targets={targets} />);
+
+    await user.click(screen.getByRole("button", { name: "导出 CSV" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "CSV 导出失败：disk full"
     );
   });
 });

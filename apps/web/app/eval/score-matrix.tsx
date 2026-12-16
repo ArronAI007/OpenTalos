@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import type {
   AgentEvalMatrixCell,
   AgentEvalMatrixRow,
@@ -19,20 +21,59 @@ function scoreTone(cell: AgentEvalMatrixCell | undefined): string {
   return "bg-red-500/10";
 }
 
-function downloadCsv(
+type ExportResult =
+  | { saved?: string | null; cancelled?: boolean; error?: string }
+  | null
+  | undefined;
+
+async function exportCsv(
   rows: readonly AgentEvalMatrixRow[],
   targets: readonly AgentEvalMatrixTarget[]
-): void {
+): Promise<{ kind: "ok" | "error"; text: string } | null> {
   const csv = matrixCsvAll(rows, targets);
-  const blob = new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "llm-eval-matrix.csv";
-  document.body.append(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  const content = "\ufeff" + csv;
+  const filename = "eval-matrix.csv";
+  const bridgeSave = window.pywebview?.api?.save_text_file;
+  if (window.pywebview) {
+    if (!bridgeSave) {
+      return { kind: "error", text: "CSV 导出失败：桌面导出接口未就绪" };
+    }
+    let result: ExportResult;
+    try {
+      result = await bridgeSave(content, filename);
+    } catch (error) {
+      return {
+        kind: "error",
+        text: `CSV 导出失败：${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      };
+    }
+    if (result?.saved) {
+      return { kind: "ok", text: `已导出：${result.saved}` };
+    }
+    if (result?.cancelled) return null;
+    return { kind: "error", text: `CSV 导出失败：${result?.error ?? "未知错误"}` };
+  }
+  try {
+    const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    return { kind: "ok", text: `已导出：${filename}` };
+  } catch (error) {
+    return {
+      kind: "error",
+      text: `CSV 导出失败：${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    };
+  }
 }
 
 /**
@@ -56,7 +97,16 @@ export function ScoreMatrix({
   emptyTitle?: string;
   emptyHint?: string;
 }) {
+  const [exportStatus, setExportStatus] = useState<{
+    kind: "ok" | "error";
+    text: string;
+  } | null>(null);
   const bestByRow = matrixBestByRow(rows, targets, "score");
+  const handleExport = async () => {
+    setExportStatus(null);
+    const result = await exportCsv(rows, targets);
+    if (result) setExportStatus(result);
+  };
 
   if (rows.length === 0 || targets.length === 0) {
     return (
@@ -80,13 +130,23 @@ export function ScoreMatrix({
           </span>
           <button
             type="button"
-            onClick={() => downloadCsv(rows, targets)}
+            onClick={() => void handleExport()}
             className="rounded-lg border border-border px-2 py-1 hover:bg-sidebar"
           >
             导出 CSV
           </button>
         </div>
       </div>
+      {exportStatus && (
+        <p
+          role="status"
+          className={`mt-1 text-right text-[11px] ${
+            exportStatus.kind === "error" ? "text-red-600" : "text-text-secondary"
+          }`}
+        >
+          {exportStatus.text}
+        </p>
+      )}
 
       <div className="mt-2 overflow-x-auto rounded-lg border border-border">
         <table className="w-full min-w-[640px] border-collapse text-left text-sm">
