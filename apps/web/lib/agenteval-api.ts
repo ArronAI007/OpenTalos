@@ -593,6 +593,7 @@ export interface AgentEvalMatrixTarget {
   detail: string;
   kind: "opentalos" | "external" | "llm" | "official";
   target_id: string;
+  agent_id?: string | null;
 }
 
 export interface AgentEvalMatrixCell {

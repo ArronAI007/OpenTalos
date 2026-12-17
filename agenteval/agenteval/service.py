@@ -490,6 +490,7 @@ def create_app(
                         "detail": detail,
                         "kind": "official",
                         "target_id": target_id,
+                        "agent_id": None,
                     }
                 else:
                     kind = str(target.get("kind") or "opentalos")
@@ -507,6 +508,7 @@ def create_app(
                         "detail": detail,
                         "kind": kind,
                         "target_id": target_id,
+                        "agent_id": agent_id or None,
                     }
                 targets.setdefault(key, column)
                 cells[key] = {

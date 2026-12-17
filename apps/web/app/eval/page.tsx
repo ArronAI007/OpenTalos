@@ -10,8 +10,6 @@ import {
   createAgentEvalBenchmarkRuns,
   createAgentEvalRun,
   createAgentEvalTask,
-  deleteAgentEvalLeaderboardEntry,
-  deleteAgentEvalOfficialScore,
   deleteAgentEvalTask,
   getAgentEvalCapabilities,
   getAgentEvalFailures,
@@ -19,14 +17,15 @@ import {
   importAgentEvalOfficialScores,
   importBenchmarkDataset,
   installAgentEvalBenchmarkTasks,
+  listActiveAgentEvalRuns,
   listAgentEvalRuns,
   listAgentEvalTasks,
   listAgentEvalTargets,
   type AgentEvalBenchmark,
   type AgentEvalCapabilities,
   type AgentEvalFailure,
-  type AgentEvalFailureReport,
-  type AgentEvalLeaderboardEntry,
+  type AgentEvalMatrixRow,
+  type AgentEvalMatrixTarget,
   type AgentEvalReport,
   type AgentEvalRunSummary,
   type AgentEvalScoreMatrix,
@@ -39,7 +38,6 @@ import {
   batchSettled,
   isActiveRun,
   mergeActiveRuns,
-  sortByRecentRun,
   sortByTimeDesc,
 } from "@/lib/eval-runs";
 import { ErrorState } from "@/components/ui/ErrorState";
@@ -51,19 +49,14 @@ import { LlmEvaluationCenter } from "./llm-eval";
 import { ScoreMatrix } from "./score-matrix";
 import {
   cachedEvalBenchmarks,
-  cachedEvalLeaderboard,
   cachedEvalMatrix,
   cachedEvalTargets,
   invalidateEvalCache,
   peekEvalBenchmarks,
-  peekEvalLeaderboard,
   peekEvalMatrix,
   peekEvalTargets,
 } from "@/lib/eval-cache";
-import {
-  matrixRowsWithCells,
-  matrixTargetsBySource,
-} from "@/lib/eval-matrix";
+import { matrixTargetsBySource } from "@/lib/eval-matrix";
 
 const EMPTY_WORKSPACE = JSON.stringify(
   {
@@ -85,6 +78,7 @@ const EMPTY_FINAL_STATE = JSON.stringify(
 );
 
 const BENCHMARK_STORAGE_KEY = "opentalos.eval.benchmark";
+const AGENT_BENCHMARKS_STORAGE_KEY = "opentalos.eval.agent.benchmarks";
 const EVAL_LIMIT_STORAGE_KEY = "opentalos.eval.limit";
 const TARGETS_STORAGE_KEY = "opentalos.eval.targets";
 
@@ -104,6 +98,19 @@ function writeStoredString(key: string, value: string): void {
   } catch {
     // Storage may be unavailable (private mode); the selection is only a nicety.
   }
+}
+
+function resolveAgentBenchmarkSelection(
+  stored: string | null,
+  availableIds: readonly string[]
+): Set<string> {
+  const available = new Set(availableIds);
+  if (stored === null) return available;
+  const selected = new Set(
+    stored.split(",").filter((id) => id && available.has(id))
+  );
+  if (stored !== "" && selected.size === 0) return available;
+  return selected;
 }
 
 function terms(value: string): string[] {
@@ -147,55 +154,6 @@ function statusLabel(status: AgentEvalRunSummary["status"]): string {
     completed: "已完成",
     failed: "失败",
   }[status];
-}
-
-function FailureBreakdown({ entry }: { entry: AgentEvalLeaderboardEntry }) {
-  const timeouts = entry.timeouts ?? 0;
-  const incorrect = entry.incorrect ?? 0;
-  const errors = entry.errors ?? 0;
-  if (!timeouts && !incorrect && !errors) return <>—</>;
-  return (
-    <span className="flex flex-wrap gap-1 text-[10px]">
-      {timeouts > 0 && (
-        <span
-          className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-700"
-          title="超出任务预算被终止：再给时间可能就能答对"
-        >
-          超时 {timeouts}
-        </span>
-      )}
-      {incorrect > 0 && (
-        <span
-          className="rounded bg-red-500/10 px-1.5 py-0.5 text-red-700"
-          title="预算内完成，但答案不对"
-        >
-          答错 {incorrect}
-        </span>
-      )}
-      {errors > 0 && (
-        <span
-          className="rounded bg-sidebar px-1.5 py-0.5 text-text-secondary"
-          title="运行崩溃或无法启动"
-        >
-          错误 {errors}
-        </span>
-      )}
-    </span>
-  );
-}
-
-function FailureKindBadge({ failure }: { failure: AgentEvalFailure }) {
-  const tone =
-    failure.kind === "timeout"
-      ? "bg-amber-500/15 text-amber-700"
-      : failure.kind === "error"
-        ? "bg-sidebar text-text-secondary"
-        : "bg-red-500/10 text-red-700";
-  return (
-    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${tone}`}>
-      {failure.kind_label || "失败"}
-    </span>
-  );
 }
 
 function ReportView({ report }: { report: AgentEvalReport }) {
@@ -410,19 +368,21 @@ function EvaluationCenterPage({
       return keys.size ? keys : new Set(["opentalos:opentalos:"]);
     }
   );
-  const [leaderboard, setLeaderboard] = useState<AgentEvalLeaderboardEntry[]>(
-    () => peekEvalLeaderboard(selectedBenchmarkId) ?? []
+  const [selectedBenchmarkIds, setSelectedBenchmarkIds] = useState<Set<string>>(
+    () => new Set()
   );
+  const selectionReadyRef = useRef(false);
+  const customTaskCounterRef = useRef(0);
   const [matrix, setMatrix] = useState<AgentEvalScoreMatrix | null>(() =>
     peekEvalMatrix("agent")
   );
-  const [failureEntry, setFailureEntry] =
-    useState<AgentEvalLeaderboardEntry | null>(null);
-  const [failures, setFailures] = useState<AgentEvalFailure[]>([]);
-  const [failureSummary, setFailureSummary] =
-    useState<AgentEvalFailureReport["summary"] | null>(null);
-  const [failureBusy, setFailureBusy] = useState(false);
-  const [showSelectedOnly, setShowSelectedOnly] = useState(false);
+  const [failureView, setFailureView] = useState<{
+    benchmarkName: string;
+    targetLabel: string;
+    failures: AgentEvalFailure[];
+  } | null>(null);
+  const [failureLoading, setFailureLoading] = useState(false);
+  const [failureError, setFailureError] = useState<string | null>(null);
   const [limit, setLimit] = useState(() => readStoredString(EVAL_LIMIT_STORAGE_KEY) ?? "20");
   const [runAllTasks, setRunAllTasks] = useState(false);
   const [customAgentId, setCustomAgentId] = useState("custom-agent");
@@ -444,6 +404,25 @@ function EvaluationCenterPage({
       writeStoredString(BENCHMARK_STORAGE_KEY, selectedBenchmarkId);
     }
   }, [selectedBenchmarkId]);
+
+  useEffect(() => {
+    if (!benchmarks || selectionReadyRef.current) return;
+    selectionReadyRef.current = true;
+    setSelectedBenchmarkIds(
+      resolveAgentBenchmarkSelection(
+        readStoredString(AGENT_BENCHMARKS_STORAGE_KEY),
+        benchmarks.map((item) => item.id)
+      )
+    );
+  }, [benchmarks]);
+
+  useEffect(() => {
+    if (!selectionReadyRef.current) return;
+    writeStoredString(
+      AGENT_BENCHMARKS_STORAGE_KEY,
+      Array.from(selectedBenchmarkIds).join(",")
+    );
+  }, [selectedBenchmarkIds]);
 
   useEffect(() => {
     if (selectedTargetKeys.size) {
@@ -510,13 +489,8 @@ function EvaluationCenterPage({
   }, []);
 
   const refreshLeaderboard = useCallback(async (benchmarkId: string, force = false) => {
-    if (!benchmarkId) {
-      setLeaderboard([]);
-      void loadMatrix(force);
-      return;
-    }
-    setLeaderboard(await cachedEvalLeaderboard(benchmarkId, force));
-    void loadMatrix(force);
+    void benchmarkId;
+    await loadMatrix(force);
   }, [loadMatrix]);
 
   const refreshCustomRuns = useCallback(async () => {
@@ -573,47 +547,22 @@ function EvaluationCenterPage({
     [activeRuns]
   );
 
-  // In-flight runs never appear in the leaderboard (the API only aggregates
-  // finished runs), so the result section lists them explicitly. Without this
-  // the batch looks lost after switching sections and coming back.
-  const inFlightRuns = useMemo(
-    () =>
-      activeRuns.filter(
-        (run) =>
-          isActiveRun(run) &&
-          (mode === "benchmark"
-            ? run.benchmark_id === selectedBenchmarkId
-            : run.benchmark_id === null)
-      ),
-    [activeRuns, mode, selectedBenchmarkId]
-  );
-
-  // Runs continue inside the evaluation service while this page is unmounted
-  // (the sidebar switched sections and came back, or the tab was reloaded), so
-  // in-flight runs are re-discovered from the server on every tick instead of
-  // being kept only in local state.
+  // Custom-mode run tracking keeps the original per-session progress bar.
   const inFlightRunIds = useRef<Set<string>>(new Set());
-
-  const syncRuns = useCallback(async () => {
+  const syncCustomRuns = useCallback(async () => {
     const runs = await listAgentEvalRuns();
     const inFlight = runs.filter(isActiveRun);
     const settled = batchSettled(inFlightRunIds.current, inFlight);
     inFlightRunIds.current = new Set(inFlight.map((run) => run.id));
     setActiveRuns((current) => mergeActiveRuns(current, runs));
-    if (settled) {
-      if (mode === "benchmark") {
-        invalidateEvalCache({ leaderboards: true, matrix: true });
-        await refreshLeaderboard(selectedBenchmarkId);
-      } else {
-        await refreshCustomRuns();
-      }
-    }
-  }, [mode, refreshCustomRuns, refreshLeaderboard, selectedBenchmarkId]);
+    if (settled) await refreshCustomRuns();
+  }, [refreshCustomRuns]);
 
   useEffect(() => {
+    if (mode !== "custom") return;
     let cancelled = false;
     const tick = () => {
-      void syncRuns().catch((reason) => {
+      void syncCustomRuns().catch((reason) => {
         if (!cancelled) {
           setError(
             reason instanceof Error ? reason.message : "运行状态刷新失败"
@@ -622,10 +571,7 @@ function EvaluationCenterPage({
       });
     };
     tick();
-    // Fast while a batch is running, slow while idle so a run started from
-    // another tab (or before a navigation) still shows up.
     const timer = window.setInterval(tick, activeRunCount ? 2500 : 10000);
-    // A backgrounded tab throttles timers; resync as soon as it is visible.
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") tick();
     };
@@ -635,7 +581,64 @@ function EvaluationCenterPage({
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [activeRunCount, syncRuns]);
+  }, [activeRunCount, mode, syncCustomRuns]);
+
+  // Benchmark mode discovers all active agent runs (untruncated) so the
+  // progress panel names the datasets actually running / still queued.
+  useEffect(() => {
+    if (mode !== "benchmark") return;
+    let cancelled = false;
+    void listActiveAgentEvalRuns()
+      .then((runs) => {
+        if (cancelled) return;
+        setActiveRuns(
+          runs.filter(
+            (run) => run.target?.kind !== "llm" && run.benchmark_id !== null
+          )
+        );
+      })
+      .catch(() => {
+        // Supplementary state: retry on the next poll.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode]);
+
+  const benchmarkActiveRuns = useMemo(
+    () =>
+      activeRuns.filter(
+        (run) =>
+          isActiveRun(run) &&
+          run.target?.kind !== "llm" &&
+          run.benchmark_id !== null
+      ),
+    [activeRuns]
+  );
+  const hasActiveBenchmarkRuns = benchmarkActiveRuns.length > 0;
+  useEffect(() => {
+    if (mode !== "benchmark" || !hasActiveBenchmarkRuns) return;
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const listed = (await listActiveAgentEvalRuns()).filter(
+          (run) => run.target?.kind !== "llm" && run.benchmark_id !== null
+        );
+        if (cancelled) return;
+        invalidateEvalCache({ matrix: true, leaderboards: true });
+        await loadMatrix(true);
+        if (cancelled) return;
+        setActiveRuns(listed);
+      } catch {
+        // Retry on the next tick.
+      }
+    };
+    const timer = window.setInterval(() => void tick(), 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [hasActiveBenchmarkRuns, loadMatrix, mode]);
 
   if (!benchmarks) {
     return error ? (
@@ -657,44 +660,76 @@ function EvaluationCenterPage({
         `${target.kind}:${target.target_id}:${target.agent_id ?? ""}`
       )
   );
-  const selectedTargetKeysSet = new Set(
-    selectedTargets.map(
-      (target) => `${target.kind}:${target.target_id}:${target.agent_id ?? ""}`
-    )
-  );
   const matrixSplit = matrixTargetsBySource(matrix?.targets ?? []);
   const officialMatrixTargets = matrixSplit.official;
-  const officialMatrixRows = matrixRowsWithCells(
-    matrix?.benchmarks ?? [],
-    officialMatrixTargets
-  );
   const localMatrixTargets = matrixSplit.local;
-  const localMatrixRows = matrixRowsWithCells(
-    matrix?.benchmarks ?? [],
-    localMatrixTargets
+  const checkedBenchmarks = benchmarks.filter((item) =>
+    selectedBenchmarkIds.has(item.id)
   );
-  const visibleLeaderboard = sortByRecentRun(
-    showSelectedOnly
-      ? leaderboard.filter(
-          (entry) =>
-            entry.source === "official" ||
-            selectedTargetKeysSet.has(
-              `${entry.target.kind}:${entry.target.target_id}:${entry.target.agent_id ?? ""}`
-            )
-        )
-      : leaderboard
-  );
+  const runBenchmarks = checkedBenchmarks.filter((item) => item.installed);
+  const uninstalledChecked = checkedBenchmarks.filter((item) => !item.installed);
+  const visibleRows = (() => {
+    const allRows = matrix?.benchmarks ?? [];
+    if (checkedBenchmarks.length === 0) return allRows;
+    const ids = new Set(checkedBenchmarks.map((item) => item.id));
+    return allRows.filter((row) => ids.has(row.id));
+  })();
+  const localMatrixRows = visibleRows;
+  const officialMatrixRows = visibleRows;
   const installedCount = benchmarks.filter((item) => item.installed).length;
 
-  // How many tasks of the selected benchmark this run will evaluate.
-  const plannedTaskCount = (() => {
-    const available = selectedBenchmark?.task_count ?? 0;
+  const taskLimitFor = (benchmark: AgentEvalBenchmark | undefined) => {
+    const available = benchmark?.task_count ?? 0;
     if (runAllTasks) return available;
     const requested = Number(limit);
     if (!Number.isFinite(requested) || requested < 1) return available || 1;
     const clamped = Math.floor(requested);
     return available ? Math.min(clamped, available) : clamped;
+  };
+  const plannedTaskCount = taskLimitFor(selectedBenchmark);
+  const plannedTaskTotal = runBenchmarks.reduce(
+    (total, benchmark) => total + taskLimitFor(benchmark),
+    0
+  );
+  const agentBenchmarkNames = new Map(
+    benchmarks.map((item) => [item.id, item.name])
+  );
+  const activeBenchmarkGroups = (() => {
+    const active = new Set<string>();
+    const running = new Set<string>();
+    let runningCount = 0;
+    let queuedCount = 0;
+    for (const run of benchmarkActiveRuns) {
+      if (run.status === "running") runningCount += 1;
+      else queuedCount += 1;
+      if (!run.benchmark_id) continue;
+      active.add(run.benchmark_id);
+      if (run.status === "running") running.add(run.benchmark_id);
+    }
+    return {
+      active: Array.from(active),
+      running,
+      runningCount,
+      queuedCount,
+    };
   })();
+  const evaluatingBenchmarkNames = Array.from(
+    activeBenchmarkGroups.running
+  ).map((id) => agentBenchmarkNames.get(id) ?? id);
+  const pendingBenchmarkNameSet = new Set(
+    activeBenchmarkGroups.active.filter(
+      (id) => !activeBenchmarkGroups.running.has(id)
+    )
+  );
+  if (evalRunBusy) {
+    const activeSet = new Set(activeBenchmarkGroups.active);
+    for (const benchmark of runBenchmarks) {
+      if (!activeSet.has(benchmark.id)) pendingBenchmarkNameSet.add(benchmark.id);
+    }
+  }
+  const pendingBenchmarkNames = Array.from(pendingBenchmarkNameSet).map(
+    (id) => agentBenchmarkNames.get(id) ?? id
+  );
 
   const handleImport = async (file: File) => {
     if (!selectedBenchmark) return;
@@ -781,49 +816,6 @@ function EvaluationCenterPage({
     }
   };
 
-  const handleDeleteResult = async (entry: AgentEvalLeaderboardEntry) => {
-    if (!selectedBenchmark) return;
-    const isOfficial = entry.source === "official";
-    const promptText = isOfficial
-      ? "删除该目标在此评估集的官方成绩？"
-      : "删除该 Agent 在此评估集的所有评估结果？";
-    if (!window.confirm(promptText)) return;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      if (isOfficial) {
-        await deleteAgentEvalOfficialScore(
-          selectedBenchmark.id,
-          entry.target.target_id
-        );
-        invalidateEvalCache({ leaderboards: true, matrix: true });
-        await refreshLeaderboard(selectedBenchmark.id);
-        setNotice("已删除官方成绩");
-        return;
-      }
-      const deleted = await deleteAgentEvalLeaderboardEntry(
-        selectedBenchmark.id,
-        entry.target
-      );
-      setLeaderboard((current) =>
-        current.filter(
-          (item) =>
-            !(
-              item.target.kind === entry.target.kind &&
-              item.target.target_id === entry.target.target_id &&
-              (item.target.agent_id ?? "") === (entry.target.agent_id ?? "")
-            )
-        )
-      );
-      setNotice(`已删除 ${deleted} 条评估结果`);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "删除评估结果失败");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleOfficialScoreImport = async (file: File) => {
     if (!selectedBenchmark) return;
     setBusy(true);
@@ -890,23 +882,35 @@ function EvaluationCenterPage({
     }
   };
 
-  const openFailures = async (entry: AgentEvalLeaderboardEntry) => {
-    if (!selectedBenchmark) return;
-    setFailureEntry(entry);
-    setFailures([]);
-    setFailureSummary(null);
-    setFailureBusy(true);
+  const openFailureSamples = async (
+    row: AgentEvalMatrixRow,
+    target: AgentEvalMatrixTarget
+  ) => {
+    if (target.kind === "official") return;
+    setFailureView({
+      benchmarkName: row.name,
+      targetLabel: target.label,
+      failures: [],
+    });
+    setFailureLoading(true);
+    setFailureError(null);
     try {
-      const report = await getAgentEvalFailures(
-        selectedBenchmark.id,
-        entry.target
-      );
-      setFailures(report.failures);
-      setFailureSummary(report.summary);
+      const report = await getAgentEvalFailures(row.id, {
+        kind: target.kind,
+        target_id: target.target_id,
+        agent_id: target.agent_id ?? null,
+      });
+      setFailureView({
+        benchmarkName: row.name,
+        targetLabel: target.label,
+        failures: report.failures,
+      });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "失败原因加载失败");
+      setFailureError(
+        reason instanceof Error ? reason.message : "失败样本加载失败"
+      );
     } finally {
-      setFailureBusy(false);
+      setFailureLoading(false);
     }
   };
 
@@ -933,7 +937,7 @@ function EvaluationCenterPage({
         if (!instruction) throw new Error("任务指令不能为空");
         const task: AgentEvalTask = {
           schema_version: 1,
-          id: `custom-${Date.now().toString(36)}`,
+          id: `custom-${(customTaskCounterRef.current += 1).toString(36)}`,
           name: customName.trim() || instruction.slice(0, 32),
           description: "",
           turns: [{ content: instruction }],
@@ -965,19 +969,40 @@ function EvaluationCenterPage({
         setNotice(`已提交 1 个自定义任务 × ${runs.length} 个 Agent`);
         return;
       }
-      if (!selectedBenchmark?.installed) {
-        throw new Error("请先导入该 Benchmark 的官方归一化任务");
+      if (runBenchmarks.length === 0) {
+        throw new Error(
+          uninstalledChecked.length > 0
+            ? "勾选的 Benchmark 尚未导入数据集，请先在左侧导入数据集（公开数据集或手动导入）后再运行评估"
+            : "请至少勾选一个已导入数据的 Benchmark"
+        );
       }
-      const response = await createAgentEvalBenchmarkRuns(
-        selectedBenchmark.id,
-        requestTargets,
-        plannedTaskCount
-      );
+      const createdRuns: AgentEvalRunSummary[] = [];
+      let taskTotal = 0;
+      for (const benchmark of runBenchmarks) {
+        const response = await createAgentEvalBenchmarkRuns(
+          benchmark.id,
+          requestTargets,
+          taskLimitFor(benchmark)
+        );
+        createdRuns.push(...response.runs);
+        taskTotal += response.task_count;
+        setActiveRuns((current) => [...response.runs, ...current]);
+      }
       invalidateEvalCache({ leaderboards: true, matrix: true });
-      setActiveRuns(response.runs);
+      await loadMatrix(true);
+      const skippedNote =
+        uninstalledChecked.length > 0
+          ? `（已跳过未导入的数据集：${uninstalledChecked
+              .map((item) => item.name)
+              .join("、")}）`
+          : "";
       setNotice(
-        `已提交 ${response.task_count} 个任务 × ${response.target_count} 个 Agent`
+        `已提交 ${runBenchmarks.length} 个 Benchmark × ${requestTargets.length} 个 Agent（共 ${taskTotal} 个任务）${skippedNote}`
       );
+      const listed = (await listActiveAgentEvalRuns()).filter(
+        (run) => run.target?.kind !== "llm" && run.benchmark_id !== null
+      );
+      setActiveRuns(listed);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "排行榜评估启动失败");
     } finally {
@@ -1052,7 +1077,14 @@ function EvaluationCenterPage({
 
       <div className="grid gap-3 lg:grid-cols-[1.2fr_1fr]">
         <div className="rounded-xl border border-border bg-surface p-4">
-          <h2 className="text-sm font-medium">1. 选择评估集</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-medium">1. 选择评估集</h2>
+            {mode === "benchmark" && (
+              <span className="text-xs text-text-secondary">
+                已选 {checkedBenchmarks.length} · 可多选
+              </span>
+            )}
+          </div>
           {mode === "benchmark" ? (
             <>
               <div className="mt-3 max-h-56 space-y-1 overflow-y-auto rounded-lg border border-border p-1">
@@ -1065,6 +1097,20 @@ function EvaluationCenterPage({
                         : "hover:bg-sidebar/60"
                     }`}
                   >
+                    <input
+                      type="checkbox"
+                      checked={selectedBenchmarkIds.has(benchmark.id)}
+                      aria-label={`选择 ${benchmark.name}`}
+                      onChange={() =>
+                        setSelectedBenchmarkIds((current) => {
+                          const next = new Set(current);
+                          if (next.has(benchmark.id)) next.delete(benchmark.id);
+                          else next.add(benchmark.id);
+                          return next;
+                        })
+                      }
+                      className="shrink-0"
+                    />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
                         <button
@@ -1200,13 +1246,13 @@ function EvaluationCenterPage({
                           disabled={!selectedBenchmark.task_count}
                           onChange={() => setRunAllTasks(true)}
                         />
-                        全部 {selectedBenchmark.task_count} 条
+                        全部（各评估集全量）
                       </label>
-                      {selectedBenchmark.task_count > 0 && (
+                      {plannedTaskTotal > 0 && (
                         <span className="text-text-secondary">
-                          将运行 {plannedTaskCount} 个任务 ×{" "}
-                          {selectedTargets.length} 个 Agent ={" "}
-                          {plannedTaskCount * selectedTargets.length} 次评估
+                          将运行 {plannedTaskTotal} 个任务（{runBenchmarks.length}{" "}
+                          个评估集）× {selectedTargets.length} 个 Agent ={" "}
+                          {plannedTaskTotal * selectedTargets.length} 次评估
                         </span>
                       )}
                       {selectedBenchmark.dataset_mode === "record" && (
@@ -1334,20 +1380,62 @@ function EvaluationCenterPage({
               </button>
             </div>
           </details>
+          {mode === "benchmark" && uninstalledChecked.length > 0 && (
+            <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              未导入数据集（不会参与运行评估）：
+              {uninstalledChecked.map((item) => item.name).join("、")}
+              ；请先在左侧导入数据集（公开数据集或手动导入）。
+            </p>
+          )}
           <button
             type="button"
             disabled={
               evalRunBusy ||
-              (mode === "benchmark" && !selectedBenchmark?.installed) ||
+              (mode === "benchmark" &&
+                (runBenchmarks.length === 0 ||
+                  activeBenchmarkGroups.active.length > 0)) ||
               (mode === "custom" && !customInstruction.trim()) ||
               selectedTargets.length === 0
             }
             onClick={() => void handleRun()}
             className="mt-3 w-full rounded-lg bg-text px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
           >
-            {evalRunBusy ? "提交中…" : "运行评估"}
+            {evalRunBusy ||
+            (mode === "benchmark"
+              ? activeBenchmarkGroups.active.length > 0
+              : activeRunCount > 0)
+              ? "评估中"
+              : "运行评估"}
           </button>
-          {activeRuns.length > 0 && (
+          {mode === "benchmark" &&
+            (evalRunBusy || activeBenchmarkGroups.active.length > 0) && (
+              <div className="mt-3 space-y-1 rounded-lg border border-border bg-sidebar/50 px-3 py-2 text-xs text-text-secondary">
+                <p>
+                  正在评估：
+                  <span className="font-medium text-text">
+                    {evaluatingBenchmarkNames.length > 0
+                      ? evaluatingBenchmarkNames.join("、")
+                      : "—"}
+                  </span>
+                  {activeBenchmarkGroups.runningCount > 0
+                    ? `（${activeBenchmarkGroups.runningCount} 条运行中）`
+                    : ""}
+                </p>
+                <p>
+                  未评估：
+                  <span className="font-medium text-text">
+                    {pendingBenchmarkNames.length > 0
+                      ? pendingBenchmarkNames.join("、")
+                      : "无"}
+                  </span>
+                  {activeBenchmarkGroups.queuedCount > 0
+                    ? `（${activeBenchmarkGroups.queuedCount} 条排队）`
+                    : ""}
+                </p>
+                <p>完成后分数矩阵会自动刷新。</p>
+              </div>
+            )}
+          {mode === "custom" && activeRuns.length > 0 && (
             <div className="mt-3 rounded-lg border border-border bg-sidebar/50 p-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium">
@@ -1379,242 +1467,56 @@ function EvaluationCenterPage({
             <h2 className="text-sm font-medium">3. 评估结果</h2>
             <p className="mt-1 text-xs text-text-secondary">
               {mode === "benchmark"
-                ? `${selectedBenchmark?.name ?? "Benchmark"} · 按最近运行时间倒序 · 每个 Agent 仅采用每个任务的最新一次结果 · 历史结果默认永久保留`
+                ? "自测结果与官方公开成绩按同一批 Benchmark 行对齐：行 = 勾选的评估集，列 = Agent。"
                 : "自定义任务的运行状态与通过结果"}
             </p>
           </div>
-          {mode === "benchmark" && selectedBenchmark && (
-            <div className="flex flex-wrap items-center gap-3 text-xs text-text-secondary">
-              <label className="flex items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={showSelectedOnly}
-                  onChange={(event) => setShowSelectedOnly(event.target.checked)}
-                />
-                仅显示已选 Agent
-              </label>
-              <span>{selectedBenchmark.task_count} 个可用任务</span>
-            </div>
+          {mode === "benchmark" && (
+            <span className="text-xs text-text-secondary">
+              {checkedBenchmarks.length} 个评估集 · {selectedTargets.length} 个 Agent
+            </span>
           )}
         </div>
-        {mode === "benchmark" && (
-          <div className="mt-3 border-t border-border pt-3">
-            <h3 className="text-xs font-medium text-text-secondary">
-              官方成绩（公开榜单 / 官方 harness）
+        {mode === "benchmark" ? (
+          <>
+            <h3 className="mt-3 border-t border-border pt-3 text-xs font-medium text-text-secondary">
+              我的评估结果（本服务实际运行）
             </h3>
             <p className="mt-0.5 text-[11px] text-text-secondary">
-              官方发布的评测分数；可在上方“导入官方成绩 JSON”补充。
-            </p>
-            <ScoreMatrix
-              rows={officialMatrixRows}
-              targets={officialMatrixTargets}
-              selectedBenchmarkId={selectedBenchmarkId}
-              onSelectBenchmark={setSelectedBenchmarkId}
-              emptyTitle="暂无官方成绩"
-              emptyHint="导入官方成绩 JSON 后会在这里显示对应 Agent/执行型评估集的官方分数。"
-            />
-            <h3 className="mt-5 border-t border-border pt-3 text-xs font-medium text-text-secondary">
-              我的评估结果（本服务运行）
-            </h3>
-            <p className="mt-0.5 text-[11px] text-text-secondary">
-              本服务运行并判分的本地评估结果（每个任务取最新结果）。
+              本服务实际运行并按各 Benchmark 判分逻辑计算：行 = 勾选的 Benchmark，列 =
+              勾选的 Agent；每个 Agent 的新一轮运行会覆盖该 Benchmark
+              的历史任务结果，确保各 Agent 对比同一批最新样本。
             </p>
             <ScoreMatrix
               rows={localMatrixRows}
               targets={localMatrixTargets}
               selectedBenchmarkId={selectedBenchmarkId}
               onSelectBenchmark={setSelectedBenchmarkId}
+              onInspectFailures={(row, target) =>
+                void openFailureSamples(row, target)
+              }
+              emptyTitle="还没有评估结果"
+              emptyHint="勾选评估集与 Agent 并点击“运行评估”，这里会生成你自己的评估矩阵。"
             />
-            <div className="mt-5 border-t border-border pt-3">
-              <h3 className="text-xs font-medium text-text-secondary">
-                所选 Benchmark 明细：{selectedBenchmark?.name ?? "—"}
-              </h3>
-            </div>
-          </div>
-        )}
-        {mode === "benchmark" && inFlightRuns.length > 0 && (
-          <div className="mt-3 rounded-lg border border-border bg-sidebar/40 p-3">
-            <p className="text-xs text-text-secondary">
-              进行中的运行 {inFlightRuns.length} 条 · 完成后会并入下方结果表
-            </p>
-            <ul className="mt-2 space-y-1">
-              {inFlightRuns.slice(0, 12).map((run) => (
-                <li
-                  key={run.id}
-                  className="flex flex-wrap items-center gap-2 text-xs"
-                >
-                  <span className="min-w-0 flex-1 truncate">
-                    {run.task_name || run.task_id}
-                  </span>
-                  <span className="text-text-secondary">
-                    {run.target?.label ||
-                      (run.target?.kind === "external"
-                        ? run.target.target_id
-                        : "OpenTalos")}
-                  </span>
-                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-700">
-                    {run.status === "running" ? "进行中" : "排队中"}
-                  </span>
-                </li>
-              ))}
-              {inFlightRuns.length > 12 && (
-                <li className="text-xs text-text-secondary">
-                  …另有 {inFlightRuns.length - 12} 条排队中
-                </li>
-              )}
-            </ul>
-          </div>
-        )}
-        {mode === "benchmark" && visibleLeaderboard.length === 0 ? (
-          <p className="mt-4 text-sm text-text-secondary">
-            尚无排行榜成绩。导入任务并运行至少一个 Agent 后会显示排名。
-          </p>
-        ) : mode === "benchmark" ? (
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[880px] text-left text-sm">
-              <thead className="border-b border-border text-xs text-text-secondary">
-                <tr>
-                  <th className="py-2 pr-2" title="按分数排名">
-                    排名
-                  </th>
-                  <th className="py-2 pr-3">Agent</th>
-                  <th
-                    className="py-2 pr-3"
-                    title="与业界排行榜一致：按该 Benchmark 的官方指标给出 0-100 分"
-                  >
-                    分数
-                    <span className="ml-1 font-normal">
-                      ({selectedBenchmark?.metric ?? "Pass rate"}, %)
-                    </span>
-                  </th>
-                  <th className="py-2 pr-3" title="本评估集下的运行条数">
-                    条数
-                  </th>
-                  <th className="py-2 pr-3">通过 / 失败</th>
-                  <th className="py-2 pr-3">平均耗时</th>
-                  <th className="py-2 pr-3">Token</th>
-                  <th className="py-2 pr-3" title="按最近运行时间倒序">
-                    最近运行 ↓
-                  </th>
-                  <th className="sticky right-0 border-l border-border bg-surface py-2 pl-2 pr-1 text-right">
-                    操作
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {visibleLeaderboard.map((entry) => (
-                  <tr key={`${entry.target.kind}:${entry.target.target_id}:${entry.target.agent_id ?? ""}`}>
-                    <td className="py-3 pr-2 font-mono">#{entry.rank}</td>
-                    <td className="py-3 pr-3">
-                      <p className="flex flex-wrap items-center gap-1.5 font-medium">
-                        {entry.target.label || entry.target.target_id}
-                        {entry.source === "official" && (
-                          <span className="rounded bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-normal text-indigo-700">
-                            官方
-                          </span>
-                        )}
-                        {entry.source !== "official" &&
-                          !selectedTargetKeysSet.has(
-                            `${entry.target.kind}:${entry.target.target_id}:${entry.target.agent_id ?? ""}`
-                          ) && (
-                            <span className="rounded bg-sidebar px-1.5 py-0.5 text-[10px] font-normal text-text-secondary">
-                              历史
-                            </span>
-                          )}
-                      </p>
-                      <p className="text-xs text-text-secondary">
-                        {entry.source === "official"
-                          ? [entry.official?.agent, entry.official?.harness]
-                              .filter(Boolean)
-                              .join(" · ") || "官方 harness 成绩"
-                          : entry.target.kind === "opentalos"
-                            ? "OpenTalos"
-                            : "External Agent"}
-                      </p>
-                    </td>
-                    <td className="py-3 pr-3">
-                      {typeof entry.score === "number" ? (
-                        <p className="text-base font-semibold tabular-nums">
-                          {entry.score.toFixed(2)}
-                        </p>
-                      ) : (
-                        <span className="text-text-secondary">—</span>
-                      )}
-                    </td>
-                    <td className="py-3 pr-3 tabular-nums">{entry.runs}</td>
-                    <td className="py-3 pr-3">
-                      {entry.passed === null || entry.failed === null ? (
-                        <span className="text-text-secondary">—</span>
-                      ) : (entry.scored ?? entry.passed + entry.failed) > 0 ? (
-                        <div className="flex items-baseline gap-1 tabular-nums">
-                          <span className="font-medium text-emerald-700">
-                            {entry.passed}
-                          </span>
-                          <span className="text-text-secondary">/</span>
-                          <span
-                            className={
-                              entry.failed > 0
-                                ? "font-medium text-red-600"
-                                : "text-text-secondary"
-                            }
-                          >
-                            {entry.failed}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-text-secondary">—</span>
-                      )}
-                      {(entry.recorded ?? 0) > 0 && (
-                        <p className="mt-1 text-[10px] text-text-secondary">
-                          {entry.scored > 0
-                            ? `另有 ${entry.recorded} 条仅记录（未计入分数）`
-                            : `仅记录 ${entry.recorded} 条 · 分数需官方 harness`}
-                        </p>
-                      )}
-                      {(entry.failed ?? 0) > 0 && (
-                        <div className="mt-1 flex flex-wrap items-center gap-1">
-                          <FailureBreakdown entry={entry} />
-                          <button
-                            type="button"
-                            onClick={() => void openFailures(entry)}
-                            className="rounded border border-border px-1.5 py-0.5 text-[10px] text-text-secondary hover:bg-sidebar"
-                          >
-                            查看 {entry.failed} 条
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3 pr-3">
-                      {typeof entry.avg_latency_ms === "number"
-                        ? `${(entry.avg_latency_ms / 1000).toFixed(1)}s`
-                        : "—"}
-                    </td>
-                    <td className="py-3 pr-3">
-                      {typeof entry.total_tokens === "number"
-                        ? entry.total_tokens.toLocaleString()
-                        : "—"}
-                    </td>
-                    <td className="py-3 pr-3 text-xs text-text-secondary">
-                      {formatTime(entry.last_run_at)}
-                    </td>
-                    <td className="sticky right-0 border-l border-border bg-surface py-3 pl-2 pr-1 text-right">
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteResult(entry)}
-                        disabled={busy}
-                        aria-label="删除评估结果"
-                        title="删除评估结果"
-                        className="rounded-md p-1.5 text-text-secondary hover:bg-sidebar hover:text-red-600 disabled:opacity-40"
-                      >
-                        <TrashIcon width={14} height={14} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : customRuns.length === 0 ? (
+            <details className="mt-5 border-t border-border pt-3">
+              <summary className="cursor-pointer text-xs font-medium text-text-secondary">
+                官方公开成绩（仅供参考，非本次评估结果）
+              </summary>
+              <p className="mt-1 text-[11px] text-text-secondary">
+                Benchmark 方公开的官方成绩（来自公开榜单 / 官方
+                harness），仅用于对照参考；可在上方“导入官方成绩 JSON”补充。
+              </p>
+              <ScoreMatrix
+                rows={officialMatrixRows}
+                targets={officialMatrixTargets}
+                selectedBenchmarkId={selectedBenchmarkId}
+                onSelectBenchmark={setSelectedBenchmarkId}
+                emptyTitle="暂无官方成绩"
+                emptyHint="当前勾选的 Benchmark 暂无官方公开成绩；在左侧选择对应 Benchmark 并导入官方成绩 JSON 后，会按相同 Benchmark 行对齐显示，便于与本地结果对比。"
+              />
+            </details>
+          </>
+                ) : customRuns.length === 0 ? (
           <p className="mt-4 text-sm text-text-secondary">
             尚无评估结果。填写自定义任务并运行后会显示在这里。
           </p>
@@ -1678,30 +1580,29 @@ function EvaluationCenterPage({
           </div>
         )}
       </div>
-      {failureEntry && (
+      {failureView && (
         <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
           <div
             className="absolute inset-0 bg-black/50"
-            onClick={() => setFailureEntry(null)}
+            onClick={() => setFailureView(null)}
             aria-hidden="true"
           />
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="失败原因"
-            className="relative z-10 flex max-h-[80vh] w-full max-w-2xl flex-col rounded-2xl bg-surface p-4 shadow-2xl"
+            aria-label="失败样本"
+            className="relative z-10 flex max-h-[85vh] w-full max-w-3xl flex-col rounded-2xl bg-surface p-4 shadow-2xl"
           >
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-semibold">失败原因</h2>
+                <h2 className="text-sm font-semibold">失败样本</h2>
                 <p className="mt-0.5 text-xs text-text-secondary">
-                  {failureEntry.target.label || failureEntry.target.target_id} ·{" "}
-                  {selectedBenchmark?.name}
+                  {failureView.benchmarkName} · {failureView.targetLabel}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setFailureEntry(null)}
+                onClick={() => setFailureView(null)}
                 aria-label="关闭"
                 className="rounded-lg px-2 py-1 text-sm text-text-secondary hover:bg-sidebar"
               >
@@ -1709,42 +1610,44 @@ function EvaluationCenterPage({
               </button>
             </div>
             <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto">
-              {failureBusy && <p className="py-6 text-center text-sm text-text-secondary">加载中…</p>}
-              {!failureBusy && failureSummary && failureSummary.total > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-sidebar/60 p-2 text-[11px] text-text-secondary">
-                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-700">
-                    超时 {failureSummary.timeouts}
-                  </span>
-                  <span className="rounded bg-red-500/10 px-1.5 py-0.5 text-red-700">
-                    答错 {failureSummary.incorrect}
-                  </span>
-                  {failureSummary.errors > 0 && (
-                    <span className="rounded bg-surface px-1.5 py-0.5">
-                      错误 {failureSummary.errors}
-                    </span>
-                  )}
-                  {failureSummary.unverified > 0 && (
-                    <span className="rounded bg-surface px-1.5 py-0.5">
-                      未查证 {failureSummary.unverified}
-                    </span>
-                  )}
-                  <span className="ml-auto">
-                    失败耗时均值 {(failureSummary.avg_latency_ms / 1000).toFixed(1)}s
-                    {failureSummary.timeouts > 0 ? "（含超时截断）" : ""}
-                  </span>
-                </div>
+              {failureLoading && (
+                <p className="py-6 text-center text-sm text-text-secondary">
+                  加载失败样本…
+                </p>
               )}
-              {!failureBusy && failures.length === 0 && (
-                <p className="py-6 text-center text-sm text-text-secondary">没有失败案例。</p>
+              {failureError && (
+                <p className="py-6 text-center text-sm text-red-600">
+                  {failureError}
+                </p>
               )}
-              {failures.map((failure) => (
-                <div key={failure.task_id} className="rounded-lg border border-border p-3 text-sm">
+              {!failureLoading &&
+                !failureError &&
+                failureView.failures.length === 0 && (
+                  <p className="py-6 text-center text-sm text-text-secondary">
+                    没有失败样本。
+                  </p>
+                )}
+              {failureView.failures.map((failure, index) => (
+                <div
+                  key={`${failure.task_id}:${index}`}
+                  className="rounded-lg border border-border p-3 text-sm"
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="min-w-0 truncate font-medium">
                       {failure.task_name || failure.task_id}
                     </p>
                     <span className="flex shrink-0 items-center gap-1">
-                      <FailureKindBadge failure={failure} />
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] ${
+                          failure.kind === "timeout"
+                            ? "bg-amber-500/15 text-amber-700"
+                            : failure.kind === "error"
+                              ? "bg-sidebar text-text-secondary"
+                              : "bg-red-500/10 text-red-700"
+                        }`}
+                      >
+                        {failure.kind_label || "失败"}
+                      </span>
                       <span className="rounded bg-sidebar px-1.5 py-0.5 text-[10px] text-text-secondary">
                         {failure.status}
                       </span>
@@ -1752,13 +1655,13 @@ function EvaluationCenterPage({
                   </div>
                   <p className="mt-1 text-xs text-red-600">{failure.reason}</p>
                   <p className="mt-1 text-[10px] text-text-secondary">
+                    耗时{" "}
                     {typeof failure.latency_ms === "number"
-                      ? `耗时 ${(failure.latency_ms / 1000).toFixed(1)}s`
-                      : "耗时 —"}
+                      ? `${(failure.latency_ms / 1000).toFixed(1)}s`
+                      : "—"}
                     {failure.timeout_seconds
                       ? ` / 预算 ${failure.timeout_seconds}s`
                       : ""}
-                    {failure.verification_missing ? " · 未使用工具查证" : ""}
                   </p>
                   {failure.error && (
                     <p className="mt-1 break-all font-mono text-[10px] text-text-secondary">
@@ -1781,16 +1684,20 @@ function EvaluationCenterPage({
                       <span className="font-medium">{failure.expected}</span>
                     </p>
                   )}
-                  {failure.reply && (
-                    <details className="mt-2">
-                      <summary className="cursor-pointer text-xs text-text-secondary">
-                        {failure.timed_out ? "查看超时前输出" : "查看回复"}
-                      </summary>
-                      <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-sidebar p-2 text-[11px]">
+                  <div className="mt-2">
+                    <p className="text-[11px] font-medium text-text-secondary">
+                      {failure.timed_out ? "超时前输出" : "模型回答"}
+                    </p>
+                    {failure.reply ? (
+                      <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded bg-sidebar p-2 text-[11px]">
                         {failure.reply}
                       </pre>
-                    </details>
-                  )}
+                    ) : (
+                      <p className="mt-1 text-xs text-text-secondary">
+                        （未返回内容）
+                      </p>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
