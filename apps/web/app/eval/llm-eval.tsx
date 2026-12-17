@@ -49,7 +49,7 @@ import { EvalTabs } from "./eval-tabs";
 import { ScoreMatrix } from "./score-matrix";
 
 const BENCHMARK_STORAGE_KEY = "opentalos.eval.llm.benchmark";
-const BENCHMARKS_STORAGE_KEY = "opentalos.eval.llm.benchmarks";
+const BENCHMARKS_STORAGE_KEY = "opentalos.eval.llm.benchmarks.v2";
 const TARGETS_STORAGE_KEY = "opentalos.eval.llm.targets";
 const LIMIT_STORAGE_KEY = "opentalos.eval.llm.limit";
 const SAMPLES_STORAGE_KEY = "opentalos.eval.llm.samples";
@@ -327,7 +327,17 @@ export function LlmEvaluationCenter() {
     [benchmarks, selectedBenchmarkIds]
   );
   const runBenchmarks = useMemo(
-    () => checkedBenchmarks.filter((item) => item.installed),
+    () =>
+      checkedBenchmarks.filter(
+        (item) => item.installed && item.target_kinds.includes("llm")
+      ),
+    [checkedBenchmarks]
+  );
+  const agentOnlyChecked = useMemo(
+    () =>
+      checkedBenchmarks.filter(
+        (item) => item.installed && !item.target_kinds.includes("llm")
+      ),
     [checkedBenchmarks]
   );
   const uninstalledChecked = useMemo(
@@ -477,9 +487,11 @@ export function LlmEvaluationCenter() {
   const handleRun = useCallback(async () => {
     if (runBenchmarks.length === 0) {
       setError(
-        uninstalledChecked.length > 0
-          ? "勾选的 Benchmark 尚未导入数据集，请先在左侧导入数据集（公开数据集或手动导入）后再运行评估"
-          : "请至少勾选一个已导入数据的 Benchmark"
+        agentOnlyChecked.length > 0 && uninstalledChecked.length === 0
+          ? "当前勾选的 Benchmark 仅支持 Agent/官方 harness 执行，不能使用纯大模型目标运行"
+          : uninstalledChecked.length > 0
+            ? "勾选的 Benchmark 尚未导入数据集，请先在左侧导入数据集（公开数据集或手动导入）后再运行评估"
+            : "请至少勾选一个已导入数据的 Benchmark"
       );
       return;
     }
@@ -529,12 +541,21 @@ export function LlmEvaluationCenter() {
         setRuns((current) => [...created.runs, ...current]);
       }
       invalidateEvalCache({ matrix: true, leaderboards: true });
+      const skippedParts: string[] = [];
+      if (uninstalledChecked.length > 0) {
+        skippedParts.push(
+          `未导入：${uninstalledChecked.map((item) => item.name).join("、")}`
+        );
+      }
+      if (agentOnlyChecked.length > 0) {
+        skippedParts.push(
+          `仅 Agent/官方 harness：${agentOnlyChecked
+            .map((item) => item.name)
+            .join("、")}`
+        );
+      }
       const skippedNote =
-        uninstalledChecked.length > 0
-          ? `（已跳过未导入的数据集：${uninstalledChecked
-              .map((item) => item.name)
-              .join("、")}）`
-          : "";
+        skippedParts.length > 0 ? `（已跳过 ${skippedParts.join("；")}）` : "";
       setNotice(
         `已提交 ${runBenchmarks.length} 个 Benchmark × ${payloadTargets.length} 个模型 = ${createdRuns.length} 条运行（共 ${taskTotal} 题，均匀抽样）${skippedNote}`
       );
@@ -551,6 +572,7 @@ export function LlmEvaluationCenter() {
     runBenchmarks,
     samplesPerTask,
     selectedTargets,
+    agentOnlyChecked,
     uninstalledChecked,
   ]);
 
@@ -1013,6 +1035,12 @@ export function LlmEvaluationCenter() {
               未导入数据集（不会参与运行评估）：
               {uninstalledChecked.map((item) => item.name).join("、")}
               ；请先在左侧导入数据集（公开数据集或手动导入）。
+            </p>
+          )}
+          {agentOnlyChecked.length > 0 && (
+            <p className="mt-2 rounded-lg border border-border bg-sidebar/40 px-3 py-2 text-xs text-text-secondary">
+              仅支持 Agent/官方 harness（不会参与纯大模型运行评估）：
+              {agentOnlyChecked.map((item) => item.name).join("、")}
             </p>
           )}
           <button

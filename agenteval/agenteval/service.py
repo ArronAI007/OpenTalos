@@ -460,11 +460,11 @@ def create_app(
         targets: dict[str, dict[str, Any]] = {}
         for listing in benchmarks.list():
             is_llm = "llm" in listing.target_kinds
-            # Keep each tab's benchmark rows aligned with its own dataset list:
-            # 大模型评估 only includes pure-LLM benchmarks (both local and
-            # official cells); Agent 评估 includes agent/harness suites and
-            # their official published scores.
-            if scope == "llm" and not is_llm:
+            # 大模型评估 covers pure-LLM benchmarks plus the model-release
+            # leaderboard suites (Terminal-Bench / SWE-sweep / OSWorld V2.1)
+            # so the benchmark dataset list matches the official score table.
+            model_suite = is_llm or listing.model_leaderboard
+            if scope == "llm" and not model_suite:
                 continue
             if scope == "agent" and is_llm:
                 continue

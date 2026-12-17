@@ -996,6 +996,34 @@ def _numeric_answer_literal(answer: str) -> str | None:
     return None
 
 
+def _thu_researchmath_task(split: str, row: dict[str, Any], index: int) -> EvalTask | None:
+    """THU-ResearchMath row: {question, answer} graded by math equivalence."""
+    question = _row_text(row, ("question", "problem", "prompt", "instruction"))
+    answer = _row_text(
+        row, ("answer", "final_answer", "solution", "reference_answer", "reference")
+    )
+    if not question or not answer:
+        return None
+    identifier = _row_text(row, ("id", "task_id", "problem_id"))
+    slug = _slug(identifier) if identifier else f"manual-{index}"
+    numeric = _numeric_answer_literal(answer)
+    expected: dict[str, Any] = (
+        {"mode": "numeric", "answer": numeric, "tolerance": 1e-4}
+        if numeric is not None
+        else {"mode": "math", "answer": answer}
+    )
+    return _llm_task(
+        benchmark_id="thu-researchmath",
+        source="manual:thu-researchmath",
+        split=split,
+        slug=slug,
+        name=f"THU-ResearchMath · {identifier or f'#{index}'}",
+        prompt=f"{question}\n\n请逐步推理，并在最后一行写出最终答案。",
+        answer=expected,
+        extra={"manual": True},
+    )
+
+
 def _osworld_v2_task(split: str, row: dict[str, Any], index: int) -> EvalTask | None:
     """OSWorld V2.1 task row: {id?, instruction} (official harness grades)."""
     instruction = _row_text(row, ("instruction", "question", "prompt", "task"))
@@ -1143,6 +1171,7 @@ _HF_TASK_BUILDERS: dict[str, Any] = {
     "humaneval": _humaneval_task,
     "osworld-2.1": _osworld_v2_task,
     "math-500": _math500_task,
+    "thu-researchmath": _thu_researchmath_task,
 }
 
 

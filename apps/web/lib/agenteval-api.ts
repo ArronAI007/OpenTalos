@@ -98,6 +98,8 @@ export interface AgentEvalBenchmark {
   score_method?: string | null;
   /** Public dataset the service can download on demand, null when local only. */
   remote_dataset: string | null;
+  /** True for model-release leaderboard suites (Terminal-Bench, SWE-sweep, ...). */
+  model_leaderboard?: boolean;
   /** "scored" = our scorer decides, "record" = the official harness decides. */
   dataset_mode: "scored" | "record" | null;
   dataset_label: string | null;

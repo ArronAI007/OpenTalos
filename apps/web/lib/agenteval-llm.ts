@@ -9,8 +9,10 @@ import type {
 export function llmBenchmarks(
   benchmarks: readonly AgentEvalBenchmark[]
 ): AgentEvalBenchmark[] {
-  return benchmarks.filter((benchmark) =>
-    benchmark.target_kinds.includes("llm")
+  return benchmarks.filter(
+    (benchmark) =>
+      benchmark.target_kinds.includes("llm") ||
+      Boolean(benchmark.model_leaderboard)
   );
 }
 

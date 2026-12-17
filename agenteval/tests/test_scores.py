@@ -596,8 +596,7 @@ async def test_score_matrix_puts_each_benchmark_on_its_own_rule(
     rows = {row["id"]: row for row in payload["benchmarks"]}
     target_keys = [column["key"] for column in payload["targets"]]
     assert "opentalos:opentalos:" in target_keys
-    # Agent/harness official scores stay on the Agent matrix (same benchmark
-    # rows as the Agent benchmark list).
+    # Agent/harness official scores are available on the Agent matrix too.
     assert "official:k3.1-pro" in target_keys
     assert "official:deepseek-v4.1" in target_keys
     assert "official:mmlu-reference" not in target_keys
@@ -629,19 +628,21 @@ async def test_score_matrix_puts_each_benchmark_on_its_own_rule(
     llm_payload = llm.json()
     llm_rows = {row["id"]: row for row in llm_payload["benchmarks"]}
     llm_target_keys = [column["key"] for column in llm_payload["targets"]]
-    # The LLM matrix only contains pure-LLM benchmark rows and their official
-    # cells, aligned row-for-row with the benchmark dataset list.
+    # The LLM matrix contains pure-LLM benchmark rows plus the model-release
+    # leaderboard suites, aligned row-for-row with the benchmark dataset list.
     assert "official:mmlu-reference" in llm_target_keys
-    assert "official:k3.1-pro" not in llm_target_keys
-    assert "official:deepseek-v4.1" not in llm_target_keys
+    assert "official:k3.1-pro" in llm_target_keys
+    assert "official:deepseek-v4.1" in llm_target_keys
     assert "mmlu" in llm_rows
-    assert "terminal-bench" not in llm_rows
-    assert "swe-sweep" not in llm_rows
+    assert "terminal-bench" in llm_rows
+    assert "swe-sweep" in llm_rows
     assert "gaia" not in llm_rows
     mmlu_cell = llm_rows["mmlu"]["cells"]["official:mmlu-reference"]
     assert mmlu_cell["score"] == 82.5
     assert mmlu_cell["samples"] == 14042
     assert mmlu_cell["source"] == "official"
+    assert llm_rows["terminal-bench"]["cells"]["official:k3.1-pro"]["score"] == 68.2
+    assert llm_rows["swe-sweep"]["cells"]["official:deepseek-v4.1"]["score"] == round(17 / 55 * 100, 2)
 
     await service.aclose()
 
@@ -851,3 +852,21 @@ async def test_pass_at_k_runs_sample_tasks_and_aggregate(
     assert entry2["metric"] == "pass@2"
 
     await service.aclose()
+
+
+def test_thu_researchmath_rows_become_llm_tasks() -> None:
+    from agenteval.datasets import parse_benchmark_payload
+
+    tasks = parse_benchmark_payload(
+        "thu-researchmath",
+        json.dumps(
+            [
+                {"question": "12 × 12 = ?", "answer": "144"},
+                {"question": "1/2 + 1/4 = ?", "answer": "3/4"},
+                {"question": "missing answer"},
+            ]
+        ),
+    )
+    assert len(tasks) == 2
+    assert tasks[0].expected_answer.mode == "numeric"
+    assert tasks[1].expected_answer.mode == "math"

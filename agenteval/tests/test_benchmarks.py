@@ -40,6 +40,7 @@ LLM_BENCHMARKS = {
     "winogrande",
     "humaneval",
     "math-500",
+    "thu-researchmath",
 }
 
 EXPECTED_BENCHMARKS = AGENT_BENCHMARKS | LLM_BENCHMARKS
@@ -69,6 +70,7 @@ def test_standard_catalog_is_complete_and_supports_both_targets() -> None:
     assert by_id["osworld-2.1"].score_rule == "task_ratio"
     assert by_id["swe-sweep"].score_rule == "micro_average"
     assert by_id["math-500"].score_rule == "accuracy"
+    assert by_id["thu-researchmath"].score_rule == "accuracy"
     assert by_id["humaneval"].score_rule == "pass_at_k"
     assert by_id["humaneval"].metric == "pass@k"
     assert by_id["mmlu"].score_method.startswith("5-shot")

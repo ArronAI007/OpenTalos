@@ -1870,6 +1870,8 @@ const EN: Record<string, string> = {
   "（未返回内容）": "(no output)",
   "Benchmark 的历史任务结果，确保各模型对比同一批最新样本。": "Benchmark's historical task results, so all models are compared on the same latest sample set.",
   "当前勾选的 Benchmark 暂无官方公开成绩；在左侧选择对应 Benchmark 并导入官方成绩 JSON 后，会按相同 Benchmark 行对齐显示，便于与本地结果对比。": "No official public scores yet for the checked benchmarks; import official score JSON for a benchmark on the left and it will appear on the same benchmark rows for comparison with local results.",
+  "仅支持 Agent/官方 harness（不会参与纯大模型运行评估）：": "Agent/official-harness only (not run as pure-LLM evaluation):",
+  "当前勾选的 Benchmark 仅支持 Agent/官方 harness 执行，不能使用纯大模型目标运行": "The checked benchmarks only support Agent/official-harness execution and cannot run with a pure-LLM target",
   "评估中": "Evaluating",
   "正在评估：": "Evaluating:",
   "未评估：": "Not yet evaluated:",
