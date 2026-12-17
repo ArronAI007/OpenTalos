@@ -287,6 +287,7 @@ async def test_capabilities_are_scoped_to_configured_base_url(tmp_path: Path) ->
     assert response.json()["adapter"] == "opentalos-http-v1"
     assert isinstance(response.json()["inspect_available"], bool)
     assert response.json()["benchmark_count"] == 24
+    assert response.json()["llm_concurrency"] == 8
     assert response.json()["target_kinds"] == ["opentalos", "external", "llm"]
 
     await service.aclose()

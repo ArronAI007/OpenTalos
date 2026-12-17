@@ -44,6 +44,9 @@ class ServiceSettings:
     base_url: str
     data_dir: Path
     max_concurrency: int = 2
+    # Pure-LLM calls are lightweight HTTP requests and can run in parallel;
+    # agent/container evaluations stay on the smaller max_concurrency pool.
+    llm_concurrency: int = 8
 
     @classmethod
     def from_environment(cls) -> "ServiceSettings":
@@ -55,6 +58,10 @@ class ServiceSettings:
             max_concurrency=max(
                 1,
                 int(os.environ.get("OPENTALOS_EVAL_MAX_CONCURRENCY", "2")),
+            ),
+            llm_concurrency=max(
+                1,
+                int(os.environ.get("OPENTALOS_EVAL_LLM_CONCURRENCY", "8")),
             ),
         )
 
@@ -77,6 +84,7 @@ class CapabilitiesResponse(BaseModel):
     base_url: str
     inspect_available: bool
     max_concurrency: int
+    llm_concurrency: int = 8
     target_kinds: list[str] = Field(
         default_factory=lambda: ["opentalos", "external", "llm"]
     )
@@ -150,6 +158,7 @@ class EvaluationService:
         self.runner_factory = runner_factory
         self.llm_client_factory = llm_client_factory
         self._semaphore = asyncio.Semaphore(settings.max_concurrency)
+        self._llm_semaphore = asyncio.Semaphore(settings.llm_concurrency)
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
     def capabilities(self) -> CapabilitiesResponse:
@@ -157,6 +166,7 @@ class EvaluationService:
             base_url=self.settings.base_url,
             inspect_available=importlib.util.find_spec("inspect_ai") is not None,
             max_concurrency=self.settings.max_concurrency,
+            llm_concurrency=self.settings.llm_concurrency,
         )
 
     def create_run(
@@ -233,8 +243,11 @@ class EvaluationService:
         task: EvalTask,
         target: EvaluationTarget,
     ) -> None:
+        semaphore = (
+            self._llm_semaphore if target.kind == "llm" else self._semaphore
+        )
         try:
-            async with self._semaphore:
+            async with semaphore:
                 self.store.start_run(run_id)
                 if target.kind == "llm":
                     # Pure-LLM calls need neither Inspect AI nor the OpenTalos

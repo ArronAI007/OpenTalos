@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -1014,5 +1015,89 @@ async def test_service_lists_llm_targets_and_capabilities(
     app_model = next(item for item in llm_targets if item["target_id"] == "app-model")
     assert app_model["available"] is True
     assert app_model["model"] == "kimi-k3"
+
+    await service.aclose()
+
+
+async def test_llm_concurrency_is_configurable_and_separate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agenteval.domain import EvaluationTarget
+
+    monkeypatch.setenv("OPENTALOS_EVAL_MAX_CONCURRENCY", "2")
+    monkeypatch.setenv("OPENTALOS_EVAL_LLM_CONCURRENCY", "8")
+    settings = ServiceSettings.from_environment()
+    assert settings.max_concurrency == 2
+    assert settings.llm_concurrency == 8
+    monkeypatch.delenv("OPENTALOS_EVAL_LLM_CONCURRENCY")
+    assert ServiceSettings.from_environment().llm_concurrency == 8
+
+    _llm_env(monkeypatch)
+    active = 0
+    peak = 0
+    gate = asyncio.Event()
+
+    class BlockingClient:
+        model = "mock-model"
+
+        async def complete(self, messages, *, timeout: float):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            if active >= 3:
+                gate.set()
+            try:
+                await asyncio.wait_for(gate.wait(), timeout=2.0)
+            finally:
+                active -= 1
+            return "B", {
+                "model": self.model,
+                "prompt_tokens": 5,
+                "completion_tokens": 1,
+                "total_tokens": 6,
+            }
+
+    settings = ServiceSettings(
+        base_url="http://opentalos.test",
+        data_dir=tmp_path / "data",
+        max_concurrency=1,
+        llm_concurrency=3,
+    )
+    service = EvaluationService(
+        settings,
+        store=EvalServiceStore(settings.data_dir / "service.db"),
+        llm_client_factory=lambda _target: BlockingClient(),
+    )
+    target = EvaluationTarget(
+        kind="llm",
+        target_id="custom-model",
+        label="mock-model",
+        provider="openai-compatible",
+        model="mock-model",
+        base_url="https://api.example.test/v1",
+        api_key_env="MODEL_API_KEY",
+    )
+    tasks = [
+        EvalTask.model_validate(
+            {
+                "id": f"choice-{index}",
+                "name": f"choice-{index}",
+                "turns": [{"content": "pick one"}],
+                "expected_answer": {
+                    "mode": "choice",
+                    "answer": "B",
+                    "choices": ["A", "B", "C", "D"],
+                },
+            }
+        )
+        for index in range(3)
+    ]
+    runs = [service.create_run(task, target) for task in tasks]
+    results = await asyncio.gather(
+        *(service.wait(run["id"]) for run in runs)
+    )
+    assert peak == 3  # all three LLM calls ran concurrently despite agent pool = 1
+    assert all(result["status"] == "completed" for result in results)
 
     await service.aclose()
