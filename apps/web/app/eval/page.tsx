@@ -1765,6 +1765,22 @@ function EvaluationCenterPage({
                       {failure.error}
                     </p>
                   )}
+                  {failure.prompt && (
+                    <div className="mt-2">
+                      <p className="text-[11px] font-medium text-text-secondary">
+                        样本（题目）
+                      </p>
+                      <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-sidebar p-2 text-[11px]">
+                        {failure.prompt}
+                      </pre>
+                    </div>
+                  )}
+                  {failure.expected && (
+                    <p className="mt-2 text-xs">
+                      <span className="text-text-secondary">预期答案：</span>
+                      <span className="font-medium">{failure.expected}</span>
+                    </p>
+                  )}
                   {failure.reply && (
                     <details className="mt-2">
                       <summary className="cursor-pointer text-xs text-text-secondary">
