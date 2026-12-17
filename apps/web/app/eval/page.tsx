@@ -433,6 +433,8 @@ function EvaluationCenterPage({
   const [customRuns, setCustomRuns] = useState<AgentEvalRunSummary[]>([]);
   const [activeRuns, setActiveRuns] = useState<AgentEvalRunSummary[]>([]);
   const [busy, setBusy] = useState(false);
+  const [downloadBusy, setDownloadBusy] = useState(false);
+  const [evalRunBusy, setEvalRunBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -852,7 +854,7 @@ function EvaluationCenterPage({
 
   const handleDownloadDataset = async () => {
     if (!selectedBenchmark) return;
-    setBusy(true);
+    setDownloadBusy(true);
     setError(null);
     setNotice(null);
     try {
@@ -884,7 +886,7 @@ function EvaluationCenterPage({
         reason instanceof Error ? reason.message : "数据集下载失败"
       );
     } finally {
-      setBusy(false);
+      setDownloadBusy(false);
     }
   };
 
@@ -913,7 +915,7 @@ function EvaluationCenterPage({
       setError("请至少选择一个可用的 Agent");
       return;
     }
-    setBusy(true);
+    setEvalRunBusy(true);
     setError(null);
     setNotice(null);
     try {
@@ -979,7 +981,7 @@ function EvaluationCenterPage({
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "排行榜评估启动失败");
     } finally {
-      setBusy(false);
+      setEvalRunBusy(false);
     }
   };
 
@@ -1155,7 +1157,7 @@ function EvaluationCenterPage({
                       <button
                         type="button"
                         onClick={() => void handleDownloadDataset()}
-                        disabled={busy}
+                        disabled={downloadBusy}
                         className="rounded-lg border border-border px-3 py-1.5 hover:bg-sidebar disabled:opacity-40"
                       >
                         {selectedBenchmark.installed ? "重新下载" : "下载"}{" "}
@@ -1335,7 +1337,7 @@ function EvaluationCenterPage({
           <button
             type="button"
             disabled={
-              busy ||
+              evalRunBusy ||
               (mode === "benchmark" && !selectedBenchmark?.installed) ||
               (mode === "custom" && !customInstruction.trim()) ||
               selectedTargets.length === 0
@@ -1343,7 +1345,7 @@ function EvaluationCenterPage({
             onClick={() => void handleRun()}
             className="mt-3 w-full rounded-lg bg-text px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
           >
-            {busy ? "提交中…" : "运行评估"}
+            {evalRunBusy ? "提交中…" : "运行评估"}
           </button>
           {activeRuns.length > 0 && (
             <div className="mt-3 rounded-lg border border-border bg-sidebar/50 p-3">

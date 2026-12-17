@@ -146,7 +146,10 @@ export function LlmEvaluationCenter() {
   const [loading, setLoading] = useState(
     () => peekEvalBenchmarks() === null
   );
-  const [busy, setBusy] = useState(false);
+  const [publicImportBusy, setPublicImportBusy] = useState(false);
+  const [fileImportBusy, setFileImportBusy] = useState(false);
+  const [officialImportBusy, setOfficialImportBusy] = useState(false);
+  const [runBusy, setRunBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const inFlightIdsRef = useRef<Set<string>>(new Set());
@@ -374,7 +377,7 @@ export function LlmEvaluationCenter() {
   const handleImport = useCallback(
     async (force = false) => {
       if (!selectedBenchmark) return;
-      setBusy(true);
+      setPublicImportBusy(true);
       setError(null);
       setNotice(null);
       try {
@@ -396,7 +399,7 @@ export function LlmEvaluationCenter() {
       } catch (reason) {
         setError(reason instanceof Error ? reason.message : "数据集导入失败");
       } finally {
-        setBusy(false);
+        setPublicImportBusy(false);
       }
     },
     [loadBenchmarks, selectedBenchmark]
@@ -405,7 +408,7 @@ export function LlmEvaluationCenter() {
   const handleFileImport = useCallback(
     async (file: File) => {
       if (!selectedBenchmark) return;
-      setBusy(true);
+      setFileImportBusy(true);
       setError(null);
       setNotice(null);
       try {
@@ -418,7 +421,7 @@ export function LlmEvaluationCenter() {
       } catch (reason) {
         setError(reason instanceof Error ? reason.message : "数据集文件导入失败");
       } finally {
-        setBusy(false);
+        setFileImportBusy(false);
       }
     },
     [loadBenchmarks, selectedBenchmark]
@@ -434,7 +437,7 @@ export function LlmEvaluationCenter() {
       return;
     }
     if (selectedTargets.length === 0) return;
-    setBusy(true);
+    setRunBusy(true);
     setError(null);
     setNotice(null);
     try {
@@ -494,7 +497,7 @@ export function LlmEvaluationCenter() {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "评估启动失败");
     } finally {
-      setBusy(false);
+      setRunBusy(false);
     }
   }, [
     limitValue,
@@ -508,7 +511,7 @@ export function LlmEvaluationCenter() {
   const handleOfficialScoreImport = useCallback(
     async (file: File) => {
       if (!selectedBenchmark) return;
-      setBusy(true);
+      setOfficialImportBusy(true);
       setError(null);
       setNotice(null);
       try {
@@ -528,7 +531,7 @@ export function LlmEvaluationCenter() {
       } catch (reason) {
         setError(reason instanceof Error ? reason.message : "官方成绩导入失败");
       } finally {
-        setBusy(false);
+        setOfficialImportBusy(false);
       }
     },
     [loadMatrix, selectedBenchmark]
@@ -660,16 +663,16 @@ export function LlmEvaluationCenter() {
                   <>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={publicImportBusy}
                       onClick={() => void handleImport(false)}
                       className="rounded-lg border border-border px-3 py-1.5 disabled:opacity-50"
                     >
-                      {busy ? "处理中…" : "导入公开数据集"}
+                      {publicImportBusy ? "处理中…" : "导入公开数据集"}
                     </button>
                     {selectedBenchmark.installed && (
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={publicImportBusy}
                         onClick={() => void handleImport(true)}
                         title="忽略本地已有数据，重新从官方源下载并覆盖任务集"
                         className="rounded-lg border border-border px-3 py-1.5 disabled:opacity-50"
@@ -685,7 +688,7 @@ export function LlmEvaluationCenter() {
                 )}
                 <label
                   className={`cursor-pointer rounded-lg border border-border px-3 py-1.5 ${
-                    busy ? "opacity-50" : ""
+                    fileImportBusy ? "opacity-50" : ""
                   }`}
                 >
                   手动导入数据集
@@ -693,7 +696,7 @@ export function LlmEvaluationCenter() {
                     type="file"
                     accept=".json,.jsonl,.txt"
                     className="hidden"
-                    disabled={busy}
+                    disabled={fileImportBusy}
                     onChange={(event) => {
                       const file = event.target.files?.[0];
                       event.target.value = "";
@@ -703,7 +706,7 @@ export function LlmEvaluationCenter() {
                 </label>
                 <label
                   className={`cursor-pointer rounded-lg border border-border px-3 py-1.5 ${
-                    busy ? "opacity-50" : ""
+                    officialImportBusy ? "opacity-50" : ""
                   }`}
                   title="导入官方 harness 发布的成绩（JSON：{target_id, tasks:[...]} 或 {target_id, score, samples}）"
                 >
@@ -712,7 +715,7 @@ export function LlmEvaluationCenter() {
                     type="file"
                     accept=".json,application/json"
                     className="hidden"
-                    disabled={busy}
+                    disabled={officialImportBusy}
                     onChange={(event) => {
                       const file = event.target.files?.[0];
                       event.target.value = "";
@@ -938,12 +941,14 @@ export function LlmEvaluationCenter() {
           <button
             type="button"
             disabled={
-              busy || runBenchmarks.length === 0 || selectedTargets.length === 0
+              runBusy ||
+              runBenchmarks.length === 0 ||
+              selectedTargets.length === 0
             }
             onClick={() => void handleRun()}
             className="mt-3 w-full rounded-lg bg-text px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
           >
-            {busy ? "提交中…" : "运行评估"}
+            {runBusy ? "提交中…" : "运行评估"}
           </button>
           <p className="mt-2 text-[11px] leading-relaxed text-text-secondary">
             运行后会实际调用所选大模型作答，并按各 Benchmark
