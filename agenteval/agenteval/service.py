@@ -661,8 +661,13 @@ def create_app(
                 )
             elif run.get("status") != "completed":
                 reasons.append(str(run.get("error") or result.get("error") or "运行失败"))
-            if reply_score.get("missing"):
-                reasons.append("回复缺少：" + "、".join(map(str, reply_score["missing"])))
+            missing_expected = [str(item) for item in (reply_score.get("missing") or [])]
+            if missing_expected and all(
+                item.startswith("code:") for item in missing_expected
+            ):
+                reasons.append("生成的代码未通过官方测试")
+            elif missing_expected:
+                reasons.append("回复缺少：" + "、".join(missing_expected))
             if reply_score.get("forbidden"):
                 reasons.append("回复包含禁止内容：" + "、".join(map(str, reply_score["forbidden"])))
             if tool_score.get("missing"):
@@ -679,10 +684,33 @@ def create_app(
                 reasons.append("终态断言失败：" + "、".join(str(item.get("target")) for item in failed_checks))
             if not reasons:
                 reasons.append("评分未通过")
+            prompt: str | None = None
+            expected: str | None = None
+            stored_task = evaluation.store.get_task(str(run["task_id"]))
+            if stored_task is not None:
+                try:
+                    task = EvalTask.model_validate(stored_task["task"])
+                except ValueError:
+                    task = None
+                if task is not None:
+                    prompt = "\n\n".join(
+                        turn.content for turn in task.turns if turn.content
+                    ) or None
+                    expectation = task.expected_answer
+                    if expectation.mode == "code":
+                        expected = (
+                            f"通过官方测试（入口函数：{expectation.entry_point}）"
+                        )
+                    elif expectation.answer:
+                        expected = expectation.answer
+                    elif task.expected_reply.contains:
+                        expected = "、".join(task.expected_reply.contains)
             failures.append(
                 {
                     "task_id": run["task_id"],
                     "task_name": run.get("task_name"),
+                    "prompt": prompt,
+                    "expected": expected,
                     "status": run.get("status"),
                     "kind": kind,
                     "kind_label": failure_label(kind),

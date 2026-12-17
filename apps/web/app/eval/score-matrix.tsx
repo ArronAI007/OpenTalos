@@ -12,6 +12,7 @@ import {
   matrixBestByRow,
   matrixCellSummary,
   matrixCsvAll,
+  matrixFailureCount,
 } from "@/lib/eval-matrix";
 
 function scoreTone(cell: AgentEvalMatrixCell | undefined): string {
@@ -87,6 +88,7 @@ export function ScoreMatrix({
   targets,
   selectedBenchmarkId,
   onSelectBenchmark,
+  onInspectFailures,
   emptyTitle = "矩阵还没有结果",
   emptyHint = "选择至少一个已导入任务的 Benchmark 和一个可用模型，运行后会在这里生成二维分数表。",
 }: {
@@ -94,6 +96,10 @@ export function ScoreMatrix({
   targets: AgentEvalMatrixTarget[];
   selectedBenchmarkId?: string;
   onSelectBenchmark?: (benchmarkId: string) => void;
+  onInspectFailures?: (
+    row: AgentEvalMatrixRow,
+    target: AgentEvalMatrixTarget
+  ) => void;
   emptyTitle?: string;
   emptyHint?: string;
 }) {
@@ -228,6 +234,19 @@ export function ScoreMatrix({
                         <span className="block text-[10px] leading-snug text-text-secondary">
                           {summary}
                         </span>
+                        {onInspectFailures &&
+                          cell.source !== "official" &&
+                          (matrixFailureCount(cell) ?? 0) > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onInspectFailures(row, target)
+                              }
+                              className="mt-0.5 text-[10px] text-text-secondary underline underline-offset-2 hover:text-text"
+                            >
+                              查看失败样本
+                            </button>
+                          )}
                       </td>
                     );
                   })}

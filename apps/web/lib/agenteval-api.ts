@@ -157,6 +157,10 @@ export type AgentEvalFailureKind = "timeout" | "error" | "incorrect";
 export interface AgentEvalFailure {
   task_id: string;
   task_name: string | null;
+  /** Sample prompt / question text for inspecting what was asked. */
+  prompt?: string | null;
+  /** Expected answer (option letter, number, math expression, code test). */
+  expected?: string | null;
   status: string;
   kind: AgentEvalFailureKind;
   kind_label: string;

@@ -651,6 +651,14 @@ async def test_failures_endpoint_labels_slow_runs_apart_from_wrong_ones(
     assert level_two["kind_label"] == "超时"
     assert "超时" in level_two["reason"]
     assert "预算 600s" in level_two["reason"]
+    assert level_two["prompt"] == "first\n\nsecond"
+    level_one = next(
+        failure
+        for failure in payload["failures"]
+        if failure["task_id"] == "gaia-level-1"
+    )
+    assert level_one["prompt"] == "first\n\nsecond"
+    assert level_one["expected"] == "3"
 
     await service.aclose()
 

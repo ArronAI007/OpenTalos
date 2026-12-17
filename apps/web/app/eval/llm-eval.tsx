@@ -7,11 +7,15 @@ import { ErrorState } from "@/components/ui/ErrorState";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import {
   createAgentEvalBenchmarkRuns,
+  getAgentEvalFailures,
   importAgentEvalOfficialScores,
   importBenchmarkDataset,
   importBenchmarkFile,
   listAgentEvalRuns,
   type AgentEvalBenchmark,
+  type AgentEvalFailure,
+  type AgentEvalMatrixRow,
+  type AgentEvalMatrixTarget,
   type AgentEvalRunSummary,
   type AgentEvalScoreMatrix,
   type AgentEvalTarget,
@@ -139,6 +143,13 @@ export function LlmEvaluationCenter() {
     () => readStored(PASS_K_STORAGE_KEY) ?? "1"
   );
   const [runs, setRuns] = useState<AgentEvalRunSummary[]>([]);
+  const [failureView, setFailureView] = useState<{
+    benchmarkName: string;
+    targetLabel: string;
+    failures: AgentEvalFailure[];
+  } | null>(null);
+  const [failureLoading, setFailureLoading] = useState(false);
+  const [failureError, setFailureError] = useState<string | null>(null);
   const [matrix, setMatrix] = useState<AgentEvalScoreMatrix | null>(() =>
     peekEvalMatrix("llm")
   );
@@ -579,6 +590,37 @@ export function LlmEvaluationCenter() {
       }
     },
     [loadMatrix, selectedBenchmark]
+  );
+
+  const openFailureSamples = useCallback(
+    async (row: AgentEvalMatrixRow, target: AgentEvalMatrixTarget) => {
+      if (target.kind === "official") return;
+      setFailureView({
+        benchmarkName: row.name,
+        targetLabel: target.label,
+        failures: [],
+      });
+      setFailureLoading(true);
+      setFailureError(null);
+      try {
+        const report = await getAgentEvalFailures(row.id, {
+          kind: target.kind,
+          target_id: target.target_id,
+        });
+        setFailureView({
+          benchmarkName: row.name,
+          targetLabel: target.label,
+          failures: report.failures,
+        });
+      } catch (reason) {
+        setFailureError(
+          reason instanceof Error ? reason.message : "失败样本加载失败"
+        );
+      } finally {
+        setFailureLoading(false);
+      }
+    },
+    []
   );
 
   const addCustomTarget = useCallback(() => {
@@ -1046,6 +1088,9 @@ export function LlmEvaluationCenter() {
           targets={localMatrixTargets}
           selectedBenchmarkId={selectedBenchmarkId}
           onSelectBenchmark={setSelectedBenchmarkId}
+          onInspectFailures={(row, target) =>
+            void openFailureSamples(row, target)
+          }
           emptyTitle="还没有评估结果"
           emptyHint="勾选评估数据集与大模型并点击“运行评估”，这里会生成你自己跑出的分数表。"
         />
@@ -1067,6 +1112,130 @@ export function LlmEvaluationCenter() {
           />
         </details>
       </div>
+      {failureView && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
+          <div
+            className="absolute inset-0 bg-black/50"
+            onClick={() => setFailureView(null)}
+            aria-hidden="true"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="失败样本"
+            className="relative z-10 flex max-h-[85vh] w-full max-w-3xl flex-col rounded-2xl bg-surface p-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold">失败样本</h2>
+                <p className="mt-0.5 text-xs text-text-secondary">
+                  {failureView.benchmarkName} · {failureView.targetLabel}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFailureView(null)}
+                aria-label="关闭"
+                className="rounded-lg px-2 py-1 text-sm text-text-secondary hover:bg-sidebar"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto">
+              {failureLoading && (
+                <p className="py-6 text-center text-sm text-text-secondary">
+                  加载失败样本…
+                </p>
+              )}
+              {failureError && (
+                <p className="py-6 text-center text-sm text-red-600">
+                  {failureError}
+                </p>
+              )}
+              {!failureLoading &&
+                !failureError &&
+                failureView.failures.length === 0 && (
+                  <p className="py-6 text-center text-sm text-text-secondary">
+                    没有失败样本。
+                  </p>
+                )}
+              {failureView.failures.map((failure, index) => (
+                <div
+                  key={`${failure.task_id}:${index}`}
+                  className="rounded-lg border border-border p-3 text-sm"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="min-w-0 truncate font-medium">
+                      {failure.task_name || failure.task_id}
+                    </p>
+                    <span className="flex shrink-0 items-center gap-1">
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] ${
+                          failure.kind === "timeout"
+                            ? "bg-amber-500/15 text-amber-700"
+                            : failure.kind === "error"
+                              ? "bg-sidebar text-text-secondary"
+                              : "bg-red-500/10 text-red-700"
+                        }`}
+                      >
+                        {failure.kind_label || "失败"}
+                      </span>
+                      <span className="rounded bg-sidebar px-1.5 py-0.5 text-[10px] text-text-secondary">
+                        {failure.status}
+                      </span>
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-red-600">{failure.reason}</p>
+                  <p className="mt-1 text-[10px] text-text-secondary">
+                    耗时{" "}
+                    {typeof failure.latency_ms === "number"
+                      ? `${(failure.latency_ms / 1000).toFixed(1)}s`
+                      : "—"}
+                    {failure.timeout_seconds
+                      ? ` / 预算 ${failure.timeout_seconds}s`
+                      : ""}
+                  </p>
+                  {failure.error && (
+                    <p className="mt-1 break-all font-mono text-[10px] text-text-secondary">
+                      {failure.error}
+                    </p>
+                  )}
+                  {failure.prompt && (
+                    <div className="mt-2">
+                      <p className="text-[11px] font-medium text-text-secondary">
+                        样本（题目）
+                      </p>
+                      <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-sidebar p-2 text-[11px]">
+                        {failure.prompt}
+                      </pre>
+                    </div>
+                  )}
+                  {failure.expected && (
+                    <p className="mt-2 text-xs">
+                      <span className="text-text-secondary">预期答案：</span>
+                      <span className="font-medium">{failure.expected}</span>
+                    </p>
+                  )}
+                  <div className="mt-2">
+                    <p className="text-[11px] font-medium text-text-secondary">
+                      {failure.timed_out ? "超时前输出" : "模型回答"}
+                    </p>
+                    {failure.reply ? (
+                      <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded bg-sidebar p-2 text-[11px]">
+                        {failure.reply}
+                      </pre>
+                    ) : (
+                      <p className="mt-1 text-xs text-text-secondary">
+                        （未返回内容）
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

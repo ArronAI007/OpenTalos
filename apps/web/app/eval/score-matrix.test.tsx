@@ -87,6 +87,24 @@ describe("ScoreMatrix", () => {
     expect(screen.getByRole("button", { name: "导出 CSV" })).toBeInTheDocument();
   });
 
+  test("lets failed local cells open their failed samples", async () => {
+    const onInspect = vi.fn();
+    render(
+      <ScoreMatrix
+        rows={rows}
+        targets={targets}
+        onInspectFailures={onInspect}
+      />
+    );
+    // Model B is an official score cell, so only Model A offers the link.
+    const buttons = screen.getAllByRole("button", { name: "查看失败样本" });
+    expect(buttons).toHaveLength(1);
+    await userEvent.click(buttons[0]);
+    expect(onInspect).toHaveBeenCalledTimes(1);
+    expect(onInspect.mock.calls[0][0].id).toBe("math");
+    expect(onInspect.mock.calls[0][1].key).toBe("llm:a:");
+  });
+
   test("explains the empty state before both axes have results", () => {
     render(<ScoreMatrix rows={[]} targets={[]} />);
     expect(screen.getByTestId("score-matrix-empty")).toHaveTextContent(
