@@ -400,9 +400,16 @@ def create_app(
     def _benchmark_entries(benchmark_id: str, listing: Any) -> list[dict[str, Any]]:
         """Merged run + official-score leaderboard for one benchmark."""
         metric = listing.metric or "Pass rate"
-        leaderboard = build_leaderboard(
-            evaluation.store.list_benchmark_runs(benchmark_id),
-            score_rule=listing.score_rule,
+        # While this benchmark still has queued/running work in the latest
+        # batch, withhold its local results so the score table only receives
+        # fully completed evaluations (official reference cells stay visible).
+        leaderboard = (
+            []
+            if evaluation.store.benchmark_has_active_runs(benchmark_id)
+            else build_leaderboard(
+                evaluation.store.list_benchmark_runs(benchmark_id),
+                score_rule=listing.score_rule,
+            )
         )
         merged = merge_official_scores(
             leaderboard,
@@ -1016,7 +1023,10 @@ def create_app(
     @app.get("/evaluation-runs")
     async def list_runs(
         limit: int = Query(default=50, ge=1, le=200),
+        active: bool = Query(default=False),
     ) -> dict[str, Any]:
+        if active:
+            return {"runs": evaluation.store.list_active_runs()}
         return {"runs": evaluation.store.list_runs(limit=limit)}
 
     @app.get("/evaluation-runs/{run_id}")

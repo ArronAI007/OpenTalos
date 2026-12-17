@@ -1193,3 +1193,73 @@ async def test_new_benchmark_run_replaces_previous_runs_for_target(
     assert matrix_row["cells"]["llm:custom-model:"]["samples"] == 2
 
     await service.aclose()
+
+
+async def test_active_runs_endpoint_is_untruncated_and_matrix_waits_for_completion(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _llm_env(monkeypatch)
+    _install_llm_benchmark(tmp_path)
+    client = _FakeLlmClient("B")
+    service = _llm_service(tmp_path, client)
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+    target = {
+        "kind": "llm",
+        "target_id": "custom-model",
+        "label": "mock-model",
+        "provider": "openai-compatible",
+        "model": "mock-model",
+        "base_url": "https://api.example.test/v1",
+        "api_key_env": "MODEL_API_KEY",
+    }
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        created = await http.post(
+            "/benchmarks/mmlu/runs",
+            json={"targets": [target], "limit": 1},
+        )
+        for run in created.json()["runs"]:
+            await service.wait(run["id"])
+        ready = await http.get("/benchmarks/matrix?scope=llm")
+        ready_row = next(
+            row for row in ready.json()["benchmarks"] if row["id"] == "mmlu"
+        )
+        assert ready_row["cells"]["llm:custom-model:"]["samples"] == 1
+
+        # Simulate a queued run still in flight for this benchmark (e.g. a
+        # multi-target batch whose other model has not finished yet).
+        stored_task = service.store.list_tasks(limit=1)[0]
+        queued_task = EvalTask.model_validate(
+            {**stored_task["task"], "id": "mmlu-pending-task", "name": "pending"}
+        )
+        queued = [
+            service.store.create_run(
+                queued_task,
+                target_json=json.dumps(target),
+                benchmark_id="mmlu",
+            )
+            for _ in range(60)
+        ]
+        active = await http.get("/evaluation-runs?active=1")
+        pending_matrix = await http.get("/benchmarks/matrix?scope=llm")
+
+        for run in queued:
+            service.store.fail_run(run["id"], "stopped for test")
+        finished_matrix = await http.get("/benchmarks/matrix?scope=llm")
+
+    assert active.status_code == 200
+    active_ids = {run["id"] for run in active.json()["runs"]}
+    assert {run["id"] for run in queued} <= active_ids
+    pending_row = next(
+        row for row in pending_matrix.json()["benchmarks"] if row["id"] == "mmlu"
+    )
+    assert "llm:custom-model:" not in pending_row["cells"]
+    finished_row = next(
+        row for row in finished_matrix.json()["benchmarks"] if row["id"] == "mmlu"
+    )
+    # The completed evaluation is written back once no active runs remain.
+    assert finished_row["cells"]["llm:custom-model:"]["samples"] == 2
+
+    await service.aclose()

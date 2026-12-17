@@ -281,6 +281,24 @@ class EvalServiceStore:
             ).fetchall()
         return [_row(row) for row in rows]
 
+    def list_active_runs(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                f"SELECT {_SUMMARY_COLUMNS} FROM evaluation_runs"
+                " WHERE status IN ('queued', 'running')"
+                " ORDER BY created_at DESC, rowid DESC"
+            ).fetchall()
+        return [_row(row) for row in rows]
+
+    def benchmark_has_active_runs(self, benchmark_id: str) -> bool:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT 1 FROM evaluation_runs WHERE benchmark_id = ?"
+                " AND status IN ('queued', 'running') LIMIT 1",
+                (benchmark_id,),
+            ).fetchone()
+        return row is not None
+
     def list_benchmark_runs(self, benchmark_id: str) -> list[dict[str, Any]]:
         with self._connect() as connection:
             rows = connection.execute(

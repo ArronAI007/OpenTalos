@@ -330,6 +330,14 @@ export async function listAgentEvalRuns(): Promise<AgentEvalRunSummary[]> {
   ).then((data) => data.runs);
 }
 
+/** All queued/running runs (untruncated), used for accurate live progress. */
+export async function listActiveAgentEvalRuns(): Promise<AgentEvalRunSummary[]> {
+  return fetchJson<{ runs: AgentEvalRunSummary[] }>(
+    `${AGENTEVAL_URL}/evaluation-runs?active=1`,
+    { cache: "no-store" }
+  ).then((data) => data.runs);
+}
+
 export async function createAgentEvalRun(
   taskId: string,
   target?: AgentEvalTarget

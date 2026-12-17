@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 
 import { ErrorState } from "@/components/ui/ErrorState";
@@ -11,7 +11,7 @@ import {
   importAgentEvalOfficialScores,
   importBenchmarkDataset,
   importBenchmarkFile,
-  listAgentEvalRuns,
+  listActiveAgentEvalRuns,
   type AgentEvalBenchmark,
   type AgentEvalFailure,
   type AgentEvalMatrixRow,
@@ -163,7 +163,6 @@ export function LlmEvaluationCenter() {
   const [runBusy, setRunBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const inFlightIdsRef = useRef<Set<string>>(new Set());
 
   const loadBenchmarks = useCallback(async (force = false) => {
     const all = await cachedEvalBenchmarks(force);
@@ -187,7 +186,7 @@ export function LlmEvaluationCenter() {
         const [allBenchmarks, allTargets, listed] = await Promise.all([
           cachedEvalBenchmarks(),
           cachedEvalTargets(),
-          listAgentEvalRuns(),
+          listActiveAgentEvalRuns(),
         ]);
         if (!active) return;
         const llm = llmBenchmarks(allBenchmarks);
@@ -268,31 +267,38 @@ export function LlmEvaluationCenter() {
   const activeRunGroups = useMemo(() => {
     const active = new Set<string>();
     const running = new Set<string>();
+    let runningCount = 0;
+    let queuedCount = 0;
     for (const run of activeRuns) {
+      if (run.status === "running") runningCount += 1;
+      else queuedCount += 1;
       if (!run.benchmark_id) continue;
       active.add(run.benchmark_id);
       if (run.status === "running") running.add(run.benchmark_id);
     }
-    return { active: Array.from(active), running };
+    return {
+      active: Array.from(active),
+      running,
+      runningCount,
+      queuedCount,
+    };
   }, [activeRuns]);
 
+  const hasActiveRuns = activeCount > 0;
   useEffect(() => {
-    if (activeCount === 0) return;
+    if (!hasActiveRuns) return;
     let cancelled = false;
     const tick = async () => {
       try {
-        const listed = await listAgentEvalRuns();
+        const listed = await listActiveAgentEvalRuns();
+        if (cancelled) return;
+        // Refresh the matrix on every tick: the backend withholds rows that
+        // still have active runs, so completed datasets appear only once their
+        // evaluation has truly finished.
+        invalidateEvalCache({ matrix: true, leaderboards: true });
+        await loadMatrix(true);
         if (cancelled) return;
         setRuns(listed);
-        const stillActive = listed.filter(isActiveRun).map((run) => run.id);
-        const settled = Array.from(inFlightIdsRef.current).every(
-          (id) => !stillActive.includes(id)
-        );
-        if (settled) {
-          inFlightIdsRef.current = new Set();
-          invalidateEvalCache({ matrix: true, leaderboards: true });
-          await loadMatrix();
-        }
       } catch {
         // Retry on the next tick.
       }
@@ -302,7 +308,7 @@ export function LlmEvaluationCenter() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [activeCount, loadMatrix]);
+  }, [hasActiveRuns, loadMatrix]);
 
   const selectedBenchmark =
     benchmarks?.find((item) => item.id === selectedBenchmarkId) ??
@@ -331,25 +337,17 @@ export function LlmEvaluationCenter() {
     () => checkedBenchmarks.filter((item) => !item.installed),
     [checkedBenchmarks]
   );
-  const evaluatingNames = useMemo(() => {
-    if (activeRunGroups.active.length === 0) {
-      return runBusy ? runBenchmarks.map((item) => item.name) : [];
-    }
-    const ids =
-      activeRunGroups.running.size > 0
-        ? activeRunGroups.active.filter((id) =>
-            activeRunGroups.running.has(id)
-          )
-        : activeRunGroups.active;
-    return ids.map((id) => benchmarkNames.get(id) ?? id);
-  }, [activeRunGroups, benchmarkNames, runBusy, runBenchmarks]);
+  const evaluatingNames = useMemo(
+    () =>
+      Array.from(activeRunGroups.running).map(
+        (id) => benchmarkNames.get(id) ?? id
+      ),
+    [activeRunGroups.running, benchmarkNames]
+  );
   const pendingEvaluationNames = useMemo(() => {
-    const pending =
-      activeRunGroups.running.size > 0
-        ? activeRunGroups.active.filter(
-            (id) => !activeRunGroups.running.has(id)
-          )
-        : [];
+    const pending = activeRunGroups.active.filter(
+      (id) => !activeRunGroups.running.has(id)
+    );
     if (runBusy) {
       const activeSet = new Set(activeRunGroups.active);
       for (const item of runBenchmarks) {
@@ -359,7 +357,7 @@ export function LlmEvaluationCenter() {
     return Array.from(new Set(pending)).map(
       (id) => benchmarkNames.get(id) ?? id
     );
-  }, [activeRunGroups, benchmarkNames, runBusy, runBenchmarks]);
+  }, [activeRunGroups.active, activeRunGroups.running, benchmarkNames, runBusy, runBenchmarks]);
 
 
   const matrixSplit = useMemo(
@@ -536,7 +534,6 @@ export function LlmEvaluationCenter() {
         taskTotal += created.task_count;
         setRuns((current) => [...created.runs, ...current]);
       }
-      inFlightIdsRef.current = new Set(createdRuns.map((run) => run.id));
       invalidateEvalCache({ matrix: true, leaderboards: true });
       const skippedNote =
         uninstalledChecked.length > 0
@@ -547,7 +544,7 @@ export function LlmEvaluationCenter() {
       setNotice(
         `已提交 ${runBenchmarks.length} 个 Benchmark × ${payloadTargets.length} 个模型 = ${createdRuns.length} 条运行（共 ${taskTotal} 题，均匀抽样）${skippedNote}`
       );
-      const listed = await listAgentEvalRuns();
+      const listed = await listActiveAgentEvalRuns();
       setRuns(listed);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "评估启动失败");
@@ -1050,7 +1047,9 @@ export function LlmEvaluationCenter() {
                     ? evaluatingNames.join("、")
                     : "—"}
                 </span>
-                {activeCount > 0 ? `（${activeCount} 条运行）` : ""}
+                {activeRunGroups.runningCount > 0
+                  ? `（${activeRunGroups.runningCount} 条运行中）`
+                  : ""}
               </p>
               <p>
                 未评估：
@@ -1059,6 +1058,9 @@ export function LlmEvaluationCenter() {
                     ? pendingEvaluationNames.join("、")
                     : "无"}
                 </span>
+                {activeRunGroups.queuedCount > 0
+                  ? `（${activeRunGroups.queuedCount} 条排队）`
+                  : ""}
               </p>
               <p>完成后分数矩阵会自动刷新。</p>
             </div>
