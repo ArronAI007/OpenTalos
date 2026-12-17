@@ -113,8 +113,12 @@ describe("ScoreMatrix CSV export", () => {
     expect(save).toHaveBeenCalledTimes(1);
     const [content, filename] = save.mock.calls[0];
     expect(filename).toBe("eval-matrix.csv");
-    expect(content).toContain("Benchmark,Metric,Category");
-    expect(content).toContain("82.5,20,1300,1500,3");
+    expect(content).toContain(
+      "Benchmark,指标,分类,模型,模型说明,来源,分数,样本数,总任务数,样本覆盖,平均耗时(ms),Token,失败数,超时数,错误数,答错数"
+    );
+    expect(content).toContain(
+      'Math,Acc,math,Model A,provider-a,本次运行,82.5,20,100,20/100,1300,1500,3,,,'
+    );
     expect(await screen.findByRole("status")).toHaveTextContent(
       "已导出：/tmp/eval-matrix.csv"
     );

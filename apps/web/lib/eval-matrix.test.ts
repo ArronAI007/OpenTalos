@@ -119,14 +119,34 @@ describe("unified cell metrics", () => {
     ).toEqual(["样本 20", "耗时 750ms", "Token 900", "失败 5", "官方成绩"]);
   });
 
-  test("exports every metric per target in one CSV", () => {
+  test("exports one tidy row per benchmark and model with explicit columns", () => {
     const csv = matrixCsvAll(rows, targets);
-    const [header, line] = csv.split("\r\n");
-    expect(header).toContain("Model A 分数");
-    expect(header).toContain("Model A 样本数");
-    expect(header).toContain("Model B 失败数");
-    expect(line).toContain("82.5,20,1300,1500,3");
-    expect(line).toContain("64.0,20,750,900,5");
+    const [header, ...lines] = csv.split("\r\n");
+    expect(header.split(",")).toEqual([
+      "Benchmark",
+      "指标",
+      "分类",
+      "模型",
+      "模型说明",
+      "来源",
+      "分数",
+      "样本数",
+      "总任务数",
+      "样本覆盖",
+      "平均耗时(ms)",
+      "Token",
+      "失败数",
+      "超时数",
+      "错误数",
+      "答错数",
+    ]);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe(
+      '"Math ""Suite""",Acc,math,Model A,provider-a,本次运行,82.5,20,100,20/100,1300,1500,3,1,1,1'
+    );
+    expect(lines[1]).toBe(
+      '"Math ""Suite""",Acc,math,Model B,provider-b,官方成绩,64.0,20,100,20,750,900,5,1,0,4'
+    );
   });
 });
 

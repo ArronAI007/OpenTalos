@@ -191,36 +191,54 @@ export function matrixCsvAll(
   rows: readonly AgentEvalMatrixRow[],
   targets: readonly AgentEvalMatrixTarget[]
 ): string {
+  // Tidy one-row-per-(benchmark, model) layout: every metric has its own
+  // explicit column, so exporting never produces ambiguous interleaved
+  // "model A metrics, model B metrics" columns.
   const header = [
     "Benchmark",
-    "Metric",
-    "Category",
-    ...targets.flatMap((target) => [
-      `${target.label} 分数`,
-      `${target.label} 样本数`,
-      `${target.label} 平均耗时(ms)`,
-      `${target.label} Token`,
-      `${target.label} 失败数`,
-    ]),
+    "指标",
+    "分类",
+    "模型",
+    "模型说明",
+    "来源",
+    "分数",
+    "样本数",
+    "总任务数",
+    "样本覆盖",
+    "平均耗时(ms)",
+    "Token",
+    "失败数",
+    "超时数",
+    "错误数",
+    "答错数",
   ];
-  const lines = rows.map((row) => {
-    const cells: Array<string | number | null | undefined> = [
-      row.name,
-      row.metric,
-      row.category,
-    ];
+  const lines: string[] = [];
+  for (const row of rows) {
     for (const target of targets) {
       const cell = row.cells[target.key];
-      cells.push(
-        cell ? formatMatrixMetric(cell, "score") : "",
-        cell ? cell.samples ?? "" : "",
-        cell ? cell.avg_latency_ms ?? "" : "",
-        cell ? cell.total_tokens ?? "" : "",
-        cell ? matrixFailureCount(cell) ?? "" : ""
-      );
+      if (!cell) continue;
+      const coverage = matrixSampleCoverage(cell, row.task_count ?? 0);
+      const values: Array<string | number | null | undefined> = [
+        row.name,
+        row.metric,
+        row.category,
+        target.label,
+        target.detail ?? "",
+        cell.source === "official" ? "官方成绩" : "本次运行",
+        formatMatrixMetric(cell, "score"),
+        cell.samples ?? "",
+        row.task_count ?? "",
+        coverage,
+        cell.avg_latency_ms ?? "",
+        cell.total_tokens ?? "",
+        matrixFailureCount(cell) ?? "",
+        cell.timeouts ?? "",
+        cell.errors ?? "",
+        cell.incorrect ?? "",
+      ];
+      lines.push(values.map(csvCell).join(","));
     }
-    return cells.map(csvCell).join(",");
-  });
+  }
   return [header.map(csvCell).join(","), ...lines].join("\r\n");
 }
 
