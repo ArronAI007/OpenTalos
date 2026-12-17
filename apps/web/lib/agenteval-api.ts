@@ -423,16 +423,20 @@ export async function importGaiaTextTasks(
 
 /** Download the full public dataset of the selected benchmark only. */
 export async function importBenchmarkDataset(
-  benchmarkId: string
+  benchmarkId: string,
+  options?: { force?: boolean }
 ): Promise<{
   task_count: number;
   splits: Record<string, number>;
   mode: "scored" | "record";
   dataset: string;
   note: string;
+  skipped?: boolean;
+  message?: string;
 }> {
+  const query = options?.force ? "?force=1" : "";
   return fetchJson(
-    `${AGENTEVAL_URL}/benchmarks/${encodeURIComponent(benchmarkId)}/import-dataset`,
+    `${AGENTEVAL_URL}/benchmarks/${encodeURIComponent(benchmarkId)}/import-dataset${query}`,
     { method: "POST" }
   );
 }

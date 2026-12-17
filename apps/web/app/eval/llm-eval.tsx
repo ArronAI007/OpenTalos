@@ -305,11 +305,14 @@ export function LlmEvaluationCenter() {
       (benchmarks ?? []).filter((item) => selectedBenchmarkIds.has(item.id)),
     [benchmarks, selectedBenchmarkIds]
   );
-  const runBenchmarks = useMemo(() => {
-    const installed = checkedBenchmarks.filter((item) => item.installed);
-    if (installed.length > 0) return installed;
-    return selectedBenchmark?.installed ? [selectedBenchmark] : [];
-  }, [checkedBenchmarks, selectedBenchmark]);
+  const runBenchmarks = useMemo(
+    () => checkedBenchmarks.filter((item) => item.installed),
+    [checkedBenchmarks]
+  );
+  const uninstalledChecked = useMemo(
+    () => checkedBenchmarks.filter((item) => !item.installed),
+    [checkedBenchmarks]
+  );
 
   const matrixSplit = useMemo(
     () => matrixTargetsBySource(matrix?.targets ?? []),
@@ -378,24 +381,36 @@ export function LlmEvaluationCenter() {
     });
   }, []);
 
-  const handleImport = useCallback(async () => {
-    if (!selectedBenchmark) return;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const imported = await importBenchmarkDataset(selectedBenchmark.id);
-      setNotice(
-        `已导入 ${selectedBenchmark.name}：${imported.task_count} 个任务`
-      );
-      invalidateEvalCache({ benchmarks: true });
-      await loadBenchmarks();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "数据集导入失败");
-    } finally {
-      setBusy(false);
-    }
-  }, [loadBenchmarks, selectedBenchmark]);
+  const handleImport = useCallback(
+    async (force = false) => {
+      if (!selectedBenchmark) return;
+      setBusy(true);
+      setError(null);
+      setNotice(null);
+      try {
+        const imported = await importBenchmarkDataset(selectedBenchmark.id, {
+          force,
+        });
+        if (imported.skipped) {
+          setNotice(
+            imported.message ??
+              `本地已存在 ${selectedBenchmark.name} 数据集（${imported.task_count} 题），跳过下载`
+          );
+          return;
+        }
+        setNotice(
+          `已导入 ${selectedBenchmark.name}：${imported.task_count} 个任务`
+        );
+        invalidateEvalCache({ benchmarks: true });
+        await loadBenchmarks();
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : "数据集导入失败");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [loadBenchmarks, selectedBenchmark]
+  );
 
   const handleFileImport = useCallback(
     async (file: File) => {
@@ -421,7 +436,11 @@ export function LlmEvaluationCenter() {
 
   const handleRun = useCallback(async () => {
     if (runBenchmarks.length === 0) {
-      setError("请至少选择一个已导入数据的 Benchmark");
+      setError(
+        uninstalledChecked.length > 0
+          ? "勾选的 Benchmark 尚未导入数据集，请先点击“导入公开数据集”或“手动导入数据集”后再运行评估"
+          : "请至少勾选一个已导入数据的 Benchmark"
+      );
       return;
     }
     if (selectedTargets.length === 0) return;
@@ -471,8 +490,14 @@ export function LlmEvaluationCenter() {
       inFlightIdsRef.current = new Set(createdRuns.map((run) => run.id));
       invalidateEvalCache({ matrix: true, leaderboards: true });
       setRuns((current) => [...createdRuns, ...current]);
+      const skippedNote =
+        uninstalledChecked.length > 0
+          ? `（已跳过未导入的数据集：${uninstalledChecked
+              .map((item) => item.name)
+              .join("、")}）`
+          : "";
       setNotice(
-        `已提交 ${runBenchmarks.length} 个 Benchmark × ${payloadTargets.length} 个模型 = ${createdRuns.length} 条运行（共 ${taskTotal} 题，均匀抽样）`
+        `已提交 ${runBenchmarks.length} 个 Benchmark × ${payloadTargets.length} 个模型 = ${createdRuns.length} 条运行（共 ${taskTotal} 题，均匀抽样）${skippedNote}`
       );
       const listed = await listAgentEvalRuns();
       setRuns(listed);
@@ -481,7 +506,14 @@ export function LlmEvaluationCenter() {
     } finally {
       setBusy(false);
     }
-  }, [limitValue, passK, runBenchmarks, samplesPerTask, selectedTargets]);
+  }, [
+    limitValue,
+    passK,
+    runBenchmarks,
+    samplesPerTask,
+    selectedTargets,
+    uninstalledChecked,
+  ]);
 
   const handleRemoteImport = useCallback(async () => {
     const dataset = normalizeRemoteDatasetId(remoteSource, remoteDataset);
@@ -686,11 +718,22 @@ export function LlmEvaluationCenter() {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => void handleImport()}
+                  onClick={() => void handleImport(false)}
                   className="rounded-lg border border-border px-3 py-1.5 disabled:opacity-50"
                 >
                   {busy ? "处理中…" : "导入公开数据集"}
                 </button>
+                {selectedBenchmark.installed && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleImport(true)}
+                    title="忽略本地已有数据，重新从官方源下载并覆盖任务集"
+                    className="rounded-lg border border-border px-3 py-1.5 disabled:opacity-50"
+                  >
+                    重新下载
+                  </button>
+                )}
                 <label
                   className={`cursor-pointer rounded-lg border border-border px-3 py-1.5 ${
                     busy ? "opacity-50" : ""
@@ -805,85 +848,6 @@ export function LlmEvaluationCenter() {
             </div>
           </details>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-            <label className="flex items-center gap-1.5">
-              本次评估条数
-              <select
-                value={limitValue}
-                onChange={(event) => setLimitValue(event.target.value)}
-                className="rounded-lg border border-border bg-sidebar px-2 py-1 text-text"
-              >
-                <option value="10">均匀抽样 10 条</option>
-                <option value="20">均匀抽样 20 条</option>
-                <option value="50">均匀抽样 50 条</option>
-                <option value="200">均匀抽样 200 条</option>
-                <option value="all">
-                  全部 {selectedBenchmark?.task_count ?? 0} 条
-                </option>
-              </select>
-            </label>
-            <span>
-              将评估 {runBenchmarks.length} 个 Benchmark（共 {plannedTaskTotal}{" "}
-              题）× {selectedTargets.length} 个模型 ={" "}
-              {plannedTaskTotal * selectedTargets.length} 次
-            </span>
-          </div>
-          {selectedBenchmark?.score_rule === "pass_at_k" && (
-            <div className="mt-2 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-sidebar/40 px-3 py-2 text-xs text-text-secondary">
-              <span className="font-medium text-text">
-                {selectedBenchmark.name} 采样设置
-              </span>
-              <label className="flex items-center gap-1.5">
-                每题采样数 n
-                <select
-                  value={samplesPerTask}
-                  onChange={(event) => {
-                    setSamplesPerTask(event.target.value);
-                    const nextN = Number.parseInt(event.target.value, 10) || 1;
-                    if ((Number.parseInt(passK, 10) || 1) > nextN) {
-                      setPassK(String(nextN));
-                    }
-                  }}
-                  className="rounded-lg border border-border bg-surface px-2 py-1 text-text"
-                >
-                  {[1, 2, 3, 5, 8, 10].map((value) => (
-                    <option key={value} value={String(value)}>
-                      {value}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex items-center gap-1.5">
-                pass@k
-                <select
-                  value={Math.min(
-                    Number.parseInt(passK, 10) || 1,
-                    Number.parseInt(samplesPerTask, 10) || 1
-                  )}
-                  onChange={(event) => setPassK(event.target.value)}
-                  className="rounded-lg border border-border bg-surface px-2 py-1 text-text"
-                >
-                  {Array.from(
-                    {
-                      length:
-                        Math.max(
-                          1,
-                          Number.parseInt(samplesPerTask, 10) || 1
-                        ),
-                    },
-                    (_, index) => index + 1
-                  ).map((value) => (
-                    <option key={value} value={String(value)}>
-                      {value}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <span>
-                每道题独立生成 n 个样本，按无偏 pass@k 估计量聚合（n=1 即 pass@1）。
-              </span>
-            </div>
-          )}
         </div>
 
         <div className="rounded-xl border border-border bg-surface p-4">
@@ -1003,6 +967,92 @@ export function LlmEvaluationCenter() {
               </p>
             </div>
           </details>
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+            <label className="flex items-center gap-1.5">
+              本次评估条数
+              <select
+                value={limitValue}
+                onChange={(event) => setLimitValue(event.target.value)}
+                className="rounded-lg border border-border bg-sidebar px-2 py-1 text-text"
+              >
+                <option value="10">均匀抽样 10 条</option>
+                <option value="20">均匀抽样 20 条</option>
+                <option value="50">均匀抽样 50 条</option>
+                <option value="200">均匀抽样 200 条</option>
+                <option value="all">
+                  全部 {selectedBenchmark?.task_count ?? 0} 条
+                </option>
+              </select>
+            </label>
+            <span>
+              将评估 {runBenchmarks.length} 个 Benchmark（共 {plannedTaskTotal}{" "}
+              题）× {selectedTargets.length} 个模型 ={" "}
+              {plannedTaskTotal * selectedTargets.length} 次
+            </span>
+          </div>
+          {selectedBenchmark?.score_rule === "pass_at_k" && (
+            <div className="mt-2 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-sidebar/40 px-3 py-2 text-xs text-text-secondary">
+              <span className="font-medium text-text">
+                {selectedBenchmark.name} 采样设置
+              </span>
+              <label className="flex items-center gap-1.5">
+                每题采样数 n
+                <select
+                  value={samplesPerTask}
+                  onChange={(event) => {
+                    setSamplesPerTask(event.target.value);
+                    const nextN = Number.parseInt(event.target.value, 10) || 1;
+                    if ((Number.parseInt(passK, 10) || 1) > nextN) {
+                      setPassK(String(nextN));
+                    }
+                  }}
+                  className="rounded-lg border border-border bg-surface px-2 py-1 text-text"
+                >
+                  {[1, 2, 3, 5, 8, 10].map((value) => (
+                    <option key={value} value={String(value)}>
+                      {value}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-1.5">
+                pass@k
+                <select
+                  value={Math.min(
+                    Number.parseInt(passK, 10) || 1,
+                    Number.parseInt(samplesPerTask, 10) || 1
+                  )}
+                  onChange={(event) => setPassK(event.target.value)}
+                  className="rounded-lg border border-border bg-surface px-2 py-1 text-text"
+                >
+                  {Array.from(
+                    {
+                      length:
+                        Math.max(
+                          1,
+                          Number.parseInt(samplesPerTask, 10) || 1
+                        ),
+                    },
+                    (_, index) => index + 1
+                  ).map((value) => (
+                    <option key={value} value={String(value)}>
+                      {value}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <span>
+                每道题独立生成 n 个样本，按无偏 pass@k 估计量聚合（n=1 即 pass@1）。
+              </span>
+            </div>
+          )}
+          {uninstalledChecked.length > 0 && (
+            <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              未导入数据集（不会参与运行评估）：
+              {uninstalledChecked.map((item) => item.name).join("、")}
+              ；请先在左侧点击“导入公开数据集”或“手动导入数据集”。
+            </p>
+          )}
           <button
             type="button"
             disabled={

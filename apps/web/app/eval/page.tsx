@@ -856,8 +856,18 @@ function EvaluationCenterPage({
     setError(null);
     setNotice(null);
     try {
-      // Only the selected benchmark is downloaded; other catalogs are untouched.
-      const result = await importBenchmarkDataset(selectedBenchmark.id);
+      // Downloading is independent from running evaluations; when the dataset
+      // already exists locally the button becomes an explicit re-download.
+      const result = await importBenchmarkDataset(selectedBenchmark.id, {
+        force: selectedBenchmark.installed,
+      });
+      if (result.skipped) {
+        setNotice(
+          result.message ??
+            `本地已存在 ${selectedBenchmark.name} 数据集，跳过下载`
+        );
+        return;
+      }
       invalidateEvalCache({ benchmarks: true, leaderboards: true, matrix: true });
       await refreshBenchmarks();
       await refreshLeaderboard(selectedBenchmark.id);
@@ -1144,7 +1154,8 @@ function EvaluationCenterPage({
                         disabled={busy}
                         className="rounded-lg border border-border px-3 py-1.5 hover:bg-sidebar disabled:opacity-40"
                       >
-                        下载 {selectedBenchmark.name} 官方数据
+                        {selectedBenchmark.installed ? "重新下载" : "下载"}{" "}
+                        {selectedBenchmark.name} 官方数据
                         {selectedBenchmark.dataset_mode === "record"
                           ? "（仅记录）"
                           : ""}

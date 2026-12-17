@@ -851,3 +851,71 @@ async def test_installed_benchmark_tasks_preload_in_bulk(tmp_path: Path) -> None
     assert len(again.store.list_tasks()) == 3
     await service.aclose()
     await again.aclose()
+
+
+async def test_dataset_download_skips_existing_tasks_unless_forced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agenteval.benchmarks import BenchmarkCatalog
+    from agenteval.datasets import DatasetImport
+
+    settings = ServiceSettings(
+        base_url="http://opentalos.test",
+        data_dir=tmp_path / "data",
+        max_concurrency=1,
+    )
+    catalog = BenchmarkCatalog(settings.data_dir)
+    catalog.install_tasks(
+        "gsm8k",
+        [
+            EvalTask.model_validate(
+                {
+                    "id": "gsm8k-1",
+                    "name": "GSM8K 1",
+                    "turns": [{"content": "2+2?"}],
+                }
+            )
+        ],
+    )
+    calls: list[str] = []
+
+    async def fake_import(_catalog, benchmark_id, *, data_dir=None):
+        calls.append(benchmark_id)
+        return DatasetImport(
+            benchmark_id=benchmark_id,
+            dataset="hf:openai/gsm8k",
+            mode="scored",
+            task_count=1,
+            splits={"test": 1},
+            note="note",
+        )
+
+    monkeypatch.setattr("agenteval.service.import_benchmark_dataset", fake_import)
+    service = EvaluationService(
+        settings,
+        store=EvalServiceStore(settings.data_dir / "service.db"),
+    )
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        skipped = await http.post("/benchmarks/gsm8k/import-dataset")
+        calls_after_skip = list(calls)
+        # Uninstalled benchmark without a public source still explains itself.
+        missing = await http.post("/benchmarks/thu-researchmath/import-dataset")
+        forced = await http.post("/benchmarks/gsm8k/import-dataset?force=1")
+
+    assert skipped.status_code == 200
+    body = skipped.json()
+    assert body["skipped"] is True
+    assert body["task_count"] == 1
+    assert "已存在" in body["message"]
+    assert calls_after_skip == []  # short-circuited before any download
+
+    assert missing.status_code == 422
+
+    assert forced.status_code == 200
+    assert forced.json()["skipped"] is False
+    assert calls == ["gsm8k"]
+
+    await service.aclose()

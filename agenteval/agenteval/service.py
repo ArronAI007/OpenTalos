@@ -717,13 +717,39 @@ def create_app(
         return {"deleted": len(deleted)}
 
     @app.post("/benchmarks/{benchmark_id}/import-dataset")
-    async def download_benchmark_dataset(benchmark_id: str) -> dict[str, Any]:
-        """Download the public dataset of one benchmark, not every benchmark."""
+    async def download_benchmark_dataset(
+        benchmark_id: str,
+        force: bool = Query(default=False),
+    ) -> dict[str, Any]:
+        """Download the public dataset of one benchmark, not every benchmark.
+
+        Downloading is independent from running an evaluation: check the local
+        directory first and skip the download when a non-empty task set is
+        already installed (pass ``force=1`` to re-download/refresh it).
+        """
         try:
             spec = benchmarks.get(benchmark_id)
         except KeyError as error:
             raise HTTPException(404, "benchmark not found") from error
         source = dataset_source(benchmark_id)
+        listing = next(
+            (item for item in benchmarks.list() if item.id == benchmark_id),
+            None,
+        )
+        if listing is not None and listing.installed and not force:
+            return {
+                "benchmark_id": benchmark_id,
+                "dataset": (source.locator if source else None) or spec.source_url,
+                "mode": source.mode if source else "scored",
+                "task_count": listing.task_count,
+                "splits": {},
+                "note": source.note if source else spec.install_hint,
+                "skipped": True,
+                "message": (
+                    f"本地已存在 {spec.name} 数据集（{listing.task_count} 题），"
+                    "跳过下载；如需重新下载请使用“重新下载”。"
+                ),
+            }
         if source is None or source.locator is None:
             raise HTTPException(
                 422,
@@ -746,6 +772,7 @@ def create_app(
             "task_count": imported.task_count,
             "splits": imported.splits,
             "note": imported.note,
+            "skipped": False,
         }
 
     @app.post("/benchmarks/{benchmark_id}/import-file")
