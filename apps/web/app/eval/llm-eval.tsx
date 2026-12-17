@@ -329,10 +329,12 @@ export function LlmEvaluationCenter() {
     [matrix, localTargetsFromApi]
   );
   const localRows = useMemo(() => {
+    // The grid is defined by the selection: every checked benchmark is a row
+    // even before it has been run (empty cells show — until results arrive).
     if (checkedBenchmarks.length === 0) return localRowsFromApi;
     const ids = new Set(checkedBenchmarks.map((item) => item.id));
-    return localRowsFromApi.filter((row) => ids.has(row.id));
-  }, [checkedBenchmarks, localRowsFromApi]);
+    return (matrix?.benchmarks ?? []).filter((row) => ids.has(row.id));
+  }, [checkedBenchmarks, localRowsFromApi, matrix]);
   const localMatrixTargets = useMemo(() => {
     if (selectedTargets.length > 0) {
       return selectedTargets.map((target) => ({
@@ -596,7 +598,8 @@ export function LlmEvaluationCenter() {
           <div>
             <h1 className="text-lg font-semibold">纯大模型评估</h1>
             <p className="mt-1 text-sm text-text-secondary">
-              配置 Benchmark 数据集与大模型，运行后查看评估分数。
+              选择评估数据集与大模型，实际运行并判分得到自己的评估分数；Benchmark
+              官方公开成绩仅作参考。
             </p>
           </div>
           <p className="text-sm text-text-secondary">
@@ -1001,6 +1004,10 @@ export function LlmEvaluationCenter() {
           >
             {busy ? "提交中…" : "运行评估"}
           </button>
+          <p className="mt-2 text-[11px] leading-relaxed text-text-secondary">
+            运行后会实际调用所选大模型作答，并按各 Benchmark
+            的判分逻辑（精确匹配、数值/数学等价、pass@k 等）计算你自己的分数；官方公开成绩仅作参考。
+          </p>
           {activeCount > 0 && (
             <p className="mt-3 rounded-lg border border-border bg-sidebar/50 px-3 py-2 text-xs text-text-secondary">
               正在评估 {activeCount} 条运行；完成后分数矩阵会自动刷新。
@@ -1020,34 +1027,37 @@ export function LlmEvaluationCenter() {
           </div>
         </div>
         <h3 className="mt-3 text-xs font-medium text-text-secondary">
-          官方成绩（公开榜单 / 官方 harness）
+          我的评估结果（本服务实际运行）
         </h3>
         <p className="mt-0.5 text-[11px] text-text-secondary">
-          官方发布的评测分数（如 THU-ResearchMath 65 题私有测试集）；可在上方“导入官方成绩
-          JSON”补充。
-        </p>
-        <ScoreMatrix
-          rows={officialRows}
-          targets={officialTargets}
-          selectedBenchmarkId={selectedBenchmarkId}
-          onSelectBenchmark={setSelectedBenchmarkId}
-          emptyTitle="暂无官方成绩"
-          emptyHint="导入官方成绩 JSON（或从公开榜单导入）后，这里会显示各模型在官方评测口径下的分数。"
-        />
-        <h3 className="mt-5 border-t border-border pt-3 text-xs font-medium text-text-secondary">
-          我的评估结果（本服务运行）
-        </h3>
-        <p className="mt-0.5 text-[11px] text-text-secondary">
-          本服务运行并判分的本地评估结果：行 = 勾选的 Benchmark，列 = 勾选的模型。
+          本服务实际调用所选模型运行并按各 Benchmark 判分逻辑计算：行 = 勾选的
+          Benchmark，列 = 勾选的模型；每次运行覆盖该任务的最新结果。
         </p>
         <ScoreMatrix
           rows={localRows}
           targets={localMatrixTargets}
           selectedBenchmarkId={selectedBenchmarkId}
           onSelectBenchmark={setSelectedBenchmarkId}
-          emptyTitle="还没有本地评估结果"
-          emptyHint="勾选 Benchmark 与模型并点击“运行评估”后，这里会显示本服务判分的分数矩阵。"
+          emptyTitle="还没有评估结果"
+          emptyHint="勾选评估数据集与大模型并点击“运行评估”，这里会生成你自己跑出的分数表。"
         />
+        <details className="mt-5 border-t border-border pt-3">
+          <summary className="cursor-pointer text-xs font-medium text-text-secondary">
+            官方公开成绩（仅供参考，非本次评估结果）
+          </summary>
+          <p className="mt-1 text-[11px] text-text-secondary">
+            Benchmark 方公开的官方成绩（来自公开榜单 / 官方 harness），仅用于对照参考；可在上方“导入官方成绩
+            JSON”补充。
+          </p>
+          <ScoreMatrix
+            rows={officialRows}
+            targets={officialTargets}
+            selectedBenchmarkId={selectedBenchmarkId}
+            onSelectBenchmark={setSelectedBenchmarkId}
+            emptyTitle="暂无官方成绩"
+            emptyHint="导入官方成绩 JSON（或从公开榜单导入）后，这里会显示各模型在官方评测口径下的参考分数。"
+          />
+        </details>
       </div>
     </section>
   );
