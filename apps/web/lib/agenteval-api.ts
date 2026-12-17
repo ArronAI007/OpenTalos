@@ -49,6 +49,8 @@ export interface AgentEvalCapabilities {
   base_url: string;
   inspect_available: boolean;
   max_concurrency: number;
+  llm_concurrency?: number;
+  target_timeouts?: Record<string, number>;
   target_kinds: AgentEvalTargetKind[];
   benchmark_count: number;
 }
@@ -298,6 +300,24 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export async function getAgentEvalCapabilities(): Promise<AgentEvalCapabilities> {
   return fetchJson(`${AGENTEVAL_URL}/capabilities`, { cache: "no-store" });
+}
+
+export interface AgentEvalSettings {
+  agent_concurrency: number;
+  llm_concurrency: number;
+  target_timeouts: Record<string, number>;
+}
+
+export async function updateAgentEvalSettings(payload: {
+  agent_concurrency?: number;
+  llm_concurrency?: number;
+  target_timeouts?: Record<string, number | null>;
+}): Promise<AgentEvalSettings> {
+  return fetchJson(`${AGENTEVAL_URL}/settings`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function listAgentEvalTasks(): Promise<AgentEvalTaskRecord[]> {

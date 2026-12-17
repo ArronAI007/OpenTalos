@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import json
 import os
 import sqlite3
 from collections.abc import Callable
 from uuid import uuid4
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -39,6 +40,52 @@ from .service_store import EvalServiceStore
 from .targets import resolve_llm_target, target_catalog
 
 
+def _settings_path(data_dir: Path) -> Path:
+    return data_dir / "settings.json"
+
+
+def _read_saved_settings(data_dir: Path) -> dict[str, Any]:
+    path = _settings_path(data_dir)
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _clean_timeouts(raw: Any) -> dict[str, float]:
+    if not isinstance(raw, dict):
+        return {}
+    clean: dict[str, float] = {}
+    for key, value in raw.items():
+        try:
+            seconds = float(value)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(value, bool):
+            continue
+        if 0 < seconds <= 3600:
+            clean[str(key)] = seconds
+    return clean
+
+
+def _save_service_settings(settings: "ServiceSettings") -> None:
+    path = _settings_path(settings.data_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "agent_concurrency": settings.max_concurrency,
+                "llm_concurrency": settings.llm_concurrency,
+                "target_timeouts": settings.target_timeouts,
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+
 @dataclass(frozen=True)
 class ServiceSettings:
     base_url: str
@@ -47,23 +94,63 @@ class ServiceSettings:
     # Pure-LLM calls are lightweight HTTP requests and can run in parallel;
     # agent/container evaluations stay on the smaller max_concurrency pool.
     llm_concurrency: int = 8
+    # Saved per-preset Agent time budgets (seconds), e.g. {"pi": 600}.
+    target_timeouts: dict[str, float] = field(default_factory=dict)
 
     @classmethod
     def from_environment(cls) -> "ServiceSettings":
+        data_dir = Path(
+            os.environ.get("OPENTALOS_EVAL_DATA_DIR", ".data/agent-eval")
+        )
+        saved = _read_saved_settings(data_dir)
+        raw_agent = os.environ.get("OPENTALOS_EVAL_MAX_CONCURRENCY")
+        raw_llm = os.environ.get("OPENTALOS_EVAL_LLM_CONCURRENCY")
+        agent_concurrency = (
+            int(raw_agent)
+            if raw_agent
+            else int(saved.get("agent_concurrency") or 2)
+        )
+        llm_concurrency = (
+            int(raw_llm)
+            if raw_llm
+            else int(saved.get("llm_concurrency") or 8)
+        )
         return cls(
             base_url=os.environ.get("OPENTALOS_BASE_URL", "http://127.0.0.1:8400"),
-            data_dir=Path(
-                os.environ.get("OPENTALOS_EVAL_DATA_DIR", ".data/agent-eval")
-            ),
-            max_concurrency=max(
-                1,
-                int(os.environ.get("OPENTALOS_EVAL_MAX_CONCURRENCY", "2")),
-            ),
-            llm_concurrency=max(
-                1,
-                int(os.environ.get("OPENTALOS_EVAL_LLM_CONCURRENCY", "8")),
-            ),
+            data_dir=data_dir,
+            max_concurrency=max(1, min(32, agent_concurrency)),
+            llm_concurrency=max(1, min(32, llm_concurrency)),
+            target_timeouts=_clean_timeouts(saved.get("target_timeouts")),
         )
+
+
+class ResizableLimiter:
+    """Async concurrency limiter whose capacity can change at runtime."""
+
+    def __init__(self, limit: int) -> None:
+        self._limit = max(1, limit)
+        self._in_use = 0
+        self._condition = asyncio.Condition()
+
+    @property
+    def limit(self) -> int:
+        return self._limit
+
+    async def set_limit(self, limit: int) -> None:
+        async with self._condition:
+            self._limit = max(1, limit)
+            self._condition.notify_all()
+
+    async def __aenter__(self) -> "ResizableLimiter":
+        async with self._condition:
+            await self._condition.wait_for(lambda: self._in_use < self._limit)
+            self._in_use += 1
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        async with self._condition:
+            self._in_use = max(0, self._in_use - 1)
+            self._condition.notify_all()
 
 
 class CreateEvaluationRunRequest(BaseModel):
@@ -85,6 +172,7 @@ class CapabilitiesResponse(BaseModel):
     inspect_available: bool
     max_concurrency: int
     llm_concurrency: int = 8
+    target_timeouts: dict[str, float] = Field(default_factory=dict)
     target_kinds: list[str] = Field(
         default_factory=lambda: ["opentalos", "external", "llm"]
     )
@@ -140,6 +228,12 @@ class OfficialScoreRequest(BaseModel):
     samples: int | None = Field(default=None, ge=1)
 
 
+class EvaluationSettingsRequest(BaseModel):
+    agent_concurrency: int | None = Field(default=None, ge=1, le=32)
+    llm_concurrency: int | None = Field(default=None, ge=1, le=32)
+    target_timeouts: dict[str, float | None] | None = None
+
+
 RunnerFactory = Callable[[OpenTalosClient], Any]
 LlmClientFactory = Callable[[EvaluationTarget], Any]
 
@@ -157,16 +251,28 @@ class EvaluationService:
         self.store = store or EvalServiceStore(settings.data_dir / "service.db")
         self.runner_factory = runner_factory
         self.llm_client_factory = llm_client_factory
-        self._semaphore = asyncio.Semaphore(settings.max_concurrency)
-        self._llm_semaphore = asyncio.Semaphore(settings.llm_concurrency)
+        self._semaphore = ResizableLimiter(settings.max_concurrency)
+        self._llm_semaphore = ResizableLimiter(settings.llm_concurrency)
         self._tasks: dict[str, asyncio.Task[None]] = {}
+
+    async def set_concurrency(
+        self,
+        *,
+        agent_concurrency: int | None = None,
+        llm_concurrency: int | None = None,
+    ) -> None:
+        if agent_concurrency is not None:
+            await self._semaphore.set_limit(agent_concurrency)
+        if llm_concurrency is not None:
+            await self._llm_semaphore.set_limit(llm_concurrency)
 
     def capabilities(self) -> CapabilitiesResponse:
         return CapabilitiesResponse(
             base_url=self.settings.base_url,
             inspect_available=importlib.util.find_spec("inspect_ai") is not None,
-            max_concurrency=self.settings.max_concurrency,
-            llm_concurrency=self.settings.llm_concurrency,
+            max_concurrency=self._semaphore.limit,
+            llm_concurrency=self._llm_semaphore.limit,
+            target_timeouts=dict(self.settings.target_timeouts),
         )
 
     def create_run(
@@ -349,7 +455,56 @@ def create_app(
 
     @app.get("/targets")
     async def targets() -> dict[str, Any]:
-        return {"targets": target_catalog()}
+        return {"targets": target_catalog(evaluation.settings.target_timeouts)}
+
+    @app.get("/settings")
+    async def get_settings() -> dict[str, Any]:
+        return {
+            "agent_concurrency": evaluation.settings.max_concurrency,
+            "llm_concurrency": evaluation.settings.llm_concurrency,
+            "target_timeouts": evaluation.settings.target_timeouts,
+        }
+
+    @app.put("/settings")
+    async def update_settings(request: EvaluationSettingsRequest) -> dict[str, Any]:
+        current = evaluation.settings
+        agent_concurrency = (
+            request.agent_concurrency
+            if request.agent_concurrency is not None
+            else current.max_concurrency
+        )
+        llm_concurrency = (
+            request.llm_concurrency
+            if request.llm_concurrency is not None
+            else current.llm_concurrency
+        )
+        timeouts = dict(current.target_timeouts)
+        if request.target_timeouts is not None:
+            for target_id, raw_seconds in request.target_timeouts.items():
+                if not target_id or len(target_id) > 80:
+                    raise HTTPException(422, "invalid target id for timeout")
+                if raw_seconds is None:
+                    timeouts.pop(target_id, None)
+                    continue
+                if not 0 < float(raw_seconds) <= 3600:
+                    raise HTTPException(422, "timeout must be between 1 and 3600 seconds")
+                timeouts[target_id] = float(raw_seconds)
+        await evaluation.set_concurrency(
+            agent_concurrency=agent_concurrency,
+            llm_concurrency=llm_concurrency,
+        )
+        evaluation.settings = replace(
+            current,
+            max_concurrency=agent_concurrency,
+            llm_concurrency=llm_concurrency,
+            target_timeouts=timeouts,
+        )
+        _save_service_settings(evaluation.settings)
+        return {
+            "agent_concurrency": agent_concurrency,
+            "llm_concurrency": llm_concurrency,
+            "target_timeouts": timeouts,
+        }
 
     @app.get("/benchmarks")
     async def list_benchmarks() -> dict[str, Any]:

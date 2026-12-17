@@ -108,24 +108,38 @@ def _pi_model_args() -> list[str]:
     return []
 
 
-def _preset_timeout(target_id: str) -> float | None:
+def _preset_timeout(
+    target_id: str,
+    overrides: Mapping[str, float] | None = None,
+) -> float | None:
     """Optional per-preset budget, e.g. ``AGENTEVAL_EXTERNAL_PI_TIMEOUT=900``.
 
     Unset means "use the task budget (level-aware for GAIA)", so a slow CLI
     agent is never compared against a hard-coded guess about its speed.
+    Saved UI overrides apply when no explicit environment override is set.
     """
     env_name = f"AGENTEVAL_EXTERNAL_{target_id.upper().replace('-', '_')}_TIMEOUT"
     raw = os.environ.get(env_name, "").strip()
-    if not raw:
-        return None
-    try:
-        seconds = float(raw)
-    except ValueError:
-        return None
-    return seconds if 0 < seconds <= 3600 else None
+    if raw:
+        try:
+            seconds = float(raw)
+        except ValueError:
+            seconds = 0.0
+        if 0 < seconds <= 3600:
+            return seconds
+    if overrides and target_id in overrides:
+        try:
+            seconds = float(overrides[target_id])
+        except (TypeError, ValueError):
+            return None
+        if 0 < seconds <= 3600:
+            return seconds
+    return None
 
 
-def target_catalog() -> list[dict[str, Any]]:
+def target_catalog(
+    timeout_overrides: Mapping[str, float] | None = None,
+) -> list[dict[str, Any]]:
     targets: list[dict[str, Any]] = [
         {
             "kind": "opentalos",
@@ -150,7 +164,7 @@ def target_catalog() -> list[dict[str, Any]]:
                 "command": command,
                 "env_name": env_name,
                 "agent_id": target_id,
-                "timeout_seconds": _preset_timeout(target_id),
+                "timeout_seconds": _preset_timeout(target_id, timeout_overrides),
             }
         )
     targets.extend(llm_target_presets())

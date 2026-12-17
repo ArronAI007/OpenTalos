@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -927,3 +928,87 @@ async def test_dataset_download_skips_existing_tasks_unless_forced(
     assert calls == ["gsm8k"]
 
     await service.aclose()
+
+
+async def test_settings_endpoint_updates_concurrency_and_target_timeout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data_dir = tmp_path / "data"
+    settings = ServiceSettings(
+        base_url="http://opentalos.test",
+        data_dir=data_dir,
+        max_concurrency=2,
+        llm_concurrency=8,
+    )
+    service = EvaluationService(
+        settings,
+        store=EvalServiceStore(data_dir / "service.db"),
+    )
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        updated = await http.put(
+            "/settings",
+            json={
+                "agent_concurrency": 4,
+                "llm_concurrency": 6,
+                "target_timeouts": {"pi": 600},
+            },
+        )
+        capabilities = await http.get("/capabilities")
+        targets = await http.get("/targets")
+        bad = await http.put("/settings", json={"target_timeouts": {"pi": 9999}})
+
+    assert updated.status_code == 200
+    assert updated.json()["agent_concurrency"] == 4
+    assert updated.json()["llm_concurrency"] == 6
+    assert updated.json()["target_timeouts"] == {"pi": 600.0}
+    caps = capabilities.json()
+    assert caps["max_concurrency"] == 4
+    assert caps["llm_concurrency"] == 6
+    assert caps["target_timeouts"] == {"pi": 600.0}
+    pi_target = next(
+        target for target in targets.json()["targets"] if target["target_id"] == "pi"
+    )
+    assert pi_target["timeout_seconds"] == 600.0
+    assert bad.status_code == 422
+
+    persist = data_dir / "settings.json"
+    assert persist.is_file()
+
+    monkeypatch.setenv("OPENTALOS_EVAL_DATA_DIR", str(data_dir))
+    monkeypatch.delenv("OPENTALOS_EVAL_MAX_CONCURRENCY", raising=False)
+    monkeypatch.delenv("OPENTALOS_EVAL_LLM_CONCURRENCY", raising=False)
+    monkeypatch.delenv("AGENTEVAL_EXTERNAL_PI_TIMEOUT", raising=False)
+    restored = ServiceSettings.from_environment()
+    assert restored.max_concurrency == 4
+    assert restored.llm_concurrency == 6
+    assert restored.target_timeouts == {"pi": 600.0}
+
+    await service.aclose()
+
+
+async def test_resizable_limiter_wakes_waiters_when_capacity_increases() -> None:
+    from agenteval.service import ResizableLimiter
+
+    limiter = ResizableLimiter(1)
+    started: list[str] = []
+    gate = asyncio.Event()
+
+    async def worker(name: str) -> None:
+        async with limiter:
+            started.append(name)
+            await gate.wait()
+
+    first = asyncio.create_task(worker("a"))
+    await asyncio.sleep(0.05)
+    second = asyncio.create_task(worker("b"))
+    await asyncio.sleep(0.05)
+    assert started == ["a"]
+    await limiter.set_limit(2)
+    await asyncio.sleep(0.05)
+    assert started == ["a", "b"]
+    gate.set()
+    await asyncio.gather(first, second)

@@ -21,6 +21,7 @@ import {
   listAgentEvalRuns,
   listAgentEvalTasks,
   listAgentEvalTargets,
+  updateAgentEvalSettings,
   type AgentEvalBenchmark,
   type AgentEvalCapabilities,
   type AgentEvalFailure,
@@ -395,6 +396,11 @@ function EvaluationCenterPage({
   const [busy, setBusy] = useState(false);
   const [downloadBusy, setDownloadBusy] = useState(false);
   const [evalRunBusy, setEvalRunBusy] = useState(false);
+  const [agentConcurrency, setAgentConcurrency] = useState<number | null>(null);
+  const [settingsBusy, setSettingsBusy] = useState(false);
+  const [targetTimeoutDrafts, setTargetTimeoutDrafts] = useState<
+    Record<string, string>
+  >({});
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -433,6 +439,20 @@ function EvaluationCenterPage({
   useEffect(() => {
     if (limit.trim()) writeStoredString(EVAL_LIMIT_STORAGE_KEY, limit.trim());
   }, [limit]);
+
+  useEffect(() => {
+    let active = true;
+    void getAgentEvalCapabilities()
+      .then((caps) => {
+        if (active) setAgentConcurrency(caps.max_concurrency);
+      })
+      .catch(() => {
+        // The select stays disabled until capabilities load.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const refreshBenchmarks = useCallback(async (force = false) => {
     const [allBenchmarks, allTargets] = await Promise.all([
@@ -882,6 +902,68 @@ function EvaluationCenterPage({
     }
   };
 
+  const changeAgentConcurrency = async (next: number) => {
+    setSettingsBusy(true);
+    setError(null);
+    try {
+      const saved = await updateAgentEvalSettings({
+        agent_concurrency: next,
+      });
+      setAgentConcurrency(saved.agent_concurrency);
+      setNotice(`Agent 并发已设为 ${saved.agent_concurrency}`);
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "Agent 并发设置失败"
+      );
+    } finally {
+      setSettingsBusy(false);
+    }
+  };
+
+  const saveTargetTimeout = async (targetId: string) => {
+    const raw = (targetTimeoutDrafts[targetId] ?? "").trim();
+    let value: number | null = null;
+    if (raw !== "") {
+      const parsed = Number(raw);
+      if (!Number.isFinite(parsed) || parsed < 1 || parsed > 3600) {
+        setError("每题超时需在 1–3600 秒之间");
+        return;
+      }
+      value = Math.round(parsed);
+    }
+    setSettingsBusy(true);
+    setError(null);
+    try {
+      const saved = await updateAgentEvalSettings({
+        target_timeouts: { [targetId]: value },
+      });
+      const savedTimeout = saved.target_timeouts?.[targetId] ?? null;
+      setTargets((current) =>
+        current.map((target) =>
+          target.kind === "external" && target.target_id === targetId
+            ? { ...target, timeout_seconds: savedTimeout }
+            : target
+        )
+      );
+      setTargetTimeoutDrafts((current) => {
+        const next = { ...current };
+        delete next[targetId];
+        return next;
+      });
+      setNotice(
+        savedTimeout
+          ? `${targetId} 每题超时已设为 ${savedTimeout}s`
+          : `${targetId} 每题超时已恢复任务默认`
+      );
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "超时设置失败"
+      );
+    } finally {
+      setSettingsBusy(false);
+    }
+  };
+
   const openFailureSamples = async (
     row: AgentEvalMatrixRow,
     target: AgentEvalMatrixTarget
@@ -1308,46 +1390,107 @@ function EvaluationCenterPage({
         </div>
 
         <div className="rounded-xl border border-border bg-surface p-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-medium">2. 选择 Agent</h2>
-            <span className="text-xs text-text-secondary">
-              已选 {selectedTargets.length}
-            </span>
+            <div className="flex items-center gap-2 text-xs text-text-secondary">
+              <label className="flex items-center gap-1">
+                Agent 并发
+                <select
+                  value={agentConcurrency ?? ""}
+                  disabled={settingsBusy || agentConcurrency === null}
+                  onChange={(event) =>
+                    void changeAgentConcurrency(Number(event.target.value))
+                  }
+                  className="rounded-lg border border-border bg-sidebar px-2 py-1 text-text"
+                >
+                  {Array.from(
+                    new Set([
+                      1, 2, 3, 4, 6, 8, 12, agentConcurrency ?? 2,
+                    ])
+                  )
+                    .sort((a, b) => a - b)
+                    .map((value) => (
+                      <option key={value} value={String(value)}>
+                        {value}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <span>已选 {selectedTargets.length}</span>
+            </div>
           </div>
           <div className="mt-3 space-y-2">
             {targets.map((target) => {
               const key = `${target.kind}:${target.target_id}:${target.agent_id ?? ""}`;
               return (
-                <label
+                <div
                   key={key}
-                  className={`flex items-center gap-3 rounded-lg border border-border p-3 text-sm ${
+                  className={`rounded-lg border border-border text-sm ${
                     target.available ? "" : "opacity-55"
                   }`}
                 >
-                  <input
-                    type="checkbox"
-                    checked={selectedTargetKeys.has(key)}
-                    disabled={!target.available}
-                    onChange={() =>
-                      setSelectedTargetKeys((current) => {
-                        const next = new Set(current);
-                        if (next.has(key)) next.delete(key);
-                        else next.add(key);
-                        return next;
-                      })
-                    }
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium">{target.label}</span>
-                    <span className="block text-xs text-text-secondary">
-                      {target.kind === "opentalos"
-                        ? "OpenTalos 原生 Agent"
-                        : target.available
-                          ? `外部 Agent · ${target.target_id}`
-                          : `配置 ${target.env_name ?? "外部命令"} 后可用`}
+                  <label className="flex items-center gap-3 p-3">
+                    <input
+                      type="checkbox"
+                      checked={selectedTargetKeys.has(key)}
+                      disabled={!target.available}
+                      onChange={() =>
+                        setSelectedTargetKeys((current) => {
+                          const next = new Set(current);
+                          if (next.has(key)) next.delete(key);
+                          else next.add(key);
+                          return next;
+                        })
+                      }
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium">{target.label}</span>
+                      <span className="block text-xs text-text-secondary">
+                        {target.kind === "opentalos"
+                          ? "OpenTalos 原生 Agent"
+                          : target.available
+                            ? `外部 Agent · ${target.target_id}`
+                            : `配置 ${target.env_name ?? "外部命令"} 后可用`}
+                      </span>
                     </span>
-                  </span>
-                </label>
+                  </label>
+                  {target.kind === "external" && (
+                    <div className="flex flex-wrap items-center gap-1.5 border-t border-border px-3 py-2 text-[11px] text-text-secondary">
+                      <span>每题超时</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={3600}
+                        placeholder="任务默认"
+                        value={
+                          targetTimeoutDrafts[target.target_id] ??
+                          (typeof target.timeout_seconds === "number"
+                            ? String(target.timeout_seconds)
+                            : "")
+                        }
+                        onChange={(event) =>
+                          setTargetTimeoutDrafts((current) => ({
+                            ...current,
+                            [target.target_id]: event.target.value,
+                          }))
+                        }
+                        aria-label={`${target.label} 每题超时秒数`}
+                        className="w-20 rounded border border-border bg-surface px-1.5 py-0.5 text-text"
+                      />
+                      <span>秒</span>
+                      <button
+                        type="button"
+                        disabled={settingsBusy || !target.available}
+                        onClick={() =>
+                          void saveTargetTimeout(target.target_id)
+                        }
+                        className="rounded border border-border px-1.5 py-0.5 hover:bg-sidebar disabled:opacity-50"
+                      >
+                        保存
+                      </button>
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>
