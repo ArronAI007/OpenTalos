@@ -250,6 +250,20 @@ export function LlmEvaluationCenter() {
     [runs]
   );
   const activeCount = activeRuns.length;
+  const benchmarkNames = useMemo(
+    () => new Map((benchmarks ?? []).map((item) => [item.id, item.name])),
+    [benchmarks]
+  );
+  const activeRunGroups = useMemo(() => {
+    const active = new Set<string>();
+    const running = new Set<string>();
+    for (const run of activeRuns) {
+      if (!run.benchmark_id) continue;
+      active.add(run.benchmark_id);
+      if (run.status === "running") running.add(run.benchmark_id);
+    }
+    return { active: Array.from(active), running };
+  }, [activeRuns]);
 
   useEffect(() => {
     if (activeCount === 0) return;
@@ -306,6 +320,36 @@ export function LlmEvaluationCenter() {
     () => checkedBenchmarks.filter((item) => !item.installed),
     [checkedBenchmarks]
   );
+  const evaluatingNames = useMemo(() => {
+    if (activeRunGroups.active.length === 0) {
+      return runBusy ? runBenchmarks.map((item) => item.name) : [];
+    }
+    const ids =
+      activeRunGroups.running.size > 0
+        ? activeRunGroups.active.filter((id) =>
+            activeRunGroups.running.has(id)
+          )
+        : activeRunGroups.active;
+    return ids.map((id) => benchmarkNames.get(id) ?? id);
+  }, [activeRunGroups, benchmarkNames, runBusy, runBenchmarks]);
+  const pendingEvaluationNames = useMemo(() => {
+    const pending =
+      activeRunGroups.running.size > 0
+        ? activeRunGroups.active.filter(
+            (id) => !activeRunGroups.running.has(id)
+          )
+        : [];
+    if (runBusy) {
+      const activeSet = new Set(activeRunGroups.active);
+      for (const item of runBenchmarks) {
+        if (!activeSet.has(item.id)) pending.push(item.id);
+      }
+    }
+    return Array.from(new Set(pending)).map(
+      (id) => benchmarkNames.get(id) ?? id
+    );
+  }, [activeRunGroups, benchmarkNames, runBusy, runBenchmarks]);
+
 
   const matrixSplit = useMemo(
     () => matrixTargetsBySource(matrix?.targets ?? []),
@@ -479,10 +523,10 @@ export function LlmEvaluationCenter() {
         );
         createdRuns.push(...created.runs);
         taskTotal += created.task_count;
+        setRuns((current) => [...created.runs, ...current]);
       }
       inFlightIdsRef.current = new Set(createdRuns.map((run) => run.id));
       invalidateEvalCache({ matrix: true, leaderboards: true });
-      setRuns((current) => [...createdRuns, ...current]);
       const skippedNote =
         uninstalledChecked.length > 0
           ? `（已跳过未导入的数据集：${uninstalledChecked
@@ -942,22 +986,40 @@ export function LlmEvaluationCenter() {
             type="button"
             disabled={
               runBusy ||
+              activeCount > 0 ||
               runBenchmarks.length === 0 ||
               selectedTargets.length === 0
             }
             onClick={() => void handleRun()}
             className="mt-3 w-full rounded-lg bg-text px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
           >
-            {runBusy ? "提交中…" : "运行评估"}
+            {runBusy || activeCount > 0 ? "评估中" : "运行评估"}
           </button>
           <p className="mt-2 text-[11px] leading-relaxed text-text-secondary">
             运行后会实际调用所选大模型作答，并按各 Benchmark
             的判分逻辑（精确匹配、数值/数学等价、pass@k 等）计算你自己的分数；官方公开成绩仅作参考。
           </p>
-          {activeCount > 0 && (
-            <p className="mt-3 rounded-lg border border-border bg-sidebar/50 px-3 py-2 text-xs text-text-secondary">
-              正在评估 {activeCount} 条运行；完成后分数矩阵会自动刷新。
-            </p>
+          {(activeCount > 0 || runBusy) && (
+            <div className="mt-3 space-y-1 rounded-lg border border-border bg-sidebar/50 px-3 py-2 text-xs text-text-secondary">
+              <p>
+                正在评估：
+                <span className="font-medium text-text">
+                  {evaluatingNames.length > 0
+                    ? evaluatingNames.join("、")
+                    : "—"}
+                </span>
+                {activeCount > 0 ? `（${activeCount} 条运行）` : ""}
+              </p>
+              <p>
+                未评估：
+                <span className="font-medium text-text">
+                  {pendingEvaluationNames.length > 0
+                    ? pendingEvaluationNames.join("、")
+                    : "无"}
+                </span>
+              </p>
+              <p>完成后分数矩阵会自动刷新。</p>
+            </div>
           )}
         </div>
       </div>
