@@ -428,7 +428,7 @@ export function LlmEvaluationCenter() {
     if (runBenchmarks.length === 0) {
       setError(
         uninstalledChecked.length > 0
-          ? "勾选的 Benchmark 尚未导入数据集，请先点击“导入公开数据集”或“手动导入数据集”后再运行评估"
+          ? "勾选的 Benchmark 尚未导入数据集，请先在左侧导入数据集（公开数据集或手动导入）后再运行评估"
           : "请至少勾选一个已导入数据的 Benchmark"
       );
       return;
@@ -635,7 +635,9 @@ export function LlmEvaluationCenter() {
                 <span className="shrink-0 text-xs text-text-secondary">
                   {benchmark.installed
                     ? `${benchmark.task_count} 个任务`
-                    : "待导入"}
+                    : benchmark.remote_dataset
+                      ? "待导入"
+                      : "需手动导入"}
                 </span>
               </div>
             ))}
@@ -654,24 +656,32 @@ export function LlmEvaluationCenter() {
                 >
                   官方来源
                 </Link>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleImport(false)}
-                  className="rounded-lg border border-border px-3 py-1.5 disabled:opacity-50"
-                >
-                  {busy ? "处理中…" : "导入公开数据集"}
-                </button>
-                {selectedBenchmark.installed && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleImport(true)}
-                    title="忽略本地已有数据，重新从官方源下载并覆盖任务集"
-                    className="rounded-lg border border-border px-3 py-1.5 disabled:opacity-50"
-                  >
-                    重新下载
-                  </button>
+                {selectedBenchmark.remote_dataset ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleImport(false)}
+                      className="rounded-lg border border-border px-3 py-1.5 disabled:opacity-50"
+                    >
+                      {busy ? "处理中…" : "导入公开数据集"}
+                    </button>
+                    {selectedBenchmark.installed && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleImport(true)}
+                        title="忽略本地已有数据，重新从官方源下载并覆盖任务集"
+                        className="rounded-lg border border-border px-3 py-1.5 disabled:opacity-50"
+                      >
+                        重新下载
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-text-secondary">
+                    无公开数据源，请使用“手动导入数据集”或“导入官方成绩”
+                  </span>
                 )}
                 <label
                   className={`cursor-pointer rounded-lg border border-border px-3 py-1.5 ${
@@ -922,7 +932,7 @@ export function LlmEvaluationCenter() {
             <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
               未导入数据集（不会参与运行评估）：
               {uninstalledChecked.map((item) => item.name).join("、")}
-              ；请先在左侧点击“导入公开数据集”或“手动导入数据集”。
+              ；请先在左侧导入数据集（公开数据集或手动导入）。
             </p>
           )}
           <button

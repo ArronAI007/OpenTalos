@@ -1080,7 +1080,11 @@ function EvaluationCenterPage({
                       </span>
                     </span>
                     <span className="shrink-0 text-xs text-text-secondary">
-                      {benchmark.installed ? `${benchmark.task_count} 个任务` : "待导入"}
+                      {benchmark.installed
+                        ? `${benchmark.task_count} 个任务`
+                        : benchmark.remote_dataset
+                          ? "待导入"
+                          : "需手动导入"}
                     </span>
                   </div>
                 ))}
