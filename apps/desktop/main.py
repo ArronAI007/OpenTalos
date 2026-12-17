@@ -2,6 +2,26 @@
 
 from __future__ import annotations
 
+import sys
+
+# Isolated candidate-code execution for HumanEval grading in packaged builds.
+# Keep this branch before the heavyweight desktop imports so each subprocess
+# starts quickly and never touches the GUI or service state.
+if len(sys.argv) >= 3 and sys.argv[1] == "--internal-python-script":
+    import runpy
+    from pathlib import Path
+
+    _script = Path(sys.argv[2])
+    sys.argv = [str(_script)]
+    try:
+        runpy.run_path(str(_script), run_name="__main__")
+    except SystemExit as _exit:
+        _code = _exit.code
+        raise SystemExit(
+            _code if isinstance(_code, int) else (0 if _code is None else 1)
+        ) from None
+    raise SystemExit(0)
+
 import argparse
 import importlib
 import os

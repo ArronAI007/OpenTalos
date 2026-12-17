@@ -262,9 +262,16 @@ def _grade_code(task: EvalTask, reply: str, workspace_root: Path | None) -> bool
         "HOME": str(workspace_root),
         "PYTHONIOENCODING": "utf-8",
     }
+    if getattr(sys, "frozen", False):
+        # Packaged desktop builds have no standalone python executable:
+        # sys.executable is the OpenTalos bundle binary, which exposes an
+        # internal script-runner mode for isolated candidate execution.
+        command = [sys.executable, "--internal-python-script", str(script)]
+    else:
+        command = [sys.executable, "-I", str(script)]
     try:
         completed = subprocess.run(
-            [sys.executable, "-I", str(script)],
+            command,
             cwd=str(workspace_root),
             env=environment,
             stdout=subprocess.DEVNULL,

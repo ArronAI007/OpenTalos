@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -1101,3 +1102,29 @@ async def test_llm_concurrency_is_configurable_and_separate(
     assert all(result["status"] == "completed" for result in results)
 
     await service.aclose()
+
+
+def test_code_grader_uses_bundled_runner_when_frozen(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    task = _code_task()
+    good = "def add(a: int, b: int) -> int:\n    return a + b\n"
+    calls: list[list[str]] = []
+
+    class Completed:
+        returncode = 0
+
+    def fake_run(command, **kwargs):
+        calls.append(list(command))
+        return Completed()
+
+    monkeypatch.setattr("agenteval.grading.subprocess.run", fake_run)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    try:
+        assert grade_answer(task, good, workspace_root=tmp_path) is True
+    finally:
+        monkeypatch.delattr(sys, "frozen", raising=False)
+    assert calls
+    assert calls[0][:2] == [sys.executable, "--internal-python-script"]
+    assert calls[0][2].endswith("candidate.py")
