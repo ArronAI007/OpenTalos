@@ -46,7 +46,7 @@ import { ErrorState } from "@/components/ui/ErrorState";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { TrashIcon } from "@/components/ui/icons";
 import { DatasetHelp } from "./dataset-help";
-import { EvalTabs } from "./eval-tabs";
+import { EvalTabs, resolveEvalView } from "./eval-tabs";
 import { LlmEvaluationCenter } from "./llm-eval";
 import { ScoreMatrix } from "./score-matrix";
 import {
@@ -357,8 +357,8 @@ function Metric({
 }
 
 function EvalScope() {
-  const scope = useSearchParams().get("scope");
-  if (scope === "agentrl") {
+  const view = resolveEvalView(useSearchParams().get("scope"));
+  if (view === "agentrl") {
     return (
       <div>
         <div className="px-6 pt-6">
@@ -368,13 +368,13 @@ function EvalScope() {
       </div>
     );
   }
-  if (scope === "llm") {
+  if (view === "llm") {
     return <LlmEvaluationCenter />;
   }
-  if (scope === "custom") {
+  if (view === "custom") {
     return <EvaluationCenterPage mode="custom" />;
   }
-  if (scope === "advanced") {
+  if (view === "advanced") {
     return <GeneralEvalPage />;
   }
   return <EvaluationCenterPage mode="benchmark" />;
@@ -461,7 +461,7 @@ function EvaluationCenterPage({
       cachedEvalTargets(force),
     ]);
     // Agent evaluation pages list Agent suites and Agent targets only; the
-    // pure-LLM suites/targets live on /eval?scope=llm.
+    // pure-LLM suites/targets live on /eval (default view).
     const nextBenchmarks = allBenchmarks.filter(
       (item) => !item.target_kinds.includes("llm")
     );
