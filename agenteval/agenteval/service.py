@@ -460,8 +460,11 @@ def create_app(
         targets: dict[str, dict[str, Any]] = {}
         for listing in benchmarks.list():
             is_llm = "llm" in listing.target_kinds
-            model_suite = is_llm or listing.model_leaderboard
-            if scope == "llm" and not model_suite:
+            # Keep each tab's benchmark rows aligned with its own dataset list:
+            # 大模型评估 only includes pure-LLM benchmarks (both local and
+            # official cells); Agent 评估 includes agent/harness suites and
+            # their official published scores.
+            if scope == "llm" and not is_llm:
                 continue
             if scope == "agent" and is_llm:
                 continue
@@ -470,13 +473,6 @@ def create_app(
             for entry in entries:
                 score = entry.get("score")
                 if score is None:
-                    continue
-                # Model-release suites show their published official scores on
-                # the 大模型评估 tab; their local agent runs stay on Agent 评估.
-                is_official = entry.get("source") == "official"
-                if scope == "llm" and listing.model_leaderboard and not is_official:
-                    continue
-                if scope == "agent" and listing.model_leaderboard and is_official:
                     continue
                 target = entry.get("target") if isinstance(entry.get("target"), dict) else {}
                 if entry.get("source") == "official":

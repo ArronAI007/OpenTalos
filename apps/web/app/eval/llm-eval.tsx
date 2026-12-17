@@ -43,10 +43,7 @@ import {
   peekEvalTargets,
 } from "@/lib/eval-cache";
 import { isActiveRun } from "@/lib/eval-runs";
-import {
-  matrixRowsWithCells,
-  matrixTargetsBySource,
-} from "@/lib/eval-matrix";
+import { matrixTargetsBySource } from "@/lib/eval-matrix";
 import { DatasetHelp } from "./dataset-help";
 import { EvalTabs } from "./eval-tabs";
 import { ScoreMatrix } from "./score-matrix";
@@ -365,25 +362,22 @@ export function LlmEvaluationCenter() {
     [matrix]
   );
   const officialTargets = matrixSplit.official;
-  const officialRows = useMemo(
-    () => matrixRowsWithCells(matrix?.benchmarks ?? [], officialTargets),
-    [matrix, officialTargets]
-  );
   const localTargetsFromApi = useMemo(
     () => matrixSplit.local.filter((target) => target.kind === "llm"),
     [matrixSplit.local]
   );
-  const localRowsFromApi = useMemo(
-    () => matrixRowsWithCells(matrix?.benchmarks ?? [], localTargetsFromApi),
-    [matrix, localTargetsFromApi]
-  );
-  const localRows = useMemo(() => {
-    // The grid is defined by the selection: every checked benchmark is a row
-    // even before it has been run (empty cells show — until results arrive).
-    if (checkedBenchmarks.length === 0) return localRowsFromApi;
+  // Both the local and official tables use the exact same benchmark rows as
+  // the checked benchmark dataset list, so official and self-run scores can be
+  // compared row by row.
+  const visibleRows = useMemo(() => {
+    if (checkedBenchmarks.length === 0) {
+      return matrix?.benchmarks ?? [];
+    }
     const ids = new Set(checkedBenchmarks.map((item) => item.id));
     return (matrix?.benchmarks ?? []).filter((row) => ids.has(row.id));
-  }, [checkedBenchmarks, localRowsFromApi, matrix]);
+  }, [checkedBenchmarks, matrix]);
+  const localRows = visibleRows;
+  const officialRows = visibleRows;
   const localMatrixTargets = useMemo(() => {
     if (selectedTargets.length > 0) {
       return selectedTargets.map((target) => ({
@@ -1111,7 +1105,7 @@ export function LlmEvaluationCenter() {
             selectedBenchmarkId={selectedBenchmarkId}
             onSelectBenchmark={setSelectedBenchmarkId}
             emptyTitle="暂无官方成绩"
-            emptyHint="导入官方成绩 JSON（或从公开榜单导入）后，这里会显示各模型在官方评测口径下的参考分数。"
+            emptyHint="当前勾选的 Benchmark 暂无官方公开成绩；在左侧选择对应 Benchmark 并导入官方成绩 JSON 后，会按相同 Benchmark 行对齐显示，便于与本地结果对比。"
           />
         </details>
       </div>

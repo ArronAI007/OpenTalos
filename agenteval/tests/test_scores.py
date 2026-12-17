@@ -579,6 +579,15 @@ async def test_score_matrix_puts_each_benchmark_on_its_own_rule(
                 ],
             },
         )
+        await http.post(
+            "/benchmarks/mmlu/official-scores",
+            json={
+                "target_id": "mmlu-reference",
+                "label": "MMLU Reference",
+                "score": 82.5,
+                "samples": 14042,
+            },
+        )
         agent = await http.get("/benchmarks/matrix", params={"scope": "agent"})
         llm = await http.get("/benchmarks/matrix", params={"scope": "llm"})
 
@@ -587,11 +596,26 @@ async def test_score_matrix_puts_each_benchmark_on_its_own_rule(
     rows = {row["id"]: row for row in payload["benchmarks"]}
     target_keys = [column["key"] for column in payload["targets"]]
     assert "opentalos:opentalos:" in target_keys
-    # Model-release official scores belong to the 大模型评估 matrix, not Agent.
-    assert "official:k3.1-pro" not in target_keys
-    assert "official:deepseek-v4.1" not in target_keys
+    # Agent/harness official scores stay on the Agent matrix (same benchmark
+    # rows as the Agent benchmark list).
+    assert "official:k3.1-pro" in target_keys
+    assert "official:deepseek-v4.1" in target_keys
+    assert "official:mmlu-reference" not in target_keys
     assert rows["terminal-bench"]["model_leaderboard"] is True
-    assert rows["terminal-bench"]["cells"] == {}
+    tb_cell = rows["terminal-bench"]["cells"]["official:k3.1-pro"]
+    assert tb_cell["score"] == 68.2
+    assert tb_cell["samples"] == 66
+    assert tb_cell["source"] == "official"
+    assert tb_cell["avg_latency_ms"] is None
+    assert tb_cell["total_tokens"] is None
+    assert rows["terminal-bench"]["metric"] == "Acc"
+    assert "opentalos:opentalos:" not in rows["terminal-bench"]["cells"]
+
+    sweep_cell = rows["swe-sweep"]["cells"]["official:deepseek-v4.1"]
+    assert sweep_cell["score"] == round(17 / 55 * 100, 2)
+    assert sweep_cell["samples"] == 55
+    assert rows["swe-sweep"]["metric"] == "Bug resolved"
+    assert rows["swe-sweep"]["score_rule"] == "micro_average"
 
     gaia_cell = rows["gaia"]["cells"]["opentalos:opentalos:"]
     assert gaia_cell["score"] == 100.0
@@ -605,25 +629,19 @@ async def test_score_matrix_puts_each_benchmark_on_its_own_rule(
     llm_payload = llm.json()
     llm_rows = {row["id"]: row for row in llm_payload["benchmarks"]}
     llm_target_keys = [column["key"] for column in llm_payload["targets"]]
-    assert "official:k3.1-pro" in llm_target_keys
-    assert "official:deepseek-v4.1" in llm_target_keys
+    # The LLM matrix only contains pure-LLM benchmark rows and their official
+    # cells, aligned row-for-row with the benchmark dataset list.
+    assert "official:mmlu-reference" in llm_target_keys
+    assert "official:k3.1-pro" not in llm_target_keys
+    assert "official:deepseek-v4.1" not in llm_target_keys
     assert "mmlu" in llm_rows
+    assert "terminal-bench" not in llm_rows
+    assert "swe-sweep" not in llm_rows
     assert "gaia" not in llm_rows
-    # Model-release suites appear in the 大模型 matrix with official cells only.
-    tb_cell = llm_rows["terminal-bench"]["cells"]["official:k3.1-pro"]
-    assert tb_cell["score"] == 68.2
-    assert tb_cell["samples"] == 66
-    assert tb_cell["source"] == "official"
-    assert tb_cell["avg_latency_ms"] is None
-    assert tb_cell["total_tokens"] is None
-    assert llm_rows["terminal-bench"]["metric"] == "Acc"
-    assert llm_rows["terminal-bench"]["model_leaderboard"] is True
-
-    sweep_cell = llm_rows["swe-sweep"]["cells"]["official:deepseek-v4.1"]
-    assert sweep_cell["score"] == round(17 / 55 * 100, 2)
-    assert sweep_cell["samples"] == 55
-    assert llm_rows["swe-sweep"]["metric"] == "Bug resolved"
-    assert llm_rows["swe-sweep"]["score_rule"] == "micro_average"
+    mmlu_cell = llm_rows["mmlu"]["cells"]["official:mmlu-reference"]
+    assert mmlu_cell["score"] == 82.5
+    assert mmlu_cell["samples"] == 14042
+    assert mmlu_cell["source"] == "official"
 
     await service.aclose()
 
