@@ -418,20 +418,6 @@ STANDARD_BENCHMARKS: tuple[BenchmarkSpec, ...] = (
         score_method="数学等价判分（boxed/规范化/有理数）",
         target_kinds=["llm"],
     ),
-    BenchmarkSpec(
-        id="thu-researchmath",
-        name="THU-ResearchMath",
-        category="math",
-        description="清华大学 65 道研究级数学问题私有测试集；短答案数学等价判分。",
-        source_url="https://huggingface.co/datasets?search=ResearchMath",
-        official_variants=["65-question private set"],
-        environment="单轮纯文本 API 调用，无工具、无工作区。",
-        scoring="准确率：答对题数 / 总题数 × 100（数学等价判分，65 题步长约 1.54 分）。",
-        install_hint="官方 65 题集为私有测试集，不提供公开下载：请手动导入题目行（JSON/JSONL：{question, answer}）或归一化 EvalTask JSONL。",
-        metric="Acc",
-        target_kinds=["llm"],
-        score_method="数学等价判分（boxed/分数/数值）",
-    ),
 )
 
 

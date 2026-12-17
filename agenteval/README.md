@@ -163,7 +163,6 @@ Pure-LLM suites (targets: `llm` only):
 - WinoGrande
 - HumanEval
 - MATH-500
-- THU-ResearchMath
 
 The catalog records official sources, variants, execution environments, scoring
 methods and adapter metadata. Official corpora and containers are not copied
@@ -207,7 +206,6 @@ that one benchmark from its primary source into its task set:
 | HumanEval | HF `openai/openai_humaneval` (split `test`) | 164 | `scored` |
 | MATH-500 | HF `HuggingFaceH4/MATH-500` (split `test`) | 500 | `scored` |
 | OSWorld V2.1 | 任务类位于 gated HF `xlangai/osworld_v2_tasks@osworld-v2.1`（108 题）；手动导入 | 108 | `record` |
-| THU-ResearchMath | 私有 65 题测试集（无公开下载）；手动导入 `{question, answer}` 行 | 65 | `scored` |
 
 Repository sources use a sparse `git` checkout with gitignore-style patterns, so
 only the task files are fetched (no model weights, images or VM bundles). The
@@ -471,7 +469,7 @@ fraction. Each benchmark declares `metric` and `score_rule`:
 | SWE-sweep / SWE-bench | `Bug resolved` / `% Resolved` | `micro_average` (SWE-sweep: `Σ bugs_resolved / Σ bugs_total × 100`, weights from `n_subtasks`) or reported official % resolved |
 | MMLU / MMLU-Pro | `Acc` | 5-shot choice exact match (`dev` / `validation` demo rows per subject prepended to each prompt) |
 | GSM8K | `Acc` | numeric exact match (final number after `####`) |
-| MATH-500 / THU-ResearchMath | `Acc` | math equivalence: `\boxed{}` / inline math / last number, LaTeX normalization, exact rational comparison |
+| MATH-500 | `Acc` | math equivalence: `\boxed{}` / inline math / last number, LaTeX normalization, exact rational comparison |
 | HellaSwag / ARC-Challenge / WinoGrande | `Acc` | choice option exact match |
 | TruthfulQA | `Acc` | MC1 single-choice accuracy (official True%×Informative% needs an LLM judge → use official scores) |
 | HumanEval | `pass@k` | `pass_at_k`: n samples per task, unbiased `1 - C(n-c,k)/C(n,k)` averaged over tasks (default pass@1); official test script executed in a subprocess |
@@ -517,7 +515,7 @@ badge, and keep the sample count in the 样本数 / 条数 column.
 batch id), and the leaderboard reports `pass@k` per task and averages the
 unbiased estimator across tasks; metric labels become `pass@1`, `pass@2`, …
 
-THU-ResearchMath has a deterministic math grader (`expected_answer.mode: "math"`):
+MATH-500 uses the deterministic math grader (`expected_answer.mode: "math"`):
 LaTeX-aware normalization (`\frac`/`\dfrac`, `\left/\right`, `$…$`,
 `\boxed{}`), exact rational comparison, and a numeric fallback, so short
 research-level answers like `\frac{3}{4}` match `0.75` or `3/4`.

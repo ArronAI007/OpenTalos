@@ -1866,7 +1866,6 @@ const EN: Record<string, string> = {
   "我的评估结果（本服务运行）": "My evaluation results (local runs)",
   "官方发布的评测分数；可在上方“导入官方成绩 JSON”补充。": "Published official scores; add more via 导入官方成绩 JSON above.",
   "本服务运行并判分的本地评估结果（每个任务取最新结果）。": "Local evaluation results graded by this service (latest result per task).",
-  "官方发布的评测分数（如 THU-ResearchMath 65 题私有测试集）；可在上方“导入官方成绩": "Published official scores (e.g. the private 65-question THU-ResearchMath set); add more via",
   "本服务运行并判分的本地评估结果：行 = 勾选的 Benchmark，列 = 勾选的模型。": "Local evaluation results graded by this service: rows = checked benchmarks, columns = selected models.",
   "导入官方 harness 发布的成绩（JSON：{target_id, tasks:[...]} 或 {target_id, score, samples}）": "Import scores published by the official harness (JSON: {target_id, tasks:[...]} or {target_id, score, samples})",
   "1. Benchmark 数据集": "1. Benchmark datasets",

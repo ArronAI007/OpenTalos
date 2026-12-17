@@ -267,7 +267,7 @@ def test_terminal_bench_science_layout_uses_nested_tasks(
 
 
 # ---------------------------------------------------------------------------
-# Math grading + manual import builders (THU-ResearchMath / OSWorld V2.1)
+# Math grading + manual import builders (MATH-500 / OSWorld V2.1)
 # ---------------------------------------------------------------------------
 
 
@@ -297,32 +297,6 @@ def test_math_grader_normalises_fractions_and_boxed_answers() -> None:
     )
     assert grade_answer(symbolic, "The result is $x^2+1$.") is True
     assert grade_answer(symbolic, "x^2+2") is False
-
-
-def test_thu_researchmath_rows_become_llm_tasks() -> None:
-    tasks = parse_benchmark_payload(
-        "thu-researchmath",
-        json.dumps(
-            [
-                {"question": "12 × 12 = ?", "answer": "144"},
-                {"question": "1/2 + 1/4 = ?", "answer": "3/4"},
-                {"question": "Prove the bound.", "answer": r"\frac{n(n+1)}{2}"},
-                {"question": "missing answer"},
-            ]
-        ),
-    )
-    assert len(tasks) == 3
-    numeric, fraction, symbolic = tasks
-    assert numeric.expected_answer.mode == "numeric"
-    assert numeric.expected_answer.answer == "144"
-    assert grade_answer(numeric, "#### 144") is True
-    # Fractions stay in math mode so \frac{3}{4} and 0.75 both match.
-    assert fraction.expected_answer.mode == "math"
-    assert fraction.expected_answer.answer == "3/4"
-    assert grade_answer(fraction, r"最终答案：\(\frac{3}{4}\)") is True
-    assert grade_answer(fraction, "0.75") is True
-    assert symbolic.expected_answer.mode == "math"
-    assert grade_answer(symbolic, r"\frac{n(n+1)}{2}") is True
 
 
 def test_osworld_v2_rows_are_record_tasks() -> None:

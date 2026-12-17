@@ -286,7 +286,7 @@ async def test_capabilities_are_scoped_to_configured_base_url(tmp_path: Path) ->
     assert response.json()["base_url"] == "http://opentalos.test"
     assert response.json()["adapter"] == "opentalos-http-v1"
     assert isinstance(response.json()["inspect_available"], bool)
-    assert response.json()["benchmark_count"] == 25
+    assert response.json()["benchmark_count"] == 24
     assert response.json()["target_kinds"] == ["opentalos", "external", "llm"]
 
     await service.aclose()
@@ -307,7 +307,7 @@ async def test_service_lists_preloaded_benchmarks_and_targets(
         targets = await client.get("/targets")
 
     assert benchmarks.status_code == 200
-    assert len(benchmarks.json()["benchmarks"]) == 25
+    assert len(benchmarks.json()["benchmarks"]) == 24
     by_id = {item["id"]: item for item in benchmarks.json()["benchmarks"]}
     assert {
         "gaia",
@@ -333,7 +333,6 @@ async def test_service_lists_preloaded_benchmarks_and_targets(
         "truthfulqa",
         "winogrande",
         "humaneval",
-        "thu-researchmath",
         "math-500",
     } == set(by_id)
     assert all(
@@ -355,8 +354,7 @@ async def test_service_lists_preloaded_benchmarks_and_targets(
             "truthfulqa",
             "winogrande",
             "humaneval",
-            "thu-researchmath",
-            "math-500",
+                "math-500",
         )
     )
     assert all(
@@ -811,7 +809,7 @@ def test_catalog_reports_the_dataset_source_of_each_benchmark(tmp_path: Path) ->
     # explicitly manual-only with an install hint.
     for item in payload["benchmarks"]:
         if item["remote_dataset"] is None:
-            assert item["id"] in {"osworld-2.1", "thu-researchmath"}
+            assert item["id"] == "osworld-2.1"
             assert item["install_hint"]
         else:
             assert item["remote_dataset"]
@@ -902,7 +900,7 @@ async def test_dataset_download_skips_existing_tasks_unless_forced(
         skipped = await http.post("/benchmarks/gsm8k/import-dataset")
         calls_after_skip = list(calls)
         # Uninstalled benchmark without a public source still explains itself.
-        missing = await http.post("/benchmarks/thu-researchmath/import-dataset")
+        missing = await http.post("/benchmarks/osworld-2.1/import-dataset")
         forced = await http.post("/benchmarks/gsm8k/import-dataset?force=1")
 
     assert skipped.status_code == 200
