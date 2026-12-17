@@ -1868,6 +1868,7 @@ const EN: Record<string, string> = {
   "模型回答": "Model answer",
   "超时前输出": "Output before timeout",
   "（未返回内容）": "(no output)",
+  "Benchmark 的历史任务结果，确保各模型对比同一批最新样本。": "Benchmark's historical task results, so all models are compared on the same latest sample set.",
   "评估中": "Evaluating",
   "正在评估：": "Evaluating:",
   "未评估：": "Not yet evaluated:",

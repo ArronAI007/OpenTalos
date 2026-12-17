@@ -1128,3 +1128,68 @@ def test_code_grader_uses_bundled_runner_when_frozen(
     assert calls
     assert calls[0][:2] == [sys.executable, "--internal-python-script"]
     assert calls[0][2].endswith("candidate.py")
+
+
+async def test_new_benchmark_run_replaces_previous_runs_for_target(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _llm_env(monkeypatch)
+    client = _FakeLlmClient("B")
+    service = _llm_service(tmp_path, client)
+    app = create_app(service=service)
+    transport = httpx.ASGITransport(app=app)
+    target = {
+        "kind": "llm",
+        "target_id": "custom-model",
+        "label": "mock-model",
+        "provider": "openai-compatible",
+        "model": "mock-model",
+        "base_url": "https://api.example.test/v1",
+        "api_key_env": "MODEL_API_KEY",
+    }
+    tasks = [
+        {
+            "id": f"mmlu-{index}",
+            "name": f"MMLU {index}",
+            "turns": [{"content": f"question {index}"}],
+            "expected_answer": {
+                "mode": "choice",
+                "answer": "B",
+                "choices": ["A", "B", "C", "D"],
+            },
+            "metadata": {"benchmark_id": "mmlu"},
+        }
+        for index in range(4)
+    ]
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        installed = await http.put("/benchmarks/mmlu/tasks", json={"tasks": tasks})
+        assert installed.status_code == 201
+        first = await http.post(
+            "/benchmarks/mmlu/runs",
+            json={"targets": [target], "limit": 4},
+        )
+        for run in first.json()["runs"]:
+            await service.wait(run["id"])
+        before = await http.get("/benchmarks/mmlu/leaderboard")
+        assert before.json()["leaderboard"][0]["scored"] == 4
+
+        second = await http.post(
+            "/benchmarks/mmlu/runs",
+            json={"targets": [target], "limit": 2},
+        )
+        for run in second.json()["runs"]:
+            await service.wait(run["id"])
+        after = await http.get("/benchmarks/mmlu/leaderboard")
+        matrix = await http.get("/benchmarks/matrix?scope=llm")
+
+    assert after.json()["leaderboard"][0]["scored"] == 2
+    stored = service.store.list_benchmark_runs("mmlu")
+    assert len(stored) == 2
+    matrix_row = next(
+        row for row in matrix.json()["benchmarks"] if row["id"] == "mmlu"
+    )
+    assert matrix_row["cells"]["llm:custom-model:"]["samples"] == 2
+
+    await service.aclose()

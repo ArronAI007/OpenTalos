@@ -932,6 +932,24 @@ def create_app(
                 f"{len(tasks)} tasks x {len(targets)} agents exceeds the 2000"
                 " evaluation cap; reduce 评估数据量 or the number of agents",
             )
+        # A fresh run replaces the target's previous runs for this benchmark:
+        # historical tasks from an earlier sample size must not be merged with
+        # the new batch, so every model is compared on the latest sample set.
+        for target in targets:
+            removed = evaluation.store.delete_benchmark_target_runs(
+                benchmark_id,
+                target_kind=target.kind,
+                target_id=target.target_id,
+                agent_id=target.agent_id,
+                include_active=True,
+            )
+            for old_run in removed:
+                old_path = old_run.get("report_path")
+                if old_path:
+                    try:
+                        Path(old_path).unlink(missing_ok=True)
+                    except OSError:
+                        pass
         batch_id = uuid4().hex
         try:
             runs = [

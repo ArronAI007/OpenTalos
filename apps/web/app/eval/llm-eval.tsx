@@ -1081,7 +1081,8 @@ export function LlmEvaluationCenter() {
         </h3>
         <p className="mt-0.5 text-[11px] text-text-secondary">
           本服务实际调用所选模型运行并按各 Benchmark 判分逻辑计算：行 = 勾选的
-          Benchmark，列 = 勾选的模型；每次运行覆盖该任务的最新结果。
+          Benchmark，列 = 勾选的模型；每个模型的新一轮运行会覆盖该
+          Benchmark 的历史任务结果，确保各模型对比同一批最新样本。
         </p>
         <ScoreMatrix
           rows={localRows}

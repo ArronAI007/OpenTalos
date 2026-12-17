@@ -298,9 +298,20 @@ class EvalServiceStore:
         target_kind: str,
         target_id: str,
         agent_id: str | None = None,
+        include_active: bool = False,
     ) -> list[dict[str, Any]]:
+        if include_active:
+            with self._connect() as connection:
+                rows = connection.execute(
+                    "SELECT * FROM evaluation_runs WHERE benchmark_id = ?"
+                    " ORDER BY created_at DESC, rowid DESC",
+                    (benchmark_id,),
+                ).fetchall()
+            candidates = [_row(row) for row in rows]
+        else:
+            candidates = self.list_benchmark_runs(benchmark_id)
         matches = []
-        for run in self.list_benchmark_runs(benchmark_id):
+        for run in candidates:
             target = run.get("target") or {}
             if (
                 target.get("kind") == target_kind
