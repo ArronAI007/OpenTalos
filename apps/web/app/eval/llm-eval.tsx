@@ -636,7 +636,13 @@ export function LlmEvaluationCenter() {
                 <input
                   type="checkbox"
                   checked={selectedBenchmarkIds.has(benchmark.id)}
-                  onChange={() => toggleBenchmark(benchmark.id)}
+                  onChange={() => {
+                    const wasChecked = selectedBenchmarkIds.has(benchmark.id);
+                    toggleBenchmark(benchmark.id);
+                    // Checking a benchmark also makes it the current one for
+                    // the import / sampling controls below the list.
+                    if (!wasChecked) setSelectedBenchmarkId(benchmark.id);
+                  }}
                   aria-label={`选择 ${benchmark.name}`}
                 />
                 <span className="min-w-0 flex-1">
@@ -665,6 +671,9 @@ export function LlmEvaluationCenter() {
           </div>
           {selectedBenchmark && (
             <div className="mt-3 space-y-1.5 text-xs">
+              <p className="text-text-secondary">
+                当前操作数据集：{selectedBenchmark.name}
+              </p>
               <div className="flex flex-wrap items-center gap-2">
                 <Link
                   href={selectedBenchmark.source_url}

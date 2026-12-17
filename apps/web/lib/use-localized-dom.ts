@@ -1851,6 +1851,7 @@ const EN: Record<string, string> = {
   "Benchmark 方公开的官方成绩（来自公开榜单 / 官方 harness），仅用于对照参考；可在上方“导入官方成绩": "Official scores published by the benchmark owners (public leaderboards / official harness), for comparison only; add more via",
   "导入官方成绩 JSON（或从公开榜单导入）后，这里会显示各模型在官方评测口径下的参考分数。": "Import official score JSON (or from a public leaderboard) to show reference scores under each benchmark's official protocol.",
   "JSON”补充。": "JSON above.",
+  "当前操作数据集：": "Current dataset for actions:",
   "CSV 导出失败：桌面导出接口未就绪": "CSV export failed: desktop export bridge is not ready",
   "未知错误": "unknown error",
   "暂无官方成绩": "No official scores yet",
