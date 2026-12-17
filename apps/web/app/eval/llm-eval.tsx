@@ -10,7 +10,6 @@ import {
   importAgentEvalOfficialScores,
   importBenchmarkDataset,
   importBenchmarkFile,
-  importRemoteBenchmark,
   listAgentEvalRuns,
   type AgentEvalBenchmark,
   type AgentEvalRunSummary,
@@ -26,7 +25,6 @@ import {
   llmTargetKey,
   llmTargetSummary,
   llmTargets,
-  normalizeRemoteDatasetId,
   parseLlmTaskLimit,
   resolveLlmBenchmarkSelection,
   type LlmTargetDraft,
@@ -145,14 +143,6 @@ export function LlmEvaluationCenter() {
     peekEvalMatrix("llm")
   );
   const [draft, setDraft] = useState<LlmTargetDraft>(EMPTY_LLM_DRAFT);
-  const [remoteSource, setRemoteSource] = useState<
-    "huggingface" | "modelscope"
-  >("huggingface");
-  const [remoteDataset, setRemoteDataset] = useState("");
-  const [remoteName, setRemoteName] = useState("");
-  const [remoteSplit, setRemoteSplit] = useState("");
-  const [remoteQuestionField, setRemoteQuestionField] = useState("");
-  const [remoteAnswerField, setRemoteAnswerField] = useState("");
   const [loading, setLoading] = useState(
     () => peekEvalBenchmarks() === null
   );
@@ -515,57 +505,6 @@ export function LlmEvaluationCenter() {
     uninstalledChecked,
   ]);
 
-  const handleRemoteImport = useCallback(async () => {
-    const dataset = normalizeRemoteDatasetId(remoteSource, remoteDataset);
-    if (!dataset) {
-      setError("请填写数据集 ID 或链接（例如 owner/name）");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const created = await importRemoteBenchmark({
-        source: remoteSource,
-        dataset,
-        name: remoteName.trim() || null,
-        split: remoteSplit.trim() || null,
-        question_field: remoteQuestionField.trim() || null,
-        answer_field: remoteAnswerField.trim() || null,
-      });
-      invalidateEvalCache({ benchmarks: true, matrix: true });
-      await loadBenchmarks();
-      setSelectedBenchmarkId(created.benchmark_id);
-      setSelectedBenchmarkIds((current) =>
-        new Set(current).add(created.benchmark_id)
-      );
-      setNotice(
-        `已从 ${
-          remoteSource === "huggingface" ? "HuggingFace" : "ModelScope"
-        } 导入 ${created.name}：${created.task_count} 个任务`
-      );
-      setRemoteDataset("");
-      setRemoteName("");
-      setRemoteSplit("");
-      setRemoteQuestionField("");
-      setRemoteAnswerField("");
-      await loadMatrix();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "远程数据集导入失败");
-    } finally {
-      setBusy(false);
-    }
-  }, [
-    loadBenchmarks,
-    loadMatrix,
-    remoteAnswerField,
-    remoteDataset,
-    remoteName,
-    remoteQuestionField,
-    remoteSource,
-    remoteSplit,
-  ]);
-
   const handleOfficialScoreImport = useCallback(
     async (file: File) => {
       if (!selectedBenchmark) return;
@@ -780,73 +719,6 @@ export function LlmEvaluationCenter() {
             </div>
           )}
 
-          <details className="mt-3 rounded-lg border border-border p-3">
-            <summary className="cursor-pointer text-sm font-medium">
-              从 HuggingFace / ModelScope 导入数据集为新 Benchmark
-            </summary>
-            <div className="mt-3 space-y-2">
-              <div className="grid grid-cols-2 gap-2">
-                <label className="block text-xs text-text-secondary">
-                  数据集来源
-                  <select
-                    value={remoteSource}
-                    onChange={(event) =>
-                      setRemoteSource(
-                        event.target.value as "huggingface" | "modelscope"
-                      )
-                    }
-                    className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-text"
-                  >
-                    <option value="huggingface">HuggingFace</option>
-                    <option value="modelscope">ModelScope</option>
-                  </select>
-                </label>
-                <TextField
-                  label="split（可选）"
-                  value={remoteSplit}
-                  placeholder="test / validation"
-                  onChange={setRemoteSplit}
-                />
-              </div>
-              <TextField
-                label="数据集 ID 或链接（owner/name）"
-                value={remoteDataset}
-                placeholder={
-                  remoteSource === "huggingface"
-                    ? "例如 openai/gsm8k 或 huggingface.co/datasets/openai/gsm8k"
-                    : "例如 AI-ModelScope/gsm8k"
-                }
-                onChange={setRemoteDataset}
-              />
-              <TextField
-                label="Benchmark 名称（可选）"
-                value={remoteName}
-                onChange={setRemoteName}
-              />
-              <div className="grid grid-cols-2 gap-2">
-                <TextField
-                  label="题目字段（可选，自动识别）"
-                  value={remoteQuestionField}
-                  placeholder="question"
-                  onChange={setRemoteQuestionField}
-                />
-                <TextField
-                  label="答案字段（可选，自动识别）"
-                  value={remoteAnswerField}
-                  placeholder="answer"
-                  onChange={setRemoteAnswerField}
-                />
-              </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleRemoteImport()}
-                className="rounded-lg border border-border px-3 py-1.5 text-xs disabled:opacity-50"
-              >
-                下载并创建 Benchmark
-              </button>
-            </div>
-          </details>
 
         </div>
 
