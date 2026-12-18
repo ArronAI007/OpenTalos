@@ -232,11 +232,16 @@ class AgentRLControlStore:
         )
         with self._connect() as connection:
             rows = connection.execute(
-                "SELECT payload FROM episodes"
+                "SELECT payload, capture_run_id FROM episodes"
                 f"{where} ORDER BY created_at DESC, rowid DESC LIMIT ?",
                 values,
             ).fetchall()
-        return [json.loads(row["payload"]) for row in rows]
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            payload = json.loads(row["payload"])
+            payload.setdefault("capture_run_id", row["capture_run_id"])
+            result.append(payload)
+        return result
 
     def get_episodes_by_ids(self, episode_ids: list[str]) -> list[dict[str, Any]]:
         if not episode_ids:

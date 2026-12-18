@@ -104,6 +104,7 @@ async def test_proxy_forwards_and_finishes_canonical_episode(tmp_path: Path) -> 
     assert episode.steps[0].completion_token_ids == [4, 5]
     assert episode.steps[0].logprobs == [-0.1, -0.2]
     assert episode.steps[0].tool_name == "finish"
+    assert episode.steps[0].metadata["completion_text"] == "done"
 
 
 async def test_proxy_uses_vllm_tokenizer_when_ids_are_absent(tmp_path: Path) -> None:

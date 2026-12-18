@@ -29,6 +29,7 @@ import {
   type AgentRLCaptureRun,
   type AgentRLDataset,
   type AgentRLEpisode,
+  type AgentRLEpisodeStep,
   type AgentRLEvaluation,
   type AgentRLHarness,
   type AgentRLModelRelease,
@@ -171,6 +172,7 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
   }, [refresh]);
 
   const running =
+    captures.some((capture) => capture.status === "capturing") ||
     jobs.some((job) => job.status === "queued" || job.status === "running") ||
     evaluations.some(
       (evaluation) =>
@@ -608,6 +610,48 @@ function CopyableCode({ value }: { value: string }) {
   );
 }
 
+function messageContent(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) {
+    return value
+      .map((item) =>
+        typeof item === "string"
+          ? item
+          : item && typeof item === "object" && "text" in item
+            ? String((item as { text?: unknown }).text ?? "")
+            : JSON.stringify(item)
+      )
+      .join("");
+  }
+  if (value === null || value === undefined) return "";
+  return JSON.stringify(value, null, 2);
+}
+
+function stepPromptText(step: AgentRLEpisodeStep): string {
+  const messages = step.metadata?.request_messages;
+  if (Array.isArray(messages) && messages.length > 0) {
+    return messages
+      .map((message) => {
+        if (!message || typeof message !== "object") return String(message);
+        const record = message as Record<string, unknown>;
+        const role = String(record.role ?? "user");
+        return `${role}: ${messageContent(record.content)}`;
+      })
+      .join("\n\n");
+  }
+  return "（该步骤未记录输入文本）";
+}
+
+function stepOutputText(step: AgentRLEpisodeStep): string {
+  const completion = step.metadata?.completion_text;
+  if (typeof completion === "string" && completion.trim()) return completion;
+  const finish = step.metadata?.finish_reason;
+  const tokens = step.completion_token_ids.length;
+  return `（该步骤未记录输出文本；completion tokens: ${tokens}${
+    finish ? `，finish: ${String(finish)}` : ""
+  }）`;
+}
+
 function CapturePanel({
   capabilities,
   captures,
@@ -639,7 +683,21 @@ function CapturePanel({
   onStart: () => Promise<void>;
   onComplete: (id: string) => Promise<void>;
 }) {
-  const latestManifest = captures[0]?.manifest ?? {};
+  const [selectedCaptureId, setSelectedCaptureId] = useState<string | null>(
+    null
+  );
+  const selectedCapture =
+    captures.find((item) => item.id === selectedCaptureId) ??
+    captures.find((item) => item.episode_count > 0) ??
+    captures[0];
+  const selectedId = selectedCapture?.id ?? "";
+  const visibleEpisodes = selectedId
+    ? episodes.filter(
+        (episode) =>
+          !episode.capture_run_id || episode.capture_run_id === selectedId
+      )
+    : episodes;
+  const latestManifest = selectedCapture?.manifest ?? {};
   const proxy =
     latestManifest.proxy && typeof latestManifest.proxy === "object"
       ? (latestManifest.proxy as Record<string, unknown>)
@@ -681,82 +739,184 @@ function CapturePanel({
         </button>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="rounded-xl border border-border bg-surface p-4">
-          <h2 className="text-sm font-medium">采集记录</h2>
-          {captures.length === 0 ? (
-            <p className="mt-3 text-sm text-text-secondary">还没有采集任务。</p>
-          ) : (
-            <div className="mt-3 divide-y divide-border">
-              {captures.map((item) => (
-                <div key={item.id} className="flex flex-wrap items-center gap-2 py-3 text-sm">
-                  <span className="min-w-0 flex-1 truncate font-medium">{item.name}</span>
-                  <span className="text-xs text-text-secondary">{item.harness}</span>
-                  <span className="text-xs text-text-secondary">{item.status}</span>
-                  <span className="text-xs text-text-secondary">{item.episode_count} Episode</span>
-                  {item.status === "capturing" && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void onComplete(item.id)}
-                      className="rounded border border-border px-2 py-1 text-xs"
-                    >
-                      完成采集
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-        <div className="rounded-xl border border-border bg-surface p-4">
-          <h2 className="text-sm font-medium">Harness 上报配置</h2>
-          {captures[0] ? (
-            <div className="mt-3 space-y-2 text-xs">
-              <p className="text-text-secondary">Episode 上报地址</p>
-              <CopyableCode
-                value={String(captures[0].manifest.episode_endpoint ?? "未生成")}
-              />
-              <p className="text-text-secondary">完成采集地址</p>
-              <CopyableCode
-                value={String(captures[0].manifest.complete_endpoint ?? "未生成")}
-              />
-              {proxy && (
-                <>
-                  <p className="text-text-secondary">Agent Lightning 代理地址</p>
-                  <CopyableCode
-                    value={String(proxy.openai_base_url ?? "未配置代理 URL")}
-                  />
-                  <p className="text-text-secondary">启动命令</p>
-                  <CopyableCode value={String(proxy.start_command ?? "")} />
-                </>
-              )}
-            </div>
-          ) : (
-            <p className="mt-3 text-sm text-text-secondary">
-              创建采集任务后会生成 Harness 配置。
-            </p>
-          )}
-        </div>
+      <div className="rounded-xl border border-border bg-surface p-4">
+        <h2 className="text-sm font-medium">采集记录</h2>
+        {captures.length === 0 ? (
+          <p className="mt-3 text-sm text-text-secondary">还没有采集任务。</p>
+        ) : (
+          <div className="mt-3 divide-y divide-border">
+            {captures.map((item) => (
+              <div
+                key={item.id}
+                className={`flex flex-wrap items-center gap-2 rounded-md px-2 py-3 text-sm ${
+                  item.id === selectedId ? "bg-sidebar" : ""
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelectedCaptureId(item.id)}
+                  className="min-w-0 flex-1 truncate text-left font-medium hover:underline"
+                >
+                  {item.name}
+                </button>
+                <span className="text-xs text-text-secondary">{item.harness}</span>
+                <span className="rounded bg-sidebar px-1.5 py-0.5 text-[10px] text-text-secondary">
+                  {item.status}
+                </span>
+                <span className="text-xs text-text-secondary">
+                  {item.episode_count} Episode
+                </span>
+                {item.status === "capturing" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void onComplete(item.id)}
+                    className="rounded border border-border px-2 py-1 text-xs"
+                  >
+                    完成采集
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="rounded-xl border border-border bg-surface p-4">
-          <h2 className="text-sm font-medium">最近 Episode</h2>
-          {episodes.length === 0 ? (
-            <p className="mt-3 text-sm text-text-secondary">等待 Harness 上报轨迹。</p>
-          ) : (
-            <div className="mt-3 space-y-2">
-              {episodes.slice(0, 8).map((episode) => (
-                <div key={episode.id} className="rounded-lg bg-sidebar px-3 py-2 text-xs">
-                  <p className="font-medium">{episode.task_id}</p>
-                  <p className="mt-1 text-text-secondary">
-                    {episode.steps.length} 步 · reward {episode.final_reward}
-                  </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-medium">轨迹明细</h2>
+          <span className="text-xs text-text-secondary">
+            {selectedCapture
+              ? `${selectedCapture.name} · ${visibleEpisodes.length} 条 Episode`
+              : `${visibleEpisodes.length} 条 Episode`}
+          </span>
+        </div>
+        {visibleEpisodes.length === 0 ? (
+          <p className="mt-3 text-sm text-text-secondary">
+            还没有采集到轨迹。选择上方的采集任务，让 Harness 接入后上报的每一条
+            Episode 会在这里展示输入、模型输出、工具调用和最终得分。
+          </p>
+        ) : (
+          <div className="mt-3 space-y-2">
+            {visibleEpisodes.map((episode, index) => (
+              <details
+                key={episode.id}
+                open={index === 0}
+                className="rounded-lg border border-border bg-sidebar/40 p-3 text-xs"
+              >
+                <summary className="flex cursor-pointer flex-wrap items-center gap-2">
+                  <span className="font-medium">{episode.task_id}</span>
+                  <span className="rounded bg-sidebar px-1.5 py-0.5 text-[10px] text-text-secondary">
+                    {episode.status}
+                  </span>
+                  <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-700">
+                    reward {episode.final_reward}
+                  </span>
+                  <span className="text-text-secondary">
+                    {episode.steps.length} 步
+                  </span>
+                  {episode.model_id && (
+                    <span className="text-text-secondary">{episode.model_id}</span>
+                  )}
+                  {episode.agent_id && (
+                    <span className="text-text-secondary">{episode.agent_id}</span>
+                  )}
+                </summary>
+                <div className="mt-3 space-y-2">
+                  {episode.steps.map((step) => (
+                    <div
+                      key={`${episode.id}:${step.index}`}
+                      className="rounded-lg border border-border bg-surface p-3"
+                    >
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-secondary">
+                        <span className="font-medium text-text">
+                          步骤 {step.index + 1}
+                        </span>
+                        {step.tool_name && (
+                          <span className="rounded bg-sidebar px-1.5 py-0.5">
+                            工具：{step.tool_name}
+                          </span>
+                        )}
+                        <span>
+                          prompt {step.prompt_token_ids.length} tokens · completion{" "}
+                          {step.completion_token_ids.length} tokens
+                        </span>
+                        {step.logprobs.length > 0 && (
+                          <span>logprobs {step.logprobs.length}</span>
+                        )}
+                      </div>
+                      <p className="mt-2 text-[11px] font-medium text-text-secondary">
+                        输入
+                      </p>
+                      <pre className="mt-1 max-h-44 overflow-auto whitespace-pre-wrap rounded bg-sidebar p-2 text-[11px]">
+                        {stepPromptText(step)}
+                      </pre>
+                      {step.tool_arguments && (
+                        <>
+                          <p className="mt-2 text-[11px] font-medium text-text-secondary">
+                            工具参数
+                          </p>
+                          <pre className="mt-1 max-h-36 overflow-auto whitespace-pre-wrap rounded bg-sidebar p-2 text-[11px]">
+                            {step.tool_arguments}
+                          </pre>
+                        </>
+                      )}
+                      <p className="mt-2 text-[11px] font-medium text-text-secondary">
+                        模型输出
+                      </p>
+                      <pre className="mt-1 max-h-44 overflow-auto whitespace-pre-wrap rounded bg-sidebar p-2 text-[11px]">
+                        {stepOutputText(step)}
+                      </pre>
+                      {step.observation && (
+                        <>
+                          <p className="mt-2 text-[11px] font-medium text-text-secondary">
+                            工具结果 / 观察
+                          </p>
+                          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-sidebar p-2 text-[11px]">
+                            {step.observation}
+                          </pre>
+                        </>
+                      )}
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          )}
+              </details>
+            ))}
+          </div>
+        )}
       </div>
+
+      <details className="rounded-xl border border-border bg-surface p-4">
+        <summary className="cursor-pointer text-xs font-medium text-text-secondary">
+          高级：Harness 接入信息（可选）
+        </summary>
+        {selectedCapture ? (
+          <div className="mt-3 space-y-2 text-xs">
+            <p className="text-text-secondary">Episode 上报地址</p>
+            <CopyableCode
+              value={String(selectedCapture.manifest.episode_endpoint ?? "未生成")}
+            />
+            <p className="text-text-secondary">完成采集地址</p>
+            <CopyableCode
+              value={String(selectedCapture.manifest.complete_endpoint ?? "未生成")}
+            />
+            {proxy && (
+              <>
+                <p className="text-text-secondary">Agent Lightning 代理地址</p>
+                <CopyableCode
+                  value={String(proxy.openai_base_url ?? "未配置代理 URL")}
+                />
+                <p className="text-text-secondary">启动命令</p>
+                <CopyableCode value={String(proxy.start_command ?? "")} />
+              </>
+            )}
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-text-secondary">
+            创建采集任务后可查看 Harness 接入信息。
+          </p>
+        )}
+      </details>
     </div>
   );
 }

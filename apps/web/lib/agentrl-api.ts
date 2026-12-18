@@ -57,22 +57,28 @@ export interface AgentRLCaptureRun {
   error: string | null;
 }
 
+export interface AgentRLEpisodeStep {
+  index: number;
+  prompt_token_ids: number[];
+  completion_token_ids: number[];
+  logprobs: number[];
+  tool_name: string | null;
+  tool_arguments?: string | null;
+  observation: string | null;
+  metadata?: Record<string, unknown>;
+}
+
 export interface AgentRLEpisode {
   schema_version: number;
   id: string;
+  capture_run_id?: string;
   task_id: string;
   agent_id: string | null;
   model_id: string | null;
   status: "completed" | "failed" | "cancelled";
   final_reward: number;
-  steps: Array<{
-    index: number;
-    prompt_token_ids: number[];
-    completion_token_ids: number[];
-    logprobs: number[];
-    tool_name: string | null;
-    observation: string | null;
-  }>;
+  steps: AgentRLEpisodeStep[];
+  metadata?: Record<string, unknown>;
   created_at: string;
 }
 

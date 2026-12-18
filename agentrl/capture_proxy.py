@@ -384,6 +384,7 @@ class CaptureProxyCore:
                 "usage": response_payload.get("usage"),
                 "request_id": tracking.get("request_id"),
                 "request_messages": request_payload.get("messages"),
+                "completion_text": completion_text,
                 "tools": request_payload.get("tools"),
             },
         )
