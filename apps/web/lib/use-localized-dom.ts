@@ -1885,6 +1885,7 @@ const EN: Record<string, string> = {
   "每题超时": "Per-task timeout",
   "每题超时需在 1–3600 秒之间": "Per-task timeout must be between 1 and 3600 seconds",
   "超时设置失败": "Failed to update timeout",
+  "评估与发布": "Evaluation & release",
   "评估中": "Evaluating",
   "正在评估：": "Evaluating:",
   "未评估：": "Not yet evaluated:",
