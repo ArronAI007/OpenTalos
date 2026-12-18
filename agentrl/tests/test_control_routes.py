@@ -68,3 +68,22 @@ async def test_capabilities_and_capture_routes() -> None:
             params={"channel": "production"},
         )
         assert missing_release.status_code == 404
+
+
+async def test_capture_episodes_endpoint_supports_get_list() -> None:
+    transport = httpx.ASGITransport(app=main_module.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        created = await client.post(
+            "/capture-runs",
+            json={"harness": "agent_lightning", "name": "browser-view"},
+        )
+        assert created.status_code == 201
+        run_id = created.json()["id"]
+        response = await client.get(f"/capture-runs/{run_id}/episodes")
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["capture_run_id"] == run_id
+        assert payload["episodes"] == []
+        assert payload["capture_run"]["name"] == "browser-view"
+        missing = await client.get("/capture-runs/missing/episodes")
+        assert missing.status_code == 404

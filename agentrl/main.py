@@ -154,6 +154,28 @@ async def ingest_episodes(run_id: str, batch: EpisodeBatch) -> dict:
     return {"accepted": len(batch.episodes), "episode_count": count}
 
 
+@app.get("/capture-runs/{run_id}/episodes")
+async def list_capture_run_episodes(run_id: str, limit: int = 100) -> dict:
+    """Browser-friendly view of the POST ingestion endpoint."""
+    run = control_store.get_capture_run(run_id)
+    if run is None:
+        raise HTTPException(404, "capture run not found")
+    episodes = control_store.list_episodes(
+        capture_run_id=run_id,
+        limit=max(1, min(limit, 1000)),
+    )
+    return {
+        "capture_run_id": run_id,
+        "capture_run": {
+            "id": run["id"],
+            "name": run["name"],
+            "status": run["status"],
+            "episode_count": run["episode_count"],
+        },
+        "episodes": episodes,
+    }
+
+
 @app.post("/capture-runs/{run_id}/complete")
 async def complete_capture_run(run_id: str) -> dict:
     try:
