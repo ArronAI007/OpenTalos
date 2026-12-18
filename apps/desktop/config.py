@@ -43,6 +43,7 @@ class DesktopConfig:
     api_port: int
     gateway_port: int
     agent_eval_port: int
+    agentrl_port: int
     web_port: int
     host: str
     web_mode: str
@@ -79,6 +80,7 @@ class DesktopConfig:
         api_port = _read_int(source, "API_PORT", 8400)
         gateway_port = _read_int(source, "GATEWAY_PORT", 3421)
         agent_eval_port = _read_int(source, "AGENTEVAL_PORT", 8440)
+        agentrl_port = _read_int(source, "AGENTRL_PORT", 8420)
         web_port = _read_int(source, "WEB_PORT", 3010)
         host = source.get("OPENTALOS_DESKTOP_HOST", "127.0.0.1")
 
@@ -97,6 +99,7 @@ class DesktopConfig:
                 and has_build
                 and api_port == 8400
                 and agent_eval_port == 8440
+                and agentrl_port == 8420
             )
             else "dev"
             if requested_mode == "auto"
@@ -111,6 +114,7 @@ class DesktopConfig:
             api_port=api_port,
             gateway_port=gateway_port,
             agent_eval_port=agent_eval_port,
+            agentrl_port=agentrl_port,
             web_port=web_port,
             host=host,
             web_mode=web_mode,
@@ -136,6 +140,10 @@ class DesktopConfig:
     @property
     def agent_eval_url(self) -> str:
         return f"http://{self.host}:{self.agent_eval_port}"
+
+    @property
+    def agentrl_url(self) -> str:
+        return f"http://{self.host}:{self.agentrl_port}"
 
     @property
     def web_executable(self) -> Path:
@@ -246,6 +254,30 @@ class DesktopConfig:
             str(self.agent_eval_port),
         )
 
+    def agentrl_command(self) -> tuple[str, ...]:
+        if self.frozen:
+            return (
+                sys.executable,
+                "--internal-service",
+                "agentrl",
+                "--host",
+                self.host,
+                "--port",
+                str(self.agentrl_port),
+            )
+        return (
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "main:app",
+            "--app-dir",
+            str(self.root / "agentrl"),
+            "--host",
+            self.host,
+            "--port",
+            str(self.agentrl_port),
+        )
+
     def api_environment(self) -> dict[str, str]:
         environment = os.environ.copy()
         pythonpath = str(self.root / "packages")
@@ -272,7 +304,7 @@ class DesktopConfig:
         environment["HOSTNAME"] = self.host
         environment["OPENTALOS_DATA_DIR"] = str(self.data_dir)
         environment["OPENTALOS_RESOURCE_ROOT"] = str(self.resource_root)
-        environment.setdefault("NEXT_PUBLIC_AGENTRL_URL", "http://localhost:8420")
+        environment["NEXT_PUBLIC_AGENTRL_URL"] = self.agentrl_url
         environment["NEXT_PUBLIC_AGENTEVAL_URL"] = self.agent_eval_url
         environment.setdefault("NEXT_PUBLIC_DEEPRESEARCH_URL", "http://localhost:8441")
         return environment
@@ -317,6 +349,17 @@ class DesktopConfig:
         )
         return environment
 
+    def agentrl_environment(self) -> dict[str, str]:
+        environment = os.environ.copy()
+        environment["AGENTRL_DATA_DIR"] = str(self.data_dir / "agentrl")
+        environment["AGENTRL_PUBLIC_URL"] = self.agentrl_url
+        environment["CORS_ORIGINS"] = ",".join(
+            (self.web_url, f"http://localhost:{self.web_port}")
+        )
+        environment["OPENTALOS_DATA_DIR"] = str(self.data_dir)
+        environment["OPENTALOS_RESOURCE_ROOT"] = str(self.resource_root)
+        return environment
+
     def services(self) -> tuple[ServiceSpec, ...]:
         return (
             ServiceSpec(
@@ -334,6 +377,19 @@ class DesktopConfig:
                 cwd=self.root,
                 environment=self.gateway_environment(),
                 health_url=f"{self.gateway_url}/health",
+                expect_json=True,
+                startup_timeout=self.startup_timeout,
+            ),
+            ServiceSpec(
+                name="agentrl",
+                command=self.agentrl_command(),
+                cwd=(
+                    self.resource_root / "runtime" / "agentrl"
+                    if self.frozen
+                    else self.root / "agentrl"
+                ),
+                environment=self.agentrl_environment(),
+                health_url=f"{self.agentrl_url}/health",
                 expect_json=True,
                 startup_timeout=self.startup_timeout,
             ),

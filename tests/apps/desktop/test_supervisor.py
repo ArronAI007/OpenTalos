@@ -96,13 +96,22 @@ def test_supervisor_starts_and_stops_api_then_web(tmp_path: Path) -> None:
         "python",
         "python",
         "python",
+        "python",
         "next",
     ]
     assert "apps/api" in " ".join(factory.processes[0].command)
     assert "apps/gateway" in " ".join(factory.processes[1].command)
-    assert "agenteval.service:app" in " ".join(factory.processes[2].command)
-    assert "dev" in factory.processes[3].command
-    assert supervisor.managed_services == ("api", "gateway", "agenteval", "web")
+    assert "main:app" in " ".join(factory.processes[2].command)
+    assert "agentrl" in " ".join(factory.processes[2].command)
+    assert "agenteval.service:app" in " ".join(factory.processes[3].command)
+    assert "dev" in factory.processes[4].command
+    assert supervisor.managed_services == (
+        "api",
+        "gateway",
+        "agentrl",
+        "agenteval",
+        "web",
+    )
 
     supervisor.stop()
 
@@ -122,6 +131,7 @@ def test_supervisor_status_reports_process_health(tmp_path: Path) -> None:
 
     assert status["api"] is True
     assert status["gateway"] is True
+    assert status["agentrl"] is True
     assert status["agenteval"] is True
     assert status["web"] is False
 

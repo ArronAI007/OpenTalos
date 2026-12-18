@@ -251,7 +251,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _run_internal_service(args: list[str]) -> int:
     parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("service", choices=("api", "gateway", "agenteval"))
+    parser.add_argument("service", choices=("api", "gateway", "agentrl", "agenteval"))
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, required=True)
     parsed = parser.parse_args(args)
@@ -261,10 +261,17 @@ def _run_internal_service(args: list[str]) -> int:
         service_dir = resource_root() / "apps" / parsed.service
         if str(service_dir) not in sys.path:
             sys.path.insert(0, str(service_dir))
+    if parsed.service == "agentrl":
+        service_dir = resource_root() / "runtime" / "agentrl"
+        if not service_dir.is_dir():
+            service_dir = resource_root() / "agentrl"
+        if str(service_dir) not in sys.path:
+            sys.path.insert(0, str(service_dir))
     module = importlib.import_module(
         {
             "api": "apps.api.main",
             "gateway": "apps.gateway.main",
+            "agentrl": "main",
             "agenteval": "agenteval.service",
         }[parsed.service]
     )

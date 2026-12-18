@@ -239,6 +239,23 @@ def _prepare_resources(
         shutil.copy2(REPO_ROOT / relative, resources / relative)
     runtime = resources / "runtime"
     runtime.mkdir(parents=True, exist_ok=True)
+    # AgentRL is a standalone control-plane project with flat module imports;
+    # bundle its source tree under runtime so the frozen app can start it via
+    # --internal-service agentrl without a separate virtualenv.
+    agentrl_target = runtime / "agentrl"
+    _remove(agentrl_target)
+    shutil.copytree(
+        REPO_ROOT / "agentrl",
+        agentrl_target,
+        ignore=shutil.ignore_patterns(
+            ".venv",
+            ".data",
+            "__pycache__",
+            ".pytest_cache",
+            "tests",
+            "*.pyc",
+        ),
+    )
     (runtime / "version.json").write_text(
         json.dumps(
             {
