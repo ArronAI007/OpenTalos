@@ -37,6 +37,7 @@ import {
 } from "@/lib/agentrl-api";
 import { EmptyState, ManagementPageHeader } from "@/components/ui/ManagementPage";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
+import { copyText } from "@/lib/clipboard";
 import { AGENTRL_NAV_ITEMS } from "@/lib/navigation";
 
 type AgentRLSection =
@@ -304,14 +305,31 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
           onUpstreamUrl={setUpstreamUrl}
           onStart={() =>
             runAction(async () => {
+              const name = captureName.trim();
+              const agent = agentId.trim() || null;
+              const upstream = upstreamUrl.trim() || null;
+              const existing = captures.find(
+                (item) =>
+                  item.harness === selectedHarness &&
+                  item.name === name &&
+                  (item.config?.agent_id ?? null) === agent &&
+                  (item.config?.upstream_base_url ?? null) === upstream
+              );
+              if (existing) {
+                setNotice(`已复用已有采集任务：${existing.id}`);
+                return;
+              }
               const created = await createAgentRLCaptureRun({
                 harness: selectedHarness,
-                name: captureName.trim(),
-                agent_id: agentId.trim() || undefined,
-                upstream_base_url: upstreamUrl.trim() || undefined,
+                name,
+                agent_id: agent ?? undefined,
+                upstream_base_url: upstream ?? undefined,
               });
-              setCaptures((current) => [created, ...current]);
-              setNotice(`轨迹接入已创建：${created.id}`);
+              setCaptures((current) => [
+                created,
+                ...current.filter((item) => item.id !== created.id),
+              ]);
+              setNotice(`轨迹接入已就绪：${created.id}`);
             })
           }
           onComplete={(id) =>
@@ -559,6 +577,37 @@ function Overview({
   );
 }
 
+function CopyableCode({ value }: { value: string }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const handleCopy = async () => {
+    const ok = await copyText(value);
+    setState(ok ? "copied" : "failed");
+    window.setTimeout(() => setState("idle"), 1500);
+  };
+  const label =
+    state === "copied" ? "已复制" : state === "failed" ? "复制失败" : "复制";
+  return (
+    <div className="relative">
+      <code className="block break-all rounded-lg bg-sidebar p-2 pr-16">
+        {value}
+      </code>
+      <button
+        type="button"
+        onClick={() => void handleCopy()}
+        className={`absolute right-1.5 top-1.5 rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] hover:bg-sidebar ${
+          state === "copied"
+            ? "text-emerald-700"
+            : state === "failed"
+              ? "text-red-600"
+              : "text-text-secondary"
+        }`}
+      >
+        {label}
+      </button>
+    </div>
+  );
+}
+
 function CapturePanel({
   capabilities,
   captures,
@@ -665,23 +714,21 @@ function CapturePanel({
           {captures[0] ? (
             <div className="mt-3 space-y-2 text-xs">
               <p className="text-text-secondary">Episode 上报地址</p>
-              <code className="block break-all rounded-lg bg-sidebar p-2">
-                {String(captures[0].manifest.episode_endpoint ?? "未生成")}
-              </code>
+              <CopyableCode
+                value={String(captures[0].manifest.episode_endpoint ?? "未生成")}
+              />
               <p className="text-text-secondary">完成采集地址</p>
-              <code className="block break-all rounded-lg bg-sidebar p-2">
-                {String(captures[0].manifest.complete_endpoint ?? "未生成")}
-              </code>
+              <CopyableCode
+                value={String(captures[0].manifest.complete_endpoint ?? "未生成")}
+              />
               {proxy && (
                 <>
                   <p className="text-text-secondary">Agent Lightning 代理地址</p>
-                  <code className="block break-all rounded-lg bg-sidebar p-2">
-                    {String(proxy.openai_base_url ?? "未配置代理 URL")}
-                  </code>
+                  <CopyableCode
+                    value={String(proxy.openai_base_url ?? "未配置代理 URL")}
+                  />
                   <p className="text-text-secondary">启动命令</p>
-                  <code className="block break-all rounded-lg bg-sidebar p-2">
-                    {String(proxy.start_command ?? "")}
-                  </code>
+                  <CopyableCode value={String(proxy.start_command ?? "")} />
                 </>
               )}
             </div>

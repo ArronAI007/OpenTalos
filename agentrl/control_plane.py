@@ -94,6 +94,23 @@ class AgentRLControlPlane:
     def create_capture_run(self, request: CaptureRunRequest) -> dict[str, Any]:
         adapter = self._harness(request.harness)
         config = redact_value(request.model_dump(mode="json"))
+        # Idempotent creation: clicking create twice with the same harness, name
+        # and config reuses the existing capture record instead of duplicating it.
+        for existing in self.store.list_capture_runs():
+            if (
+                existing.get("harness") == request.harness
+                and existing.get("name") == request.name
+                and existing.get("config") == config
+            ):
+                manifest = adapter.capture_manifest(
+                    capture_run_id=str(existing["id"]),
+                    control_plane_url=self.control_plane_url,
+                    request=config,
+                )
+                updated = self.store.update_capture_manifest(
+                    str(existing["id"]), manifest
+                )
+                return updated or existing
         # The adapter manifest contains the endpoint, so create the stable ID first.
         capture_id = self.store.create_capture_run(
             harness=request.harness,

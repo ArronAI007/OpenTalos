@@ -472,3 +472,12 @@ def test_release_publishes_actual_signed_local_artifact(tmp_path: Path) -> None:
     verified = plane.verify_model_release("signed-v1")
     assert verified["verified"] is True
     assert verified["digest"] == hashlib.sha256(b"real-policy").hexdigest()
+
+
+def test_create_capture_run_reuses_identical_record(control) -> None:
+    plane = control[0]
+    request = CaptureRunRequest(harness="agent_lightning", name="same-capture")
+    first = plane.create_capture_run(request)
+    second = plane.create_capture_run(request)
+    assert second["id"] == first["id"]
+    assert len(plane.store.list_capture_runs()) == 1
