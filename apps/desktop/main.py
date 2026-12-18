@@ -4,15 +4,81 @@ from __future__ import annotations
 
 import sys
 
-# Isolated candidate-code execution for HumanEval grading in packaged builds.
-# Keep this branch before the heavyweight desktop imports so each subprocess
-# starts quickly and never touches the GUI or service state.
+
+def _run_internal_service(args: list[str]) -> int:
+    import argparse
+    import importlib
+
+    from apps.runtime_paths import resource_root
+
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument(
+        "service",
+        choices=(
+            "api",
+            "gateway",
+            "agentrl",
+            "agentrl-capture-proxy",
+            "agentrl-verl-worker",
+            "agentrl-eval-worker",
+            "agenteval",
+        ),
+    )
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, required=True)
+    parsed = parser.parse_args(args)
+    import uvicorn
+
+    service = parsed.service
+    if service in {"api", "gateway"}:
+        service_dir = resource_root() / "apps" / service
+        if str(service_dir) not in sys.path:
+            sys.path.insert(0, str(service_dir))
+    if service.startswith("agentrl"):
+        service_dir = resource_root() / "runtime" / "agentrl"
+        if not service_dir.is_dir():
+            service_dir = resource_root() / "agentrl"
+        if str(service_dir) not in sys.path:
+            sys.path.insert(0, str(service_dir))
+
+    if service == "api":
+        app = importlib.import_module("apps.api.main").app
+    elif service == "gateway":
+        app = importlib.import_module("apps.gateway.main").app
+    elif service == "agentrl":
+        app = importlib.import_module("main").app
+    elif service == "agentrl-capture-proxy":
+        app = importlib.import_module("capture_proxy").create_app()
+    elif service == "agentrl-verl-worker":
+        from workers.verl_worker import WorkerConfig, create_app
+
+        app = create_app(config=WorkerConfig.from_env("verl"))
+    elif service == "agentrl-eval-worker":
+        from workers.eval_worker import EvalWorkerConfig, create_app
+
+        app = create_app(config=EvalWorkerConfig.from_env())
+    else:
+        app = importlib.import_module("agenteval.service").app
+
+    uvicorn.run(
+        app,
+        host=parsed.host,
+        port=parsed.port,
+        log_level="info",
+    )
+    return 0
+
+
+# Isolated candidate-code execution for HumanEval grading and bundled local
+# AgentRL demo workers in packaged builds. Keep these branches before the
+# heavyweight desktop imports so each subprocess starts quickly and never
+# touches the GUI or service state.
 if len(sys.argv) >= 3 and sys.argv[1] == "--internal-python-script":
     import runpy
     from pathlib import Path
 
     _script = Path(sys.argv[2])
-    sys.argv = [str(_script)]
+    sys.argv = [str(_script), *sys.argv[3:]]
     try:
         runpy.run_path(str(_script), run_name="__main__")
     except SystemExit as _exit:
@@ -21,6 +87,9 @@ if len(sys.argv) >= 3 and sys.argv[1] == "--internal-python-script":
             _code if isinstance(_code, int) else (0 if _code is None else 1)
         ) from None
     raise SystemExit(0)
+
+if len(sys.argv) >= 2 and sys.argv[1] == "--internal-service":
+    raise SystemExit(_run_internal_service(sys.argv[2:]))
 
 import argparse
 import importlib
@@ -246,41 +315,6 @@ def main(argv: list[str] | None = None) -> int:
         except InstallError as error:
             print(f"OpenTalos update error: {error}", file=sys.stderr)
             return 1
-    return 0
-
-
-def _run_internal_service(args: list[str]) -> int:
-    parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("service", choices=("api", "gateway", "agentrl", "agenteval"))
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, required=True)
-    parsed = parser.parse_args(args)
-    import uvicorn
-
-    if parsed.service in {"api", "gateway"}:
-        service_dir = resource_root() / "apps" / parsed.service
-        if str(service_dir) not in sys.path:
-            sys.path.insert(0, str(service_dir))
-    if parsed.service == "agentrl":
-        service_dir = resource_root() / "runtime" / "agentrl"
-        if not service_dir.is_dir():
-            service_dir = resource_root() / "agentrl"
-        if str(service_dir) not in sys.path:
-            sys.path.insert(0, str(service_dir))
-    module = importlib.import_module(
-        {
-            "api": "apps.api.main",
-            "gateway": "apps.gateway.main",
-            "agentrl": "main",
-            "agenteval": "agenteval.service",
-        }[parsed.service]
-    )
-    uvicorn.run(
-        module.app,
-        host=parsed.host,
-        port=parsed.port,
-        log_level="info",
-    )
     return 0
 
 

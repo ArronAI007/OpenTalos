@@ -75,6 +75,14 @@ class AgentLightningAdapter:
         proxy_url = (
             os.environ.get("AGENTRL_CAPTURE_PROXY_URL") or ""
         ).rstrip("/") or None
+        dynamic_proxy = (
+            os.environ.get("AGENTRL_DYNAMIC_CAPTURE_PROXY", "").strip() == "1"
+        )
+        run_proxy_url = (
+            f"{proxy_url}/capture-runs/{capture_run_id}"
+            if proxy_url and dynamic_proxy
+            else proxy_url
+        )
         proxy_command = (
             f"AGENTRL_CAPTURE_RUN_ID={capture_run_id} "
             f"AGENTRL_CONTROL_PLANE_URL={control_plane_url.rstrip('/')} "
@@ -94,9 +102,14 @@ class AgentLightningAdapter:
             "agent_id": request.get("agent_id"),
             "proxy": {
                 "base_url": proxy_url,
-                "openai_base_url": f"{proxy_url}/v1" if proxy_url else None,
+                "dynamic": dynamic_proxy,
+                "openai_base_url": (
+                    f"{run_proxy_url}/v1" if run_proxy_url else None
+                ),
                 "finish_endpoint": (
-                    f"{proxy_url}/agentrl/sessions/finish" if proxy_url else None
+                    f"{run_proxy_url}/agentrl/sessions/finish"
+                    if run_proxy_url
+                    else None
                 ),
                 "start_command": proxy_command,
                 "tracking_headers": {

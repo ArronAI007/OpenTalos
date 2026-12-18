@@ -49,9 +49,12 @@ class CaptureProxyConfig:
 
     @classmethod
     def from_env(cls) -> "CaptureProxyConfig":
-        capture_run_id = _env("AGENTRL_CAPTURE_RUN_ID")
+        capture_run_id = _env("AGENTRL_CAPTURE_RUN_ID") or ""
         upstream_base_url = _env("AGENTRL_UPSTREAM_BASE_URL")
-        if not capture_run_id:
+        dynamic = _env("AGENTRL_DYNAMIC_CAPTURE") == "1" or _env(
+            "AGENTRL_DYNAMIC_CAPTURE_PROXY"
+        ) == "1"
+        if not capture_run_id and not dynamic:
             raise ValueError("AGENTRL_CAPTURE_RUN_ID is required")
         if not upstream_base_url:
             raise ValueError("AGENTRL_UPSTREAM_BASE_URL is required")
@@ -101,22 +104,43 @@ class Tokenizer:
     async def aclose(self) -> None:
         await self._client.aclose()
 
+    def _local(self) -> bool:
+        return self.url.strip().lower() in {"", "local", "none"}
+
     async def tokenize_messages(
         self, model: str, messages: list[dict[str, Any]]
     ) -> list[int]:
-        result = await self._request({"model": model, "messages": messages})
+        if self._local():
+            return _local_tokens(
+                json.dumps(messages, ensure_ascii=False, sort_keys=True)
+            )
+        try:
+            result = await self._request({"model": model, "messages": messages})
+        except TokenizerError:
+            if _env("AGENTRL_TOKENIZER_FALLBACK_LOCAL") != "1":
+                raise
+            return _local_tokens(
+                json.dumps(messages, ensure_ascii=False, sort_keys=True)
+            )
         return _extract_token_ids(result)
 
     async def tokenize_text(
         self, model: str, text: str, *, add_special_tokens: bool = False
     ) -> list[int]:
-        result = await self._request(
-            {
-                "model": model,
-                "prompt": text,
-                "add_special_tokens": add_special_tokens,
-            }
-        )
+        if self._local():
+            return _local_tokens(text)
+        try:
+            result = await self._request(
+                {
+                    "model": model,
+                    "prompt": text,
+                    "add_special_tokens": add_special_tokens,
+                }
+            )
+        except TokenizerError:
+            if _env("AGENTRL_TOKENIZER_FALLBACK_LOCAL") != "1":
+                raise
+            return _local_tokens(text)
         return _extract_token_ids(result)
 
     async def _request(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -143,6 +167,7 @@ class CaptureSession:
     session_id: str
     task_id: str
     agent_id: str | None
+    capture_run_id: str = ""
     steps: list[TraceStep] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
@@ -215,8 +240,14 @@ class CaptureProxyCore:
                     session_id=session_id,
                     task_id=task_id,
                     agent_id=tracking.get("agent_id") or self.config.agent_id,
+                    capture_run_id=(
+                        tracking.get("capture_run_id")
+                        or self.config.capture_run_id
+                    ),
                 )
                 self._sessions[session_id] = session
+            elif tracking.get("capture_run_id"):
+                session.capture_run_id = str(tracking["capture_run_id"])
             step_index = session.next_index
             session.next_index += 1
         try:
@@ -241,10 +272,16 @@ class CaptureProxyCore:
         final_reward: float,
         status: str,
         metadata: dict[str, Any] | None = None,
+        capture_run_id: str | None = None,
     ) -> dict[str, Any]:
         source = self._sessions.get(session_id)
         if source is None or not source.steps:
             raise TokenizerError("capture session has no trainable steps")
+        run_id = capture_run_id or source.capture_run_id or self.config.capture_run_id
+        if not run_id:
+            raise TokenizerError(
+                "capture_run_id is required for dynamic capture proxy sessions"
+            )
         episode = Episode(
             task_id=task_id or source.task_id,
             agent_id=source.agent_id,
@@ -275,7 +312,7 @@ class CaptureProxyCore:
         )
         endpoint = (
             f"{self.config.control_plane_url}/capture-runs/"
-            f"{self.config.capture_run_id}/episodes"
+            f"{run_id}/episodes"
         )
         try:
             response = await self.control_client.post(
@@ -357,6 +394,7 @@ class FinishSessionRequest(BaseModel):
     task_id: str | None = None
     final_reward: float
     status: str = "completed"
+    capture_run_id: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -409,7 +447,8 @@ def create_app(
     async def health() -> dict[str, Any]:
         return {
             "status": "ok",
-            "capture_run_id": config.capture_run_id,
+            "capture_run_id": config.capture_run_id or "dynamic",
+            "dynamic": not bool(config.capture_run_id),
             "upstream_base_url": config.upstream_base_url,
         }
 
@@ -417,8 +456,9 @@ def create_app(
     async def capture_status() -> dict[str, Any]:
         return core.status()
 
-    @app.post("/agentrl/sessions/finish")
-    async def finish_session(body: FinishSessionRequest) -> dict[str, Any]:
+    async def _finish(
+        body: FinishSessionRequest, capture_run_id: str | None = None
+    ) -> dict[str, Any]:
         if body.status not in {"completed", "failed", "cancelled"}:
             raise HTTPException(400, "status must be completed, failed or cancelled")
         try:
@@ -428,16 +468,25 @@ def create_app(
                 final_reward=body.final_reward,
                 status=body.status,
                 metadata=body.metadata,
+                capture_run_id=body.capture_run_id or capture_run_id,
             )
         except TokenizerError as error:
             raise HTTPException(409, str(error)) from error
 
-    @app.api_route(
-        "/v1/{path:path}",
-        methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    )
-    async def proxy(path: str, request: Request) -> Response:
+    @app.post("/agentrl/sessions/finish")
+    async def finish_session(body: FinishSessionRequest) -> dict[str, Any]:
+        return await _finish(body)
+
+    @app.post("/capture-runs/{capture_run_id}/agentrl/sessions/finish")
+    async def finish_session_for_run(
+        capture_run_id: str, body: FinishSessionRequest
+    ) -> dict[str, Any]:
+        return await _finish(body, capture_run_id)
+
+    async def _proxy(path: str, request: Request, capture_run_id: str | None) -> Response:
         tracking = _tracking_headers(request.headers)
+        if capture_run_id:
+            tracking["capture_run_id"] = capture_run_id
         body = await request.body()
         if path == "chat/completions":
             try:
@@ -460,6 +509,22 @@ def create_app(
             body=body,
             upstream=upstream,
         )
+
+    @app.api_route(
+        "/v1/{path:path}",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    )
+    async def proxy(path: str, request: Request) -> Response:
+        return await _proxy(path, request, None)
+
+    @app.api_route(
+        "/capture-runs/{capture_run_id}/v1/{path:path}",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    )
+    async def proxy_for_run(
+        capture_run_id: str, path: str, request: Request
+    ) -> Response:
+        return await _proxy(path, request, capture_run_id)
 
     return app
 
@@ -713,6 +778,7 @@ def _tracking_headers(headers: Any) -> dict[str, str | None]:
         "tool_arguments": headers.get("x-agentrl-tool-arguments"),
         "observation": headers.get("x-agentrl-observation"),
         "request_id": headers.get("x-request-id"),
+        "capture_run_id": headers.get("x-agentrl-capture-run-id"),
     }
 
 
@@ -748,6 +814,11 @@ def _response_headers(response: httpx.Response) -> dict[str, str]:
         for name, value in response.headers.items()
         if name.lower() not in blocked
     }
+
+
+def _local_tokens(text: str) -> list[int]:
+    """Deterministic byte-level token IDs for offline desktop capture demos."""
+    return [int(value) for value in text.encode("utf-8")] or [0]
 
 
 def _extract_token_ids(body: dict[str, Any]) -> list[int]:
@@ -851,7 +922,13 @@ def main() -> None:
     )
 
 
-app = create_app() if _env("AGENTRL_CAPTURE_RUN_ID") else None
+app = (
+    create_app()
+    if _env("AGENTRL_CAPTURE_RUN_ID")
+    or _env("AGENTRL_DYNAMIC_CAPTURE") == "1"
+    or _env("AGENTRL_DYNAMIC_CAPTURE_PROXY") == "1"
+    else None
+)
 
 
 if __name__ == "__main__":
