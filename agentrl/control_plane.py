@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.agent_lightning import AgentLightningAdapter, RLLMHarnessAdapter
+from adapters.local_agents import ExternalAgentHarnessAdapter, OpenTalosHarnessAdapter
 from adapters.remote_backend import RemoteBackendError, RemoteTrainingBackend
 from adapters.remote_evaluation import (
     RemoteEvaluationError,
@@ -65,6 +66,8 @@ class AgentRLControlPlane:
         self.harnesses = harnesses or {
             "agent_lightning": AgentLightningAdapter(),
             "rllm": RLLMHarnessAdapter(),
+            "opentalos": OpenTalosHarnessAdapter(),
+            "external": ExternalAgentHarnessAdapter(),
         }
         self.backends = backends or {
             "verl": RemoteTrainingBackend("verl"),
@@ -91,6 +94,29 @@ class AgentRLControlPlane:
             model_registry=self.registry.capability,
         )
 
+    def _import_local_capture(self, capture_id: str, harness: str) -> None:
+        if harness not in {"opentalos", "external"}:
+            return
+        import threading
+
+        def worker() -> None:
+            try:
+                from local_capture import import_local_episodes
+
+                episodes = import_local_episodes(
+                    harness, limit=5 if harness == "opentalos" else 3
+                )
+                if episodes:
+                    self.ingest_episodes(capture_id, episodes)
+            except Exception:  # noqa: BLE001 - capture creation still succeeds
+                return
+
+        threading.Thread(
+            target=worker,
+            daemon=True,
+            name=f"agentrl-local-capture-{capture_id[:8]}",
+        ).start()
+
     def create_capture_run(self, request: CaptureRunRequest) -> dict[str, Any]:
         adapter = self._harness(request.harness)
         config = redact_value(request.model_dump(mode="json"))
@@ -110,6 +136,9 @@ class AgentRLControlPlane:
                 updated = self.store.update_capture_manifest(
                     str(existing["id"]), manifest
                 )
+                if int(existing.get("episode_count") or 0) == 0:
+                    self._import_local_capture(str(existing["id"]), request.harness)
+                    updated = self.store.get_capture_run(str(existing["id"])) or updated
                 return updated or existing
         # The adapter manifest contains the endpoint, so create the stable ID first.
         capture_id = self.store.create_capture_run(
@@ -126,7 +155,13 @@ class AgentRLControlPlane:
         run = self.store.update_capture_manifest(capture_id, manifest)
         if run is None:
             raise AgentRLControlError("capture run could not be created", 500)
+        self._import_local_capture(capture_id, request.harness)
+        if request.harness in {"opentalos", "external"}:
+            run = self.store.get_capture_run(capture_id) or run
         return run
+
+    def delete_capture_run(self, run_id: str) -> bool:
+        return self.store.delete_capture_run(run_id)
 
     def ingest_episodes(self, run_id: str, episodes: list[Episode]) -> int:
         run = self.store.get_capture_run(run_id)

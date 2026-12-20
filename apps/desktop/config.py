@@ -458,6 +458,7 @@ class DesktopConfig:
     def agentrl_environment(self) -> dict[str, str]:
         environment = self._agentrl_python_environment()
         environment["AGENTRL_DATA_DIR"] = str(self.data_dir / "agentrl")
+        environment["OPENTALOS_BASE_URL"] = self.api_url
         environment["AGENTRL_PUBLIC_URL"] = self.agentrl_url
         environment["CORS_ORIGINS"] = ",".join(
             (self.web_url, f"http://localhost:{self.web_port}")

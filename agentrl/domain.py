@@ -11,7 +11,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 
-HarnessId = Literal["agent_lightning", "rllm"]
+HarnessId = Literal["agent_lightning", "rllm", "opentalos", "external"]
 BackendId = Literal["verl", "areal"]
 JobStatus = Literal[
     "queued",

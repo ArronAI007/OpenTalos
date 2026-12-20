@@ -209,6 +209,16 @@ class AgentRLControlStore:
             )
         return count
 
+    def delete_capture_run(self, run_id: str) -> bool:
+        with self._connect() as connection:
+            connection.execute(
+                "DELETE FROM episodes WHERE capture_run_id = ?", (run_id,)
+            )
+            cursor = connection.execute(
+                "DELETE FROM capture_runs WHERE id = ?", (run_id,)
+            )
+            return cursor.rowcount > 0
+
     def complete_capture_run(self, run_id: str) -> dict[str, Any] | None:
         with self._connect() as connection:
             cursor = connection.execute(

@@ -87,3 +87,18 @@ async def test_capture_episodes_endpoint_supports_get_list() -> None:
         assert payload["capture_run"]["name"] == "browser-view"
         missing = await client.get("/capture-runs/missing/episodes")
         assert missing.status_code == 404
+
+
+async def test_delete_capture_run_removes_record_and_episodes() -> None:
+    transport = httpx.ASGITransport(app=main_module.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        created = await client.post(
+            "/capture-runs",
+            json={"harness": "agent_lightning", "name": "to-delete"},
+        )
+        run_id = created.json()["id"]
+        deleted = await client.delete(f"/capture-runs/{run_id}")
+        assert deleted.status_code == 200
+        assert deleted.json()["deleted"] is True
+        assert (await client.get(f"/capture-runs/{run_id}")).status_code == 404
+        assert (await client.delete(f"/capture-runs/{run_id}")).status_code == 404

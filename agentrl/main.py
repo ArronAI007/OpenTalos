@@ -176,6 +176,13 @@ async def list_capture_run_episodes(run_id: str, limit: int = 100) -> dict:
     }
 
 
+@app.delete("/capture-runs/{run_id}")
+async def delete_capture_run(run_id: str) -> dict:
+    if not control_plane.delete_capture_run(run_id):
+        raise HTTPException(404, "capture run not found")
+    return {"deleted": True, "id": run_id}
+
+
 @app.post("/capture-runs/{run_id}/complete")
 async def complete_capture_run(run_id: str) -> dict:
     try:

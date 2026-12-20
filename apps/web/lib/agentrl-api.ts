@@ -16,7 +16,7 @@ export interface AgentRLComparison {
   expected: string;
 }
 
-export type AgentRLHarness = "agent_lightning" | "rllm";
+export type AgentRLHarness = "agent_lightning" | "rllm" | "opentalos" | "external";
 export type AgentRLBackend = "verl" | "areal";
 
 export interface AgentRLCapability {
@@ -230,6 +230,12 @@ export async function createAgentRLCaptureRun(input: {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
+  });
+}
+
+export async function deleteAgentRLCaptureRun(id: string): Promise<void> {
+  await fetchJson(`${AGENTRL_URL}/capture-runs/${encodeURIComponent(id)}`, {
+    method: "DELETE",
   });
 }
 

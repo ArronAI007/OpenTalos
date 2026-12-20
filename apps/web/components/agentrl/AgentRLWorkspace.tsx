@@ -14,6 +14,7 @@ import {
   createAgentRLEvaluation,
   createAgentRLCaptureRun,
   createAgentRLTrainingJob,
+  deleteAgentRLCaptureRun,
   getAgentRLCapabilities,
   listAgentRLCaptureRuns,
   listAgentRLDatasets,
@@ -331,7 +332,14 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
                 created,
                 ...current.filter((item) => item.id !== created.id),
               ]);
-              setNotice(`轨迹接入已就绪：${created.id}`);
+              if (created.episode_count > 0) await refresh();
+              setNotice(
+                `轨迹接入已就绪：${created.id}${
+                  created.episode_count > 0
+                    ? `（已采集 ${created.episode_count} 条轨迹）`
+                    : ""
+                }`
+              );
             })
           }
           onComplete={(id) =>
@@ -340,6 +348,26 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
               setCaptures((current) =>
                 current.map((item) => (item.id === id ? completed : item))
               );
+            })
+          }
+          onDelete={(id) =>
+            runAction(async () => {
+              if (
+                !window.confirm(
+                  "删除这条采集记录及其轨迹？已生成的数据集不受影响。"
+                )
+              ) {
+                return;
+              }
+              await deleteAgentRLCaptureRun(id);
+              setCaptures((current) =>
+                current.filter((item) => item.id !== id)
+              );
+              setEpisodes((current) =>
+                current.filter((item) => item.capture_run_id !== id)
+              );
+              setNotice("已删除采集记录");
+              await refresh();
             })
           }
         />
@@ -667,6 +695,7 @@ function CapturePanel({
   onUpstreamUrl,
   onStart,
   onComplete,
+  onDelete,
 }: {
   capabilities: AgentRLCapabilities | null;
   captures: AgentRLCaptureRun[];
@@ -682,6 +711,7 @@ function CapturePanel({
   onUpstreamUrl: (value: string) => void;
   onStart: () => Promise<void>;
   onComplete: (id: string) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
 }) {
   const [selectedCaptureId, setSelectedCaptureId] = useState<string | null>(
     null
@@ -729,6 +759,18 @@ function CapturePanel({
             onChange={onUpstreamUrl}
           />
         </div>
+        {harness === "opentalos" && (
+          <p className="mt-3 rounded-lg border border-border bg-sidebar/40 px-3 py-2 text-xs text-text-secondary">
+            将自动接入 OpenTalos 本地最近的任务轨迹（含 user / assistant /
+            tool 调用记录），无需额外配置代理。
+          </p>
+        )}
+        {harness === "external" && (
+          <p className="mt-3 rounded-lg border border-border bg-sidebar/40 px-3 py-2 text-xs text-text-secondary">
+            将自动接入本机外部 Agent（Pi / Codex / Claude Code / DSH /
+            WorkBuddy）的最近会话轨迹。
+          </p>
+        )}
         <button
           type="button"
           disabled={busy || !name.trim()}
@@ -776,6 +818,14 @@ function CapturePanel({
                     完成采集
                   </button>
                 )}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void onDelete(item.id)}
+                  className="rounded border border-border px-2 py-1 text-xs text-red-600 hover:bg-sidebar disabled:opacity-40"
+                >
+                  删除
+                </button>
               </div>
             ))}
           </div>

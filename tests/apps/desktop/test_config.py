@@ -58,6 +58,7 @@ def test_default_config_builds_loopback_services(tmp_path: Path) -> None:
     assert web_env["NEXT_PUBLIC_AGENTRL_URL"] == config.agentrl_url
     agentrl_env = config.agentrl_environment()
     assert agentrl_env["AGENTRL_DATA_DIR"] == str(tmp_path / ".data" / "agentrl")
+    assert agentrl_env["OPENTALOS_BASE_URL"] == config.api_url
     assert agentrl_env["CORS_ORIGINS"] == "http://127.0.0.1:3010,http://localhost:3010"
     assert agentrl_env["AGENTRL_VERL_WORKER_URL"] == config.agentrl_verl_worker_url
     assert agentrl_env["AGENTRL_EVAL_WORKER_URL"] == config.agentrl_eval_worker_url
