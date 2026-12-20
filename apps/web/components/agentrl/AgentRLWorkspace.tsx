@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   AGENTRL_UNSUPPORTED,
@@ -102,6 +102,7 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const pendingImportRef = useRef<string | null>(null);
 
   const [captureName, setCaptureName] = useState("OpenTalos Harness");
   const [captureSource, setCaptureSource] = useState<AgentRLHarness>("opentalos");
@@ -152,6 +153,27 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
     const firstDataset = nextDatasets[0];
     if (firstDataset) {
       setDatasetId((current) => current || firstDataset.id);
+    }
+    const pendingId = pendingImportRef.current;
+    if (pendingId) {
+      const capture = nextCaptures.find((item) => item.id === pendingId);
+      if (
+        capture &&
+        (capture.status === "completed" || capture.status === "failed")
+      ) {
+        pendingImportRef.current = null;
+        if (capture.status === "failed") {
+          setError(
+            `轨迹导入失败：${capture.error ?? "所选会话无法读取或为空"}`
+          );
+          setNotice(null);
+        } else {
+          setError(null);
+          setNotice(
+            `轨迹导入完成：${capture.name}（${capture.episode_count} 条轨迹）`
+          );
+        }
+      }
     }
   }, []);
 
@@ -345,16 +367,21 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
                 created,
                 ...current.filter((item) => item.id !== created.id),
               ]);
+              if (localSource && created.status === "capturing") {
+                pendingImportRef.current = created.id;
+                setNotice(
+                  existingIds.has(created.id)
+                    ? `已复用已有采集任务：${created.name}，正在导入轨迹…`
+                    : `已创建采集任务：${created.name}，正在导入轨迹…`
+                );
+              } else {
+                setNotice(
+                  existingIds.has(created.id)
+                    ? `已复用已有采集任务：${created.name}`
+                    : `轨迹接入已就绪：${created.name}（${created.episode_count} 条轨迹）`
+                );
+              }
               if (created.episode_count > 0 || localSource) await refresh();
-              setNotice(
-                existingIds.has(created.id)
-                  ? `已复用已有采集任务：${created.id}`
-                  : `轨迹接入已就绪：${created.id}${
-                      created.episode_count > 0
-                        ? `（已采集 ${created.episode_count} 条轨迹）`
-                        : "，正在导入轨迹…"
-                    }`
-              );
             })
           }
           onComplete={(id) =>
@@ -375,6 +402,9 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
                 return;
               }
               await deleteAgentRLCaptureRun(id);
+              if (pendingImportRef.current === id) {
+                pendingImportRef.current = null;
+              }
               setCaptures((current) =>
                 current.filter((item) => item.id !== id)
               );
@@ -1013,12 +1043,32 @@ function CapturePanel({
                   {item.name}
                 </button>
                 <span className="text-xs text-text-secondary">{item.harness}</span>
-                <span className="rounded bg-sidebar px-1.5 py-0.5 text-[10px] text-text-secondary">
-                  {item.status}
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10px] ${
+                    item.status === "failed"
+                      ? "bg-red-500/10 text-red-600"
+                      : item.status === "completed"
+                        ? "bg-emerald-500/10 text-emerald-700"
+                        : "bg-amber-500/15 text-amber-700"
+                  }`}
+                >
+                  {item.status === "capturing"
+                    ? "采集中"
+                    : item.status === "completed"
+                      ? "已完成"
+                      : "失败"}
                 </span>
                 <span className="text-xs text-text-secondary">
                   {item.episode_count} Episode
                 </span>
+                {item.error && (
+                  <span
+                    className="max-w-[320px] truncate text-xs text-red-600"
+                    title={item.error}
+                  >
+                    {item.error}
+                  </span>
+                )}
                 {item.status === "capturing" && (
                   <button
                     type="button"

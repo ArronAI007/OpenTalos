@@ -122,3 +122,62 @@ async def test_capture_source_traces_endpoint(monkeypatch) -> None:
         payload = response.json()
         assert payload["source"] == "opentalos"
         assert payload["traces"][0]["id"] == "trace-1"
+
+
+async def test_local_capture_import_marks_run_completed_or_failed(monkeypatch) -> None:
+    from domain import Episode, TraceStep
+
+    episode = Episode(
+        task_id="local-1",
+        agent_id="opentalos",
+        steps=[
+            TraceStep(
+                index=0,
+                prompt_token_ids=[1],
+                completion_token_ids=[2],
+                final_reward=1.0,
+            )
+        ],
+        final_reward=1.0,
+    )
+    monkeypatch.setattr(
+        "local_capture.import_local_episodes",
+        lambda harness, *, limit=5, trace_ids=None: [episode],
+    )
+    transport = httpx.ASGITransport(app=main_module.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        created = await client.post(
+            "/capture-runs",
+            json={"harness": "opentalos", "name": "local-complete", "trace_ids": ["t1"]},
+        )
+        assert created.status_code == 201
+        run_id = created.json()["id"]
+        for _ in range(50):
+            current = (await client.get(f"/capture-runs/{run_id}")).json()
+            if current["status"] != "capturing":
+                break
+            import asyncio
+
+            await asyncio.sleep(0.05)
+        assert current["status"] == "completed"
+        assert current["episode_count"] == 1
+
+    monkeypatch.setattr(
+        "local_capture.import_local_episodes",
+        lambda harness, *, limit=5, trace_ids=None: [],
+    )
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        created = await client.post(
+            "/capture-runs",
+            json={"harness": "opentalos", "name": "local-empty", "trace_ids": ["t1"]},
+        )
+        run_id = created.json()["id"]
+        for _ in range(50):
+            current = (await client.get(f"/capture-runs/{run_id}")).json()
+            if current["status"] != "capturing":
+                break
+            import asyncio
+
+            await asyncio.sleep(0.05)
+        assert current["status"] == "failed"
+        assert "没有找到可导入的轨迹" in (current["error"] or "")

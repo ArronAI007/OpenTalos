@@ -132,10 +132,21 @@ class AgentRLControlPlane:
                     limit=5 if harness == "opentalos" else 3,
                     trace_ids=trace_ids,
                 )
-                if episodes:
-                    self.ingest_episodes(capture_id, episodes)
-            except Exception:  # noqa: BLE001 - capture creation still succeeds
+            except Exception as error:  # noqa: BLE001
+                self.store.fail_capture_run(
+                    capture_id, f"本地轨迹读取失败：{error}"
+                )
                 return
+            if not episodes:
+                self.store.fail_capture_run(
+                    capture_id, "没有找到可导入的轨迹（所选会话为空或无法读取）"
+                )
+                return
+            try:
+                self.ingest_episodes(capture_id, episodes)
+                self.store.complete_capture_run(capture_id)
+            except Exception as error:  # noqa: BLE001
+                self.store.fail_capture_run(capture_id, f"轨迹导入失败：{error}")
 
         threading.Thread(
             target=worker,

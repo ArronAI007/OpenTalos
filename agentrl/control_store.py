@@ -209,6 +209,19 @@ class AgentRLControlStore:
             )
         return count
 
+    def fail_capture_run(
+        self, run_id: str, error: str
+    ) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "UPDATE capture_runs SET status = 'failed', error = ?, updated_at = ?"
+                " WHERE id = ?",
+                (error, now(), run_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+        return self.get_capture_run(run_id)
+
     def delete_capture_run(self, run_id: str) -> bool:
         with self._connect() as connection:
             connection.execute(

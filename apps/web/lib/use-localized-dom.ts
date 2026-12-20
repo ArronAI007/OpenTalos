@@ -1911,6 +1911,8 @@ const EN: Record<string, string> = {
   "没有可用的本地轨迹。": "No local traces available.",
   "，正在导入轨迹…": "; importing traces…",
   "该 Agent 暂无本地会话轨迹。": "This Agent has no local session traces yet.",
+  "所选会话无法读取或为空": "the selected sessions are empty or unreadable",
+  "采集中": "Importing",
   "评估中": "Evaluating",
   "正在评估：": "Evaluating:",
   "未评估：": "Not yet evaluated:",
