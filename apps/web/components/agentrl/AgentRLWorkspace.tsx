@@ -791,6 +791,14 @@ function CapturePanel({
     externalAgentIds.length > 0
       ? externalAgentIds
       : ["pi", "codex", "claude-code", "dsh", "workbuddy"];
+  const externalAgentLabel = (agent: string) =>
+    ({
+      pi: "Pi",
+      codex: "Codex",
+      "claude-code": "Claude Code",
+      dsh: "DSH",
+      workbuddy: "WorkBuddy",
+    })[agent] ?? agent;
   const visibleTraces =
     harness === "external"
       ? captureTraces.filter((item) => item.source === externalAgentFilter)
@@ -884,7 +892,7 @@ function CapturePanel({
                 >
                   {externalAgentOptions.map((agent) => (
                     <option key={agent} value={agent}>
-                      {agent}
+                      {externalAgentLabel(agent)}
                     </option>
                   ))}
                 </select>
