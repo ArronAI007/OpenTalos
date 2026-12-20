@@ -101,13 +101,17 @@ class AgentRLControlPlane:
         )
 
     def list_capture_traces(
-        self, source: str, *, limit: int = 100
+        self,
+        source: str,
+        *,
+        limit: int = 100,
+        agent: str | None = None,
     ) -> list[dict[str, Any]]:
         if source not in {"opentalos", "external"}:
             raise AgentRLControlError("unknown capture source", 404)
         from local_capture import list_local_traces
 
-        return list_local_traces(source, limit=limit)
+        return list_local_traces(source, limit=limit, agent=agent)
 
     def _import_local_capture(
         self,

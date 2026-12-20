@@ -231,10 +231,12 @@ export async function listAgentRLCaptureRuns(): Promise<AgentRLCaptureRun[]> {
 }
 
 export async function listAgentRLCaptureTraces(
-  source: string
+  source: string,
+  agent?: string
 ): Promise<AgentRLCaptureTrace[]> {
+  const query = agent ? `?agent=${encodeURIComponent(agent)}` : "";
   return fetchJson<{ source: string; traces: AgentRLCaptureTrace[] }>(
-    `${AGENTRL_URL}/capture-sources/${encodeURIComponent(source)}/traces`,
+    `${AGENTRL_URL}/capture-sources/${encodeURIComponent(source)}/traces${query}`,
     { cache: "no-store" }
   ).then((data) => data.traces);
 }

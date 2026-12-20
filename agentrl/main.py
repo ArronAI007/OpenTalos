@@ -128,13 +128,22 @@ async def capabilities() -> dict:
 async def list_capture_source_traces(
     source: str,
     limit: int = 100,
+    agent: str | None = None,
 ) -> dict:
     try:
-        traces = await asyncio.to_thread(
-            control_plane.list_capture_traces,
-            source,
-            limit=max(1, min(limit, 250)),
-        )
+        if agent:
+            traces = await asyncio.to_thread(
+                control_plane.list_capture_traces,
+                source,
+                limit=max(1, min(limit, 250)),
+                agent=agent,
+            )
+        else:
+            traces = await asyncio.to_thread(
+                control_plane.list_capture_traces,
+                source,
+                limit=max(1, min(limit, 250)),
+            )
     except AgentRLControlError as error:
         raise _control_error(error) from error
     return {"source": source, "traces": traces}

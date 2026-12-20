@@ -255,9 +255,14 @@ def list_opentalos_traces(*, limit: int = 100) -> list[dict[str, Any]]:
     return traces
 
 
-def list_external_traces(*, limit: int = 100) -> list[dict[str, Any]]:
+def list_external_traces(
+    *, limit: int = 100, agent: str | None = None
+) -> list[dict[str, Any]]:
     base = _base_url()
-    payload = _get_json(f"{base}/api/local-sessions?limit={max(1, min(limit, 250))}", timeout=120.0)
+    query = f"?limit={max(1, min(limit, 250))}"
+    if agent:
+        query += f"&source={agent}"
+    payload = _get_json(f"{base}/api/local-sessions{query}", timeout=120.0)
     sessions = payload.get("sessions") if isinstance(payload, dict) else []
     traces: list[dict[str, Any]] = []
     for session in sessions if isinstance(sessions, list) else []:
@@ -283,11 +288,13 @@ def list_external_traces(*, limit: int = 100) -> list[dict[str, Any]]:
     return traces
 
 
-def list_local_traces(harness: str, *, limit: int = 100) -> list[dict[str, Any]]:
+def list_local_traces(
+    harness: str, *, limit: int = 100, agent: str | None = None
+) -> list[dict[str, Any]]:
     if harness == "opentalos":
         return list_opentalos_traces(limit=limit)
     if harness == "external":
-        return list_external_traces(limit=limit)
+        return list_external_traces(limit=limit, agent=agent)
     return []
 
 

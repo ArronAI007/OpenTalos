@@ -737,6 +737,7 @@ function CapturePanel({
   );
   const [tracesLoading, setTracesLoading] = useState(false);
   const [tracesError, setTracesError] = useState<string | null>(null);
+  const [externalAgentFilter, setExternalAgentFilter] = useState("pi");
   useEffect(() => {
     if (!localSource) return;
     let active = true;
@@ -747,10 +748,25 @@ function CapturePanel({
         .then((list) => {
           if (!active) return;
           setCaptureTraces(list);
-          const defaultLimit = harness === "opentalos" ? 5 : 3;
-          setSelectedTraceIds(
-            new Set(list.slice(0, defaultLimit).map((item) => item.id))
-          );
+          if (harness === "external") {
+            const agents = Array.from(
+              new Set(list.map((item) => item.source).filter(Boolean))
+            );
+            const chosen = agents.includes("pi")
+              ? "pi"
+              : agents[0] ?? "pi";
+            setExternalAgentFilter(chosen);
+            const visible = list.filter(
+              (item) => item.source === chosen
+            );
+            setSelectedTraceIds(
+              new Set(visible.slice(0, 3).map((item) => item.id))
+            );
+          } else {
+            setSelectedTraceIds(
+              new Set(list.slice(0, 5).map((item) => item.id))
+            );
+          }
         })
         .catch((reason) => {
           if (!active) return;
@@ -768,6 +784,17 @@ function CapturePanel({
       active = false;
     };
   }, [harness, localSource]);
+  const externalAgentIds = Array.from(
+    new Set(captureTraces.map((item) => item.source).filter(Boolean))
+  );
+  const externalAgentOptions =
+    externalAgentIds.length > 0
+      ? externalAgentIds
+      : ["pi", "codex", "claude-code", "dsh", "workbuddy"];
+  const visibleTraces =
+    harness === "external"
+      ? captureTraces.filter((item) => item.source === externalAgentFilter)
+      : captureTraces;
   const [selectedCaptureId, setSelectedCaptureId] = useState<string | null>(
     null
   );
@@ -836,18 +863,48 @@ function CapturePanel({
         )}
         {localSource && (
           <div className="mt-3 rounded-lg border border-border p-3">
+            {harness === "external" && (
+              <label className="mb-2 flex items-center gap-2 text-xs">
+                外部 Agent
+                <select
+                  value={externalAgentFilter}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setExternalAgentFilter(next);
+                    setSelectedTraceIds(
+                      new Set(
+                        captureTraces
+                          .filter((item) => item.source === next)
+                          .slice(0, 3)
+                          .map((item) => item.id)
+                      )
+                    );
+                  }}
+                  className="rounded-lg border border-border bg-surface px-2 py-1 text-text"
+                >
+                  {externalAgentOptions.map((agent) => (
+                    <option key={agent} value={agent}>
+                      {agent}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-text-secondary">
+                  {visibleTraces.length} 条会话
+                </span>
+              </label>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium">
                 选择要采集的会话轨迹（已选 {selectedTraceIds.size} /{" "}
-                {captureTraces.length}）
+                {visibleTraces.length}）
               </span>
               <span className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  disabled={tracesLoading || captureTraces.length === 0}
+                  disabled={tracesLoading || visibleTraces.length === 0}
                   onClick={() =>
                     setSelectedTraceIds(
-                      new Set(captureTraces.map((item) => item.id))
+                      new Set(visibleTraces.map((item) => item.id))
                     )
                   }
                   className="rounded border border-border px-1.5 py-0.5 text-[10px] text-text-secondary hover:bg-sidebar disabled:opacity-40"
@@ -868,13 +925,15 @@ function CapturePanel({
               <p className="mt-2 text-xs text-text-secondary">加载本地轨迹列表…</p>
             ) : tracesError ? (
               <p className="mt-2 text-xs text-red-600">{tracesError}</p>
-            ) : captureTraces.length === 0 ? (
+            ) : visibleTraces.length === 0 ? (
               <p className="mt-2 text-xs text-text-secondary">
-                没有可用的本地轨迹。
+                {harness === "external"
+                  ? "该 Agent 暂无本地会话轨迹。"
+                  : "没有可用的本地轨迹。"}
               </p>
             ) : (
               <div className="mt-2 max-h-60 space-y-1 overflow-y-auto">
-                {captureTraces.map((trace) => (
+                {visibleTraces.map((trace) => (
                   <label
                     key={trace.id}
                     className="flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-sidebar"
