@@ -29,6 +29,7 @@ export interface AgentRLCapability {
 
 export interface AgentRLCapabilities {
   harnesses: AgentRLCapability[];
+  capture_sources?: AgentRLCapability[];
   backends: AgentRLCapability[];
   supported_pairs: Array<{ harness: AgentRLHarness; backend: AgentRLBackend }>;
   evaluation_worker: {

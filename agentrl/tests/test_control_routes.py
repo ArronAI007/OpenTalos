@@ -32,6 +32,9 @@ async def test_capabilities_and_capture_routes() -> None:
         capabilities = await client.get("/capabilities")
         assert capabilities.status_code == 200
         assert capabilities.json()["harnesses"][0]["id"] == "agent_lightning"
+        assert [
+            item["id"] for item in capabilities.json()["capture_sources"]
+        ] == ["opentalos", "external"]
         assert capabilities.json()["evaluation_worker"]["available"] is True
         assert "model_registry" in capabilities.json()
 

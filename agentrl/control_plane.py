@@ -66,6 +66,8 @@ class AgentRLControlPlane:
         self.harnesses = harnesses or {
             "agent_lightning": AgentLightningAdapter(),
             "rllm": RLLMHarnessAdapter(),
+        }
+        self.capture_sources = {
             "opentalos": OpenTalosHarnessAdapter(),
             "external": ExternalAgentHarnessAdapter(),
         }
@@ -78,6 +80,9 @@ class AgentRLControlPlane:
 
     def capabilities(self) -> CapabilitiesResponse:
         harnesses = [adapter.capability for adapter in self.harnesses.values()]
+        capture_sources = [
+            adapter.capability for adapter in self.capture_sources.values()
+        ]
         backends = [adapter.capability for adapter in self.backends.values()]
         supported_pairs = [
             {"harness": harness.id, "backend": backend.id}
@@ -88,6 +93,7 @@ class AgentRLControlPlane:
         ]
         return CapabilitiesResponse(
             harnesses=harnesses,
+            capture_sources=capture_sources,
             backends=backends,
             supported_pairs=supported_pairs,
             evaluation_worker=self.evaluator.capability,
@@ -118,7 +124,7 @@ class AgentRLControlPlane:
         ).start()
 
     def create_capture_run(self, request: CaptureRunRequest) -> dict[str, Any]:
-        adapter = self._harness(request.harness)
+        adapter = self._capture_adapter(request.harness)
         config = redact_value(request.model_dump(mode="json"))
         # Idempotent creation: clicking create twice with the same harness, name
         # and config reuses the existing capture record instead of duplicating it.
@@ -189,7 +195,12 @@ class AgentRLControlPlane:
                 capture_run_id=request.capture_run_id,
                 limit=100000,
             )
-            harness = capture["harness"]
+            source_harness = capture["harness"]
+            harness = (
+                source_harness
+                if source_harness in {"agent_lightning", "rllm"}
+                else "agent_lightning"
+            )
         else:
             episodes = self.store.get_episodes_by_ids(request.episode_ids)
             if not episodes:
@@ -216,6 +227,7 @@ class AgentRLControlPlane:
                 "schema": "opentalos-agentrl-dataset-v1",
                 "episode_ids": [episode["id"] for episode in episodes],
                 "source_capture_run_id": request.capture_run_id,
+                "source_capture_harness": capture["harness"] if request.capture_run_id else None,
                 "digest": digest,
             },
         )
@@ -673,6 +685,13 @@ class AgentRLControlPlane:
                 error=f"automatic regression failed: {error}",
             )
         return self.store.get_training_job(job["id"]) or job
+
+    def _capture_adapter(self, harness: HarnessId):
+        adapter = self.capture_sources.get(harness) or self.harnesses.get(harness)
+        if adapter is None or not adapter.capability.available:
+            reason = adapter.capability.reason if adapter else "unknown harness"
+            raise AgentRLControlError(f"{harness} is unavailable: {reason}", 409)
+        return adapter
 
     def _harness(self, harness: HarnessId):
         adapter = self.harnesses.get(harness)

@@ -1901,6 +1901,7 @@ const EN: Record<string, string> = {
   "tool 调用记录），无需额外配置代理。": "tool calls); no proxy configuration needed.",
   "将自动接入本机外部 Agent（Pi / Codex / Claude Code / DSH /": "Automatically imports recent local external Agent sessions (Pi / Codex / Claude Code / DSH /",
   "WorkBuddy）的最近会话轨迹。": "WorkBuddy).",
+  "轨迹来源": "Trace source",
   "评估中": "Evaluating",
   "正在评估：": "Evaluating:",
   "未评估：": "Not yet evaluated:",

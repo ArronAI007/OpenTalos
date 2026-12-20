@@ -181,6 +181,7 @@ class RegistryCapability(BaseModel):
 
 class CapabilitiesResponse(BaseModel):
     harnesses: list[HarnessCapability]
+    capture_sources: list[HarnessCapability] = Field(default_factory=list)
     backends: list[BackendCapability]
     supported_pairs: list[dict[str, str]]
     evaluation_worker: EvaluationCapability

@@ -102,7 +102,9 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
   const [notice, setNotice] = useState<string | null>(null);
 
   const [captureName, setCaptureName] = useState("OpenTalos Harness");
-  const [harness, setHarness] = useState<AgentRLHarness>("agent_lightning");
+  const [captureSource, setCaptureSource] = useState<AgentRLHarness>("opentalos");
+  const [trainingHarness, setTrainingHarness] =
+    useState<AgentRLHarness>("agent_lightning");
   const [agentId, setAgentId] = useState("");
   const [upstreamUrl, setUpstreamUrl] = useState("");
   const [datasetId, setDatasetId] = useState("");
@@ -188,6 +190,12 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
   }, [refresh, running]);
 
   const activeCapabilities = capabilities;
+  const availableCaptureSources = useMemo(
+    () =>
+      activeCapabilities?.capture_sources?.filter((item) => item.available) ??
+      [],
+    [activeCapabilities]
+  );
   const availableHarnesses = useMemo(
     () => activeCapabilities?.harnesses.filter((item) => item.available) ?? [],
     [activeCapabilities]
@@ -196,9 +204,18 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
     () => activeCapabilities?.backends.filter((item) => item.available) ?? [],
     [activeCapabilities]
   );
-  const selectedHarness = availableHarnesses.some((item) => item.id === harness)
-    ? harness
-    : ((availableHarnesses[0]?.id as AgentRLHarness | undefined) ?? harness);
+  const selectedCaptureSource = availableCaptureSources.some(
+    (item) => item.id === captureSource
+  )
+    ? captureSource
+    : ((availableCaptureSources[0]?.id as AgentRLHarness | undefined) ??
+      "opentalos");
+  const selectedHarness = availableHarnesses.some(
+    (item) => item.id === trainingHarness
+  )
+    ? trainingHarness
+    : ((availableHarnesses[0]?.id as AgentRLHarness | undefined) ??
+      trainingHarness);
   const selectedBackend = availableBackends.some((item) => item.id === backend)
     ? backend
     : ((availableBackends[0]?.id as AgentRLBackend | undefined) ?? backend);
@@ -298,8 +315,8 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
           captures={captures}
           episodes={episodes}
           busy={busy}
-          harness={selectedHarness}
-          onHarness={setHarness}
+          harness={selectedCaptureSource}
+          onHarness={setCaptureSource}
           name={captureName}
           onName={setCaptureName}
           agentId={agentId}
@@ -313,7 +330,7 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
               const upstream = upstreamUrl.trim() || null;
               const existing = captures.find(
                 (item) =>
-                  item.harness === selectedHarness &&
+                  item.harness === selectedCaptureSource &&
                   item.name === name &&
                   (item.config?.agent_id ?? null) === agent &&
                   (item.config?.upstream_base_url ?? null) === upstream
@@ -323,7 +340,7 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
                 return;
               }
               const created = await createAgentRLCaptureRun({
-                harness: selectedHarness,
+                harness: selectedCaptureSource,
                 name,
                 agent_id: agent ?? undefined,
                 upstream_base_url: upstream ?? undefined,
@@ -404,7 +421,7 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
           datasetId={datasetId}
           onDatasetId={setDatasetId}
           harness={selectedHarness}
-          onHarness={setHarness}
+          onHarness={setTrainingHarness}
           backend={selectedBackend}
           onBackend={setBackend}
           algorithm={algorithm}
@@ -738,13 +755,13 @@ function CapturePanel({
         <h2 className="text-sm font-medium">新建采集任务</h2>
         <div className="mt-3 grid gap-3 md:grid-cols-2">
           <label className="text-sm">
-            Harness
+            轨迹来源
             <select
               value={harness}
               onChange={(event) => onHarness(event.target.value as AgentRLHarness)}
               className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1.5"
             >
-              {capabilities?.harnesses.map((item) => (
+              {(capabilities?.capture_sources ?? []).map((item) => (
                 <option key={item.id} value={item.id} disabled={!item.available}>
                   {item.name}{item.available ? "" : "（未接入）"}
                 </option>
@@ -752,12 +769,20 @@ function CapturePanel({
             </select>
           </label>
           <Input label="采集名称" value={name} onChange={onName} />
-          <Input label="Agent ID（可选）" value={agentId} onChange={onAgentId} />
-          <Input
-            label="上游模型/Gateway URL（可选）"
-            value={upstreamUrl}
-            onChange={onUpstreamUrl}
-          />
+          {harness !== "opentalos" && harness !== "external" && (
+            <>
+              <Input
+                label="Agent ID（可选）"
+                value={agentId}
+                onChange={onAgentId}
+              />
+              <Input
+                label="上游模型/Gateway URL（可选）"
+                value={upstreamUrl}
+                onChange={onUpstreamUrl}
+              />
+            </>
+          )}
         </div>
         {harness === "opentalos" && (
           <p className="mt-3 rounded-lg border border-border bg-sidebar/40 px-3 py-2 text-xs text-text-secondary">
