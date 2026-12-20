@@ -105,3 +105,20 @@ async def test_delete_capture_run_removes_record_and_episodes() -> None:
         assert deleted.json()["deleted"] is True
         assert (await client.get(f"/capture-runs/{run_id}")).status_code == 404
         assert (await client.delete(f"/capture-runs/{run_id}")).status_code == 404
+
+
+async def test_capture_source_traces_endpoint(monkeypatch) -> None:
+    monkeypatch.setattr(
+        main_module.control_plane,
+        "list_capture_traces",
+        lambda source, limit=100: [
+            {"id": "trace-1", "title": "Demo", "subtitle": "OpenTalos", "source": source}
+        ],
+    )
+    transport = httpx.ASGITransport(app=main_module.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/capture-sources/opentalos/traces")
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["source"] == "opentalos"
+        assert payload["traces"][0]["id"] == "trace-1"

@@ -124,6 +124,22 @@ async def capabilities() -> dict:
     return control_plane.capabilities().model_dump(mode="json")
 
 
+@app.get("/capture-sources/{source}/traces")
+async def list_capture_source_traces(
+    source: str,
+    limit: int = 100,
+) -> dict:
+    try:
+        traces = await asyncio.to_thread(
+            control_plane.list_capture_traces,
+            source,
+            limit=max(1, min(limit, 250)),
+        )
+    except AgentRLControlError as error:
+        raise _control_error(error) from error
+    return {"source": source, "traces": traces}
+
+
 @app.post("/capture-runs", status_code=201)
 async def create_capture_run(request: CaptureRunRequest) -> dict:
     try:

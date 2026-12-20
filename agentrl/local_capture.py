@@ -229,16 +229,82 @@ def build_episode(
     )
 
 
-def import_opentalos_episodes(*, limit: int = 5) -> list[Episode]:
+def list_opentalos_traces(*, limit: int = 100) -> list[dict[str, Any]]:
     base = _base_url()
     payload = _get_json(f"{base}/api/tasks", timeout=15.0)
     tasks = payload.get("tasks") if isinstance(payload, dict) else []
-    episodes: list[Episode] = []
+    traces: list[dict[str, Any]] = []
     for task in tasks if isinstance(tasks, list) else []:
-        if not isinstance(task, dict) or len(episodes) >= limit:
+        if not isinstance(task, dict):
             continue
         task_id = str(task.get("id") or "")
         if not task_id:
+            continue
+        traces.append(
+            {
+                "id": task_id,
+                "title": str(task.get("title") or f"OpenTalos 任务 {task_id[:8]}"),
+                "subtitle": f"OpenTalos · {task.get('agent_type') or 'react'}",
+                "updated_at": task.get("updated_at") or task.get("created_at"),
+                "source": "opentalos",
+            }
+        )
+        if len(traces) >= limit:
+            break
+    traces.sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    return traces
+
+
+def list_external_traces(*, limit: int = 100) -> list[dict[str, Any]]:
+    base = _base_url()
+    payload = _get_json(f"{base}/api/local-sessions?limit={max(1, min(limit, 250))}", timeout=120.0)
+    sessions = payload.get("sessions") if isinstance(payload, dict) else []
+    traces: list[dict[str, Any]] = []
+    for session in sessions if isinstance(sessions, list) else []:
+        if not isinstance(session, dict):
+            continue
+        trace_id = str(session.get("id") or "")
+        if not trace_id:
+            continue
+        source_name = str(session.get("source_name") or session.get("source") or "")
+        subtitle_parts = [part for part in (source_name, session.get("model"), session.get("cwd")) if part]
+        traces.append(
+            {
+                "id": trace_id,
+                "title": str(session.get("title") or session.get("preview") or trace_id),
+                "subtitle": " · ".join(str(part) for part in subtitle_parts),
+                "preview": session.get("preview"),
+                "updated_at": session.get("updated_at"),
+                "source": str(session.get("source") or "external"),
+            }
+        )
+        if len(traces) >= limit:
+            break
+    return traces
+
+
+def list_local_traces(harness: str, *, limit: int = 100) -> list[dict[str, Any]]:
+    if harness == "opentalos":
+        return list_opentalos_traces(limit=limit)
+    if harness == "external":
+        return list_external_traces(limit=limit)
+    return []
+
+
+def import_opentalos_episodes(
+    *, limit: int = 5, trace_ids: list[str] | None = None
+) -> list[Episode]:
+    base = _base_url()
+    payload = _get_json(f"{base}/api/tasks", timeout=15.0)
+    tasks = payload.get("tasks") if isinstance(payload, dict) else []
+    selected = set(trace_ids) if trace_ids is not None else None
+    episodes: list[Episode] = []
+    max_items = len(selected) if selected is not None else limit
+    for task in tasks if isinstance(tasks, list) else []:
+        if not isinstance(task, dict) or len(episodes) >= max_items:
+            continue
+        task_id = str(task.get("id") or "")
+        if not task_id or (selected is not None and task_id not in selected):
             continue
         try:
             detail = _get_json(f"{base}/api/tasks/{task_id}/messages", timeout=15.0)
@@ -262,18 +328,28 @@ def import_opentalos_episodes(*, limit: int = 5) -> list[Episode]:
     return episodes
 
 
-def import_external_episodes(*, limit: int = 3, source: str | None = None) -> list[Episode]:
+def import_external_episodes(
+    *,
+    limit: int = 3,
+    source: str | None = None,
+    trace_ids: list[str] | None = None,
+) -> list[Episode]:
     base = _base_url()
     query = "?limit=100" + (f"&source={source}" if source else "")
     payload = _get_json(f"{base}/api/local-sessions{query}", timeout=120.0)
     sessions = payload.get("sessions") if isinstance(payload, dict) else []
+    selected = set(trace_ids) if trace_ids is not None else None
     episodes: list[Episode] = []
+    max_items = len(selected) if selected is not None else limit
     for session in sessions if isinstance(sessions, list) else []:
-        if not isinstance(session, dict) or len(episodes) >= limit:
+        if not isinstance(session, dict) or len(episodes) >= max_items:
             continue
         session_source = str(session.get("source") or "")
         session_id = str(session.get("session_id") or "")
+        session_trace_id = str(session.get("id") or f"{session_source}:{session_id}")
         if not session_source or not session_id:
+            continue
+        if selected is not None and session_trace_id not in selected:
             continue
         try:
             detail = _get_json(
@@ -284,7 +360,7 @@ def import_external_episodes(*, limit: int = 3, source: str | None = None) -> li
             continue
         messages = detail.get("messages") if isinstance(detail, dict) else []
         episode = build_episode(
-            task_id=str(session.get("id") or f"{session_source}:{session_id}"),
+            task_id=session_trace_id,
             agent_id=session_source,
             model_id=str(session.get("model") or session_source),
             messages=messages if isinstance(messages, list) else [],
@@ -302,9 +378,16 @@ def import_external_episodes(*, limit: int = 3, source: str | None = None) -> li
     return episodes
 
 
-def import_local_episodes(harness: str, *, limit: int = 5) -> list[Episode]:
+def import_local_episodes(
+    harness: str,
+    *,
+    limit: int = 5,
+    trace_ids: list[str] | None = None,
+) -> list[Episode]:
     if harness == "opentalos":
-        return import_opentalos_episodes(limit=limit)
+        return import_opentalos_episodes(limit=limit, trace_ids=trace_ids)
     if harness == "external":
-        return import_external_episodes(limit=max(1, min(limit, 5)))
+        return import_external_episodes(
+            limit=max(1, min(limit, 5)), trace_ids=trace_ids
+        )
     return []

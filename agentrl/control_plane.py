@@ -100,7 +100,21 @@ class AgentRLControlPlane:
             model_registry=self.registry.capability,
         )
 
-    def _import_local_capture(self, capture_id: str, harness: str) -> None:
+    def list_capture_traces(
+        self, source: str, *, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        if source not in {"opentalos", "external"}:
+            raise AgentRLControlError("unknown capture source", 404)
+        from local_capture import list_local_traces
+
+        return list_local_traces(source, limit=limit)
+
+    def _import_local_capture(
+        self,
+        capture_id: str,
+        harness: str,
+        trace_ids: list[str] | None = None,
+    ) -> None:
         if harness not in {"opentalos", "external"}:
             return
         import threading
@@ -110,7 +124,9 @@ class AgentRLControlPlane:
                 from local_capture import import_local_episodes
 
                 episodes = import_local_episodes(
-                    harness, limit=5 if harness == "opentalos" else 3
+                    harness,
+                    limit=5 if harness == "opentalos" else 3,
+                    trace_ids=trace_ids,
                 )
                 if episodes:
                     self.ingest_episodes(capture_id, episodes)
@@ -143,7 +159,9 @@ class AgentRLControlPlane:
                     str(existing["id"]), manifest
                 )
                 if int(existing.get("episode_count") or 0) == 0:
-                    self._import_local_capture(str(existing["id"]), request.harness)
+                    self._import_local_capture(
+                        str(existing["id"]), request.harness, request.trace_ids
+                    )
                     updated = self.store.get_capture_run(str(existing["id"])) or updated
                 return updated or existing
         # The adapter manifest contains the endpoint, so create the stable ID first.
@@ -161,7 +179,7 @@ class AgentRLControlPlane:
         run = self.store.update_capture_manifest(capture_id, manifest)
         if run is None:
             raise AgentRLControlError("capture run could not be created", 500)
-        self._import_local_capture(capture_id, request.harness)
+        self._import_local_capture(capture_id, request.harness, request.trace_ids)
         if request.harness in {"opentalos", "external"}:
             run = self.store.get_capture_run(capture_id) or run
         return run

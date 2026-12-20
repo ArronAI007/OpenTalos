@@ -58,6 +58,15 @@ export interface AgentRLCaptureRun {
   error: string | null;
 }
 
+export interface AgentRLCaptureTrace {
+  id: string;
+  title: string;
+  subtitle: string;
+  preview?: string | null;
+  updated_at?: string | null;
+  source: string;
+}
+
 export interface AgentRLEpisodeStep {
   index: number;
   prompt_token_ids: number[];
@@ -221,11 +230,21 @@ export async function listAgentRLCaptureRuns(): Promise<AgentRLCaptureRun[]> {
   ).then((data) => data.runs);
 }
 
+export async function listAgentRLCaptureTraces(
+  source: string
+): Promise<AgentRLCaptureTrace[]> {
+  return fetchJson<{ source: string; traces: AgentRLCaptureTrace[] }>(
+    `${AGENTRL_URL}/capture-sources/${encodeURIComponent(source)}/traces`,
+    { cache: "no-store" }
+  ).then((data) => data.traces);
+}
+
 export async function createAgentRLCaptureRun(input: {
   harness: AgentRLHarness;
   name: string;
   agent_id?: string;
   upstream_base_url?: string;
+  trace_ids?: string[] | null;
 }): Promise<AgentRLCaptureRun> {
   return fetchJson<AgentRLCaptureRun>(`${AGENTRL_URL}/capture-runs`, {
     method: "POST",

@@ -17,6 +17,7 @@ import {
   deleteAgentRLCaptureRun,
   getAgentRLCapabilities,
   listAgentRLCaptureRuns,
+  listAgentRLCaptureTraces,
   listAgentRLDatasets,
   listAgentRLEpisodes,
   listAgentRLEvaluations,
@@ -28,6 +29,7 @@ import {
   type AgentRLCapability,
   type AgentRLCapabilities,
   type AgentRLCaptureRun,
+  type AgentRLCaptureTrace,
   type AgentRLDataset,
   type AgentRLEpisode,
   type AgentRLEpisodeStep,
@@ -323,39 +325,35 @@ export function AgentRLWorkspace({ section }: { section: AgentRLSection }) {
           onAgentId={setAgentId}
           upstreamUrl={upstreamUrl}
           onUpstreamUrl={setUpstreamUrl}
-          onStart={() =>
+          onStart={(traceIds) =>
             runAction(async () => {
               const name = captureName.trim();
               const agent = agentId.trim() || null;
               const upstream = upstreamUrl.trim() || null;
-              const existing = captures.find(
-                (item) =>
-                  item.harness === selectedCaptureSource &&
-                  item.name === name &&
-                  (item.config?.agent_id ?? null) === agent &&
-                  (item.config?.upstream_base_url ?? null) === upstream
-              );
-              if (existing) {
-                setNotice(`已复用已有采集任务：${existing.id}`);
-                return;
-              }
+              const localSource =
+                selectedCaptureSource === "opentalos" ||
+                selectedCaptureSource === "external";
+              const existingIds = new Set(captures.map((item) => item.id));
               const created = await createAgentRLCaptureRun({
                 harness: selectedCaptureSource,
                 name,
                 agent_id: agent ?? undefined,
                 upstream_base_url: upstream ?? undefined,
+                trace_ids: localSource ? traceIds : null,
               });
               setCaptures((current) => [
                 created,
                 ...current.filter((item) => item.id !== created.id),
               ]);
-              if (created.episode_count > 0) await refresh();
+              if (created.episode_count > 0 || localSource) await refresh();
               setNotice(
-                `轨迹接入已就绪：${created.id}${
-                  created.episode_count > 0
-                    ? `（已采集 ${created.episode_count} 条轨迹）`
-                    : ""
-                }`
+                existingIds.has(created.id)
+                  ? `已复用已有采集任务：${created.id}`
+                  : `轨迹接入已就绪：${created.id}${
+                      created.episode_count > 0
+                        ? `（已采集 ${created.episode_count} 条轨迹）`
+                        : "，正在导入轨迹…"
+                    }`
               );
             })
           }
@@ -726,10 +724,50 @@ function CapturePanel({
   onAgentId: (value: string) => void;
   upstreamUrl: string;
   onUpstreamUrl: (value: string) => void;
-  onStart: () => Promise<void>;
+  onStart: (traceIds: string[]) => Promise<void>;
   onComplete: (id: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }) {
+  const localSource = harness === "opentalos" || harness === "external";
+  const [captureTraces, setCaptureTraces] = useState<AgentRLCaptureTrace[]>(
+    []
+  );
+  const [selectedTraceIds, setSelectedTraceIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [tracesLoading, setTracesLoading] = useState(false);
+  const [tracesError, setTracesError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!localSource) return;
+    let active = true;
+    queueMicrotask(() => {
+      setTracesLoading(true);
+      setTracesError(null);
+      void listAgentRLCaptureTraces(harness)
+        .then((list) => {
+          if (!active) return;
+          setCaptureTraces(list);
+          const defaultLimit = harness === "opentalos" ? 5 : 3;
+          setSelectedTraceIds(
+            new Set(list.slice(0, defaultLimit).map((item) => item.id))
+          );
+        })
+        .catch((reason) => {
+          if (!active) return;
+          setCaptureTraces([]);
+          setSelectedTraceIds(new Set());
+          setTracesError(
+            reason instanceof Error ? reason.message : "本地轨迹加载失败"
+          );
+        })
+        .finally(() => {
+          if (active) setTracesLoading(false);
+        });
+    });
+    return () => {
+      active = false;
+    };
+  }, [harness, localSource]);
   const [selectedCaptureId, setSelectedCaptureId] = useState<string | null>(
     null
   );
@@ -786,20 +824,101 @@ function CapturePanel({
         </div>
         {harness === "opentalos" && (
           <p className="mt-3 rounded-lg border border-border bg-sidebar/40 px-3 py-2 text-xs text-text-secondary">
-            将自动接入 OpenTalos 本地最近的任务轨迹（含 user / assistant /
-            tool 调用记录），无需额外配置代理。
+            选择要采集的 OpenTalos 本地任务轨迹（含 user / assistant / tool
+            调用记录），无需额外配置代理。
           </p>
         )}
         {harness === "external" && (
           <p className="mt-3 rounded-lg border border-border bg-sidebar/40 px-3 py-2 text-xs text-text-secondary">
-            将自动接入本机外部 Agent（Pi / Codex / Claude Code / DSH /
-            WorkBuddy）的最近会话轨迹。
+            选择要采集的本机外部 Agent（Pi / Codex / Claude Code / DSH /
+            WorkBuddy）会话轨迹。
           </p>
+        )}
+        {localSource && (
+          <div className="mt-3 rounded-lg border border-border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium">
+                选择要采集的会话轨迹（已选 {selectedTraceIds.size} /{" "}
+                {captureTraces.length}）
+              </span>
+              <span className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={tracesLoading || captureTraces.length === 0}
+                  onClick={() =>
+                    setSelectedTraceIds(
+                      new Set(captureTraces.map((item) => item.id))
+                    )
+                  }
+                  className="rounded border border-border px-1.5 py-0.5 text-[10px] text-text-secondary hover:bg-sidebar disabled:opacity-40"
+                >
+                  全选
+                </button>
+                <button
+                  type="button"
+                  disabled={tracesLoading || selectedTraceIds.size === 0}
+                  onClick={() => setSelectedTraceIds(new Set())}
+                  className="rounded border border-border px-1.5 py-0.5 text-[10px] text-text-secondary hover:bg-sidebar disabled:opacity-40"
+                >
+                  清空
+                </button>
+              </span>
+            </div>
+            {tracesLoading ? (
+              <p className="mt-2 text-xs text-text-secondary">加载本地轨迹列表…</p>
+            ) : tracesError ? (
+              <p className="mt-2 text-xs text-red-600">{tracesError}</p>
+            ) : captureTraces.length === 0 ? (
+              <p className="mt-2 text-xs text-text-secondary">
+                没有可用的本地轨迹。
+              </p>
+            ) : (
+              <div className="mt-2 max-h-60 space-y-1 overflow-y-auto">
+                {captureTraces.map((trace) => (
+                  <label
+                    key={trace.id}
+                    className="flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-sidebar"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedTraceIds.has(trace.id)}
+                      onChange={() =>
+                        setSelectedTraceIds((current) => {
+                          const next = new Set(current);
+                          if (next.has(trace.id)) next.delete(trace.id);
+                          else next.add(trace.id);
+                          return next;
+                        })
+                      }
+                      className="mt-0.5"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">
+                        {trace.title}
+                      </span>
+                      <span className="block truncate text-[11px] text-text-secondary">
+                        {trace.subtitle}
+                        {trace.updated_at
+                          ? ` · ${String(trace.updated_at).replace("T", " ").slice(0, 19)}`
+                          : ""}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
         )}
         <button
           type="button"
-          disabled={busy || !name.trim()}
-          onClick={() => void onStart()}
+          disabled={
+            busy ||
+            !name.trim() ||
+            (localSource && (tracesLoading || selectedTraceIds.size === 0))
+          }
+          onClick={() =>
+            void onStart(localSource ? Array.from(selectedTraceIds) : [])
+          }
           className="mt-3 rounded-lg bg-text px-3 py-1.5 text-sm text-white disabled:opacity-40"
         >
           创建轨迹接入

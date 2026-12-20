@@ -98,6 +98,9 @@ class CaptureRunRequest(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     agent_id: str | None = None
     upstream_base_url: str | None = None
+    # Local capture sources (OpenTalos / external Agent): specific trace/session
+    # IDs to import. None keeps the default recent-N import; [] imports nothing.
+    trace_ids: list[str] | None = None
 
 
 class EpisodeBatch(BaseModel):

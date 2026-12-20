@@ -42,3 +42,38 @@ def test_build_episode_from_external_agent_messages() -> None:
     assert episode.agent_id == "pi"
     assert episode.steps[0].metadata["request_messages"][0]["content"] == "hello"
     assert episode.steps[0].metadata["completion_text"] == "hi"
+
+
+def test_select_specific_opentalos_trace_ids(monkeypatch) -> None:
+    import local_capture
+
+    def fake_get(url: str, timeout: float = 120.0):
+        if url.endswith("/api/tasks"):
+            return {
+                "tasks": [
+                    {"id": "task-a", "title": "A", "updated_at": "2026-12-18"},
+                    {"id": "task-b", "title": "B", "updated_at": "2026-12-19"},
+                ]
+            }
+        if url.endswith("/api/tasks/task-a/messages"):
+            return {
+                "messages": [
+                    {"kind": "user", "content": "q-a"},
+                    {"kind": "assistant", "content": "a-a"},
+                ]
+            }
+        if url.endswith("/api/tasks/task-b/messages"):
+            return {
+                "messages": [
+                    {"kind": "user", "content": "q-b"},
+                    {"kind": "assistant", "content": "a-b"},
+                ]
+            }
+        raise AssertionError(url)
+
+    monkeypatch.setattr(local_capture, "_get_json", fake_get)
+    traces = local_capture.list_opentalos_traces()
+    assert [item["id"] for item in traces] == ["task-b", "task-a"]
+    episodes = local_capture.import_opentalos_episodes(trace_ids=["task-a"])
+    assert [episode.task_id for episode in episodes] == ["task-a"]
+    assert local_capture.import_opentalos_episodes(trace_ids=[]) == []
