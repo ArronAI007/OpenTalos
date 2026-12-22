@@ -18,11 +18,20 @@ FAILURE_CLASSES = (
     "upstream_rejected",
     "no_eligible_candidate",
     "all_candidates_failed",
+    # 017 billing failure classes
+    "pricing_missing",
+    "insufficient_balance",
+    "tenant_suspended",
+    "budget_exhausted",
 )
 
 _STATUS_BY_CLASS = {
     "invalid_request": 400,
     "no_eligible_candidate": 400,
+    "pricing_missing": 400,
+    "insufficient_balance": 402,
+    "tenant_suspended": 403,
+    "budget_exhausted": 429,
     "upstream_timeout": 504,
     "upstream_malformed": 502,
     "all_candidates_failed": 502,

@@ -36,7 +36,9 @@ CREATE TABLE IF NOT EXISTS gateway_keys (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   last_used_at TEXT,
-  revoked_at TEXT
+  revoked_at TEXT,
+  tenant_id TEXT,
+  created_by_member_id TEXT
 );
 CREATE TABLE IF NOT EXISTS gateway_key_usage (
   key_id TEXT NOT NULL,
@@ -93,6 +95,15 @@ class GatewayAccessStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.executescript(_SCHEMA)
+            columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(gateway_keys)")
+            }
+            for column, statement in (
+                ("tenant_id", "ALTER TABLE gateway_keys ADD COLUMN tenant_id TEXT"),
+                ("created_by_member_id", "ALTER TABLE gateway_keys ADD COLUMN created_by_member_id TEXT"),
+            ):
+                if column not in columns:
+                    connection.execute(statement)
             connection.execute(
                 "INSERT OR IGNORE INTO gateway_sharing_config"
                 " (id, enabled, bind_host, port, exposure_warning_acknowledged,"
@@ -123,6 +134,8 @@ class GatewayAccessStore:
         cost_limit_micros: int | None = None,
         cache_limit: int | None = None,
         concurrency_limit: int | None = None,
+        tenant_id: str | None = None,
+        created_by_member_id: str | None = None,
     ) -> dict[str, Any]:
         clean_name = name.strip()
         clean_scopes = sorted({scope.strip() for scope in scopes if scope.strip()})
@@ -148,14 +161,24 @@ class GatewayAccessStore:
         now = _now()
         try:
             with self._connect() as connection:
+                resolved_tenant = tenant_id
+                if resolved_tenant is None:
+                    tables = {
+                        r["name"] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+                    }
+                    if "tenants" in tables:
+                        default = connection.execute(
+                            "SELECT id FROM tenants WHERE is_default = 1 LIMIT 1"
+                        ).fetchone()
+                        resolved_tenant = default["id"] if default else None
                 connection.execute(
                     "INSERT INTO gateway_keys"
                     " (id, name, key_prefix, key_hash, scopes, allowed_models,"
                     " allowed_accounts, allowed_groups, allowed_mcp_servers, read_only,"
                     " daily_requests, weekly_requests, monthly_requests, token_limit,"
                     " cost_limit_micros, cache_limit, concurrency_limit,"
-                    " created_at, updated_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " created_at, updated_at, tenant_id, created_by_member_id)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         key_id,
                         clean_name,
@@ -176,6 +199,8 @@ class GatewayAccessStore:
                         concurrency_limit,
                         now,
                         now,
+                        resolved_tenant,
+                        created_by_member_id,
                     ),
                 )
         except sqlite3.IntegrityError as error:
@@ -183,11 +208,17 @@ class GatewayAccessStore:
         self._audit(key_id, "create", {"name": clean_name, "scopes": clean_scopes})
         return {**self._get_key(key_id), "key": plaintext}
 
-    def list_keys(self) -> list[dict[str, Any]]:
+    def list_keys(self, *, tenant_id: str | None = None) -> list[dict[str, Any]]:
         with self._connect() as connection:
-            rows = connection.execute(
-                "SELECT * FROM gateway_keys ORDER BY created_at DESC, rowid DESC"
-            ).fetchall()
+            if tenant_id is not None:
+                rows = connection.execute(
+                    "SELECT * FROM gateway_keys WHERE tenant_id = ? ORDER BY created_at DESC, rowid DESC",
+                    (tenant_id,),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT * FROM gateway_keys ORDER BY created_at DESC, rowid DESC"
+                ).fetchall()
         return [_key_row(row) for row in rows]
 
     def active_key_count(self) -> int:
@@ -211,6 +242,8 @@ class GatewayAccessStore:
             "allowed_mcp_servers": [],
             "read_only": False,
             "local": True,
+            "key_id": "local",
+            "member_id": None,
         }
 
     def rotate_key(self, key_id: str) -> dict[str, Any]:

@@ -159,6 +159,58 @@ def command_service(args: argparse.Namespace) -> int:
     return 0 if result.get("ok") else 1
 
 
+def command_billing(args: argparse.Namespace) -> int:
+    from billing_platform.service import BillingService
+
+    database = _database(args)
+    control_store = ControlPlaneStore(database)
+    billing = BillingService(database, control_store=control_store)
+    action = args.action
+    try:
+        if action == "close":
+            result = billing.invoices.close_period(args.period)
+        elif action == "verify":
+            tenant = args.tenant_id or billing.default_tenant_id()
+            result = billing.wallet.verify_ledger(tenant)
+        elif action == "confirm-order":
+            if not args.tenant_id or not args.order_id or not args.txn:
+                print("confirm-order requires --tenant-id, --order-id and --txn", file=sys.stderr)
+                return 2
+            result = billing.payments.confirm_order(
+                args.tenant_id, args.order_id, external_txn_id=args.txn,
+                amount_micros=args.amount_micros,
+            )
+        elif action == "reconcile":
+            if not args.channel or not args.file or not args.period_start or not args.period_end:
+                print("reconcile requires --channel, --file, --period-start and --period-end", file=sys.stderr)
+                return 2
+            import csv as _csv
+
+            tenant = args.tenant_id or billing.default_tenant_id()
+            with open(args.file, "r", encoding="utf-8-sig") as handle:
+                rows = [
+                    {
+                        "transaction_id": row.get("transaction_id") or row.get("external_txn_id") or "",
+                        "amount_micros": int(row.get("amount_micros") or 0),
+                    }
+                    for row in _csv.DictReader(handle)
+                ]
+            result = billing.payments.reconcile(
+                tenant, channel=args.channel, rows=rows,
+                period_start=args.period_start, period_end=args.period_end,
+            )
+        else:
+            return 2
+    except Exception as error:  # noqa: BLE001
+        print(f"billing {action} failed: {error}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    else:
+        print(json.dumps(result, ensure_ascii=False, default=str))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="opentalos", description=__doc__)
     parser.add_argument("--data-dir", help="OpenTalos data directory (default: user data dir)")
@@ -185,6 +237,21 @@ def build_parser() -> argparse.ArgumentParser:
     service.add_argument("action", choices=("install", "uninstall", "start", "stop", "status"))
     service.add_argument("--json", action="store_true")
     service.set_defaults(func=command_service)
+
+    billing = sub.add_parser("billing", help="billing maintenance (close periods, reconcile, confirm orders)")
+    billing.add_argument("action", choices=("close", "reconcile", "confirm-order", "verify"))
+    billing.add_argument("period", nargs="?")
+    billing.add_argument("--period-id", dest="period", nargs="?")
+    billing.add_argument("--tenant-id")
+    billing.add_argument("--order-id")
+    billing.add_argument("--txn")
+    billing.add_argument("--amount-micros", type=int)
+    billing.add_argument("--channel")
+    billing.add_argument("--file")
+    billing.add_argument("--period-start")
+    billing.add_argument("--period-end")
+    billing.add_argument("--json", action="store_true")
+    billing.set_defaults(func=command_billing)
     return parser
 
 

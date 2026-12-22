@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -130,6 +131,7 @@ def create_app(
     service: GatewayService | None = None,
     *,
     access_store: GatewayAccessStore | None = None,
+    billing_service=None,
 ) -> FastAPI:
     database = Path(os.environ.get("OPENTALOS_DB_PATH", _DATA_ROOT / "chat.db"))
     from release_platform.migrations import startup_guard
@@ -183,10 +185,45 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    billing = billing_service
+    if billing is None and os.environ.get("OPENTALOS_BILLING_ENABLED") == "1":
+        from billing_platform.service import BillingService
+
+        billing = BillingService(database, control_store=gateway.store)
     app.state.gateway = gateway
     app.state.access_store = access
     app.state.privacy_store = privacy_store
     app.state.plugin_store = plugin_store
+    app.state.billing = billing
+
+    def _precheck_billing(request: Request, principal: dict[str, Any], payload: dict[str, Any], model: str) -> None:
+        if billing is None:
+            return
+        ctx = _gateway_ctx(request)
+        if not ctx.get("request_id"):
+            ctx["request_id"] = uuid.uuid4().hex
+        try:
+            reservation = billing.precheck(
+                principal,
+                payload,
+                model,
+                request_id=ctx["request_id"],
+                key_id=None if principal.get("local") else principal.get("id"),
+            )
+        except Exception as error:
+            from billing_platform.auth import BillingError
+
+            if isinstance(error, BillingError):
+                code = error.code or "all_candidates_failed"
+                if code not in {
+                    "pricing_missing", "insufficient_balance", "tenant_suspended", "budget_exhausted",
+                }:
+                    code = "invalid_request"
+                raise GatewayError(code, error.detail, status_code=error.status_code) from error
+            raise
+        from billing_platform.service import attach_billing_context
+
+        attach_billing_context(ctx, billing, reservation)
 
 
     @app.middleware("http")
@@ -319,6 +356,7 @@ def create_app(
                 current,
                 model=body.model,
             )
+            _precheck_billing(request, current, payload, body.model)
             if body.stream:
                 stream = await gateway.stream(
                     payload,
@@ -388,6 +426,7 @@ def create_app(
             current = principal(request, "chat.read")
             client_name = _request_client_name(request, current)
             reservation = access.reserve(current, model=body.model)
+            _precheck_billing(request, current, payload, body.model)
             if body.stream:
                 stream = await gateway.stream(
                     payload,
@@ -448,6 +487,7 @@ def create_app(
             current = principal(request, "chat.read")
             client_name = _request_client_name(request, current)
             reservation = access.reserve(current, model=body.model)
+            _precheck_billing(request, current, payload, body.model)
             if body.stream:
                 stream = await gateway.stream(
                     payload,
@@ -522,6 +562,7 @@ def create_app(
             current = principal(request, "chat.read")
             client_name = _request_client_name(request, current)
             reservation = access.reserve(current, model=model)
+            _precheck_billing(request, current, payload, model)
             if stream_request:
                 stream = await gateway.stream(
                     payload,

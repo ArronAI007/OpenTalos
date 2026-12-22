@@ -57,7 +57,14 @@ def _setup(tmp_path: Path, names=("Primary", "Backup")) -> ControlPlaneStore:
 
 
 def test_failure_class_enum_and_scrubbing() -> None:
-    assert len(FAILURE_CLASSES) == 7
+    assert {
+        "client_cancelled", "upstream_timeout", "upstream_malformed",
+        "invalid_request", "upstream_rejected", "no_eligible_candidate",
+        "all_candidates_failed",
+    } <= set(FAILURE_CLASSES)
+    assert {
+        "pricing_missing", "insufficient_balance", "tenant_suspended", "budget_exhausted",
+    } <= set(FAILURE_CLASSES)
     assert classify_failure(GatewayUpstreamError(403, "no")) == "upstream_rejected"
     assert classify_failure(GatewayUpstreamError(504, "slow")) == "upstream_timeout"
     assert classify_failure(GatewayUpstreamError(502, "bad", failure_class="upstream_malformed")) == "upstream_malformed"

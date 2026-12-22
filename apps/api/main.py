@@ -51,6 +51,8 @@ from runtime import ChatRuntime  # noqa: E402
 from model_control import create_model_control_router  # noqa: E402
 from desktop_routes import create_desktop_router
 from sync_routes import create_sync_router
+from billing_routes import create_billing_router
+from billing_platform.service import BillingService
 from sync_platform.scopes import apply_backup, collect_backup, save_pre_restore
 from apps.desktop import notifications
 from sync_platform.service import SyncService, auto_backup_due, run_scheduled_backup
@@ -343,6 +345,16 @@ def _sse(event: dict) -> str:
     return f"{prefix}data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
+async def _billing_loop(billing: BillingService) -> None:
+    """Periodic allowance grants and closed-period handling (017)."""
+    while True:
+        try:
+            await asyncio.to_thread(billing.check_schedule)
+        except Exception:  # noqa: BLE001 - maintenance must not crash API
+            pass
+        await asyncio.sleep(3600)
+
+
 async def _sync_loop(service: SyncService) -> None:
     """Run auto-backup uploads on the configured interval (015 T059/T076)."""
     while True:
@@ -417,6 +429,7 @@ def create_app(
         session_usage_task = None
         metadata_task = None
         sync_task = None
+        billing_task = None
         if os.environ.get("OPENTALOS_WARMUP_SCHEDULER", "1") == "1":
             warmup_task = asyncio.create_task(_warmup_loop(subscriptions))
         if os.environ.get("OPENTALOS_ALERT_SCHEDULER", "1") == "1":
@@ -430,6 +443,8 @@ def create_app(
             metadata_task = asyncio.create_task(_session_metadata_warmup())
         if os.environ.get("OPENTALOS_SYNC_SCHEDULER", "1") == "1":
             sync_task = asyncio.create_task(_sync_loop(sync_service))
+        if os.environ.get("OPENTALOS_BILLING_SCHEDULER", "1") == "1":
+            billing_task = asyncio.create_task(_billing_loop(billing_service))
         try:
             yield
         finally:
@@ -457,6 +472,10 @@ def create_app(
                 sync_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await sync_task
+            if billing_task is not None:
+                billing_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await billing_task
             if session_usage_task is not None:
                 session_usage_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -471,6 +490,13 @@ def create_app(
     runtime.bind_model_control_store(control_store)
     runtime.store.bind_model_control_store(control_store)
     app.include_router(create_model_control_router(control_store, model_discovery))
+    billing_service = BillingService(
+        control_store.path,
+        control_store=control_store,
+        notifier=notifications.notify,
+    )
+    app.state.billing = billing_service
+    app.include_router(create_billing_router(billing_service))
     app.include_router(create_settings_router(control_store))
     app.include_router(create_desktop_router(control_store))
     sync_service = SyncService(control_store)

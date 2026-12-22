@@ -509,6 +509,10 @@ class GatewayService:
                 )
                 self._record_candidate_success(resolved)
                 self._record_session_usage(correlation, resolved, usage, cost, currency)
+                if ctx.get("billing"):
+                    from billing_platform.service import settle_billing_context
+
+                    settle_billing_context(ctx, usage, cost_usd=cost)
                 return response
             if last_error is not None:
                 raise GatewayError(
@@ -533,17 +537,29 @@ class GatewayService:
             gateway_error.request_id = logged["id"]
             ctx["failure_class"] = gateway_error.failure_class
             self._finalize_error(logged, started, gateway_error, decision, attempts, excluded, settings, stream=False)
+            if ctx.get("billing"):
+                from billing_platform.service import release_billing_context
+
+                release_billing_context(ctx)
             raise gateway_error from error
         except asyncio.CancelledError:
             error = GatewayError("client_cancelled", "client cancelled request")
             error.request_id = logged["id"]
             ctx["failure_class"] = "client_cancelled"
             self._finalize_error(logged, started, error, decision, attempts, excluded, settings, stream=False)
+            if ctx.get("billing"):
+                from billing_platform.service import release_billing_context
+
+                release_billing_context(ctx)
             raise
         except GatewayError as error:
             error.request_id = error.request_id or logged["id"]
             ctx["failure_class"] = error.failure_class
             self._finalize_error(logged, started, error, decision, attempts, excluded, settings, stream=False)
+            if ctx.get("billing"):
+                from billing_platform.service import release_billing_context
+
+                release_billing_context(ctx)
             raise
         except Exception as error:  # noqa: BLE001
             if not _known_upstream_error(error):
@@ -555,11 +571,19 @@ class GatewayService:
                 self._finalize_error(
                     logged, started, internal, decision, attempts, excluded, settings, stream=False
                 )
+                if ctx.get("billing"):
+                    from billing_platform.service import release_billing_context
+
+                    release_billing_context(ctx)
                 raise error
             gateway_error = self._fail(error, attempts)
             gateway_error.request_id = logged["id"]
             ctx["failure_class"] = gateway_error.failure_class
             self._finalize_error(logged, started, gateway_error, decision, attempts, excluded, settings, stream=False)
+            if ctx.get("billing"):
+                from billing_platform.service import release_billing_context
+
+                release_billing_context(ctx)
             raise gateway_error from error
 
     async def stream(
@@ -724,17 +748,29 @@ class GatewayService:
             gateway_error.request_id = logged["id"]
             ctx["failure_class"] = gateway_error.failure_class
             self._finalize_error(logged, started, gateway_error, decision, attempts, excluded, settings, stream=True)
+            if ctx.get("billing"):
+                from billing_platform.service import release_billing_context
+
+                release_billing_context(ctx)
             raise gateway_error from error
         except asyncio.CancelledError:
             error = GatewayError("client_cancelled", "client cancelled request")
             error.request_id = logged["id"]
             ctx["failure_class"] = "client_cancelled"
             self._finalize_error(logged, started, error, decision, attempts, excluded, settings, stream=True)
+            if ctx.get("billing"):
+                from billing_platform.service import release_billing_context
+
+                release_billing_context(ctx)
             raise
         except GatewayError as error:
             error.request_id = error.request_id or logged["id"]
             ctx["failure_class"] = error.failure_class
             self._finalize_error(logged, started, error, decision, attempts, excluded, settings, stream=True)
+            if ctx.get("billing"):
+                from billing_platform.service import release_billing_context
+
+                release_billing_context(ctx)
             raise
         except Exception as error:  # noqa: BLE001
             if not _known_upstream_error(error):
@@ -746,11 +782,19 @@ class GatewayService:
                 self._finalize_error(
                     logged, started, internal, decision, attempts, excluded, settings, stream=True
                 )
+                if ctx.get("billing"):
+                    from billing_platform.service import release_billing_context
+
+                    release_billing_context(ctx)
                 raise error
             gateway_error = self._fail(error, attempts)
             gateway_error.request_id = logged["id"]
             ctx["failure_class"] = gateway_error.failure_class
             self._finalize_error(logged, started, gateway_error, decision, attempts, excluded, settings, stream=True)
+            if ctx.get("billing"):
+                from billing_platform.service import release_billing_context
+
+                release_billing_context(ctx)
             raise gateway_error from error
 
         usage_tracker = StreamUsageTracker()
@@ -825,6 +869,21 @@ class GatewayService:
                     self._record_session_usage(
                         correlation, resolved, usage, cost, currency
                     )
+                    if ctx.get("billing"):
+                        from billing_platform.service import settle_billing_context
+
+                        settle_billing_context(ctx, usage, cost_usd=cost)
+                elif ctx.get("billing"):
+                    from billing_platform.service import (
+                        release_billing_context,
+                        settle_billing_context,
+                    )
+
+                    partial = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
+                    if status == "cancelled" and partial > 0:
+                        settle_billing_context(ctx, usage, cost_usd=cost)
+                    else:
+                        release_billing_context(ctx)
 
         body = upstream_body()
         if self.middleware.middleware:
