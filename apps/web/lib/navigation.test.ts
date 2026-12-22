@@ -25,6 +25,7 @@ describe("Magpie navigation", () => {
       "AgentRL",
       "评估中心",
       "用量",
+      "计费",
     ]);
   });
 
@@ -59,6 +60,10 @@ describe("Magpie navigation", () => {
     expect(navigationItemForPath("/eval")).toEqual({
       section: "工作台",
       label: "评估中心",
+    });
+    expect(navigationItemForPath("/billing")).toEqual({
+      section: "观测",
+      label: "计费",
     });
     expect(navigationItemForPath("/agentrl/capture")).toEqual({
       section: "工作台",

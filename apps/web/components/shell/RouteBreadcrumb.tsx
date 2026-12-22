@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { ServerIcon, SettingsIcon } from "@/components/ui/icons";
+import { ChartBarIcon, ServerIcon, SettingsIcon } from "@/components/ui/icons";
 import { getTask } from "@/lib/api";
 import { breadcrumbForPath } from "@/lib/breadcrumb";
 import { TASK_TITLE_UPDATED_EVENT, type TaskTitleUpdatedDetail } from "@/lib/task-events";
@@ -54,6 +54,13 @@ export function RouteBreadcrumb() {
         </span>
       </div>
       <div className="flex items-center gap-1">
+        <Link
+          href="/billing"
+          className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-text-secondary hover:bg-sidebar hover:text-text"
+        >
+          <ChartBarIcon width={15} height={15} />
+          <span>计费</span>
+        </Link>
         <Link
           href="/gateway"
           aria-label="网关状态"
