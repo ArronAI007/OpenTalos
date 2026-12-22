@@ -274,7 +274,7 @@ def create_app(
         try:
             caps = service_manager.capabilities()
             if caps.get("available"):
-                sm = service_manager.status()
+                sm = service_manager.status(use_cache=True)
                 service_mode = {
                     "available": True,
                     "installed": bool(sm.get("installed")),

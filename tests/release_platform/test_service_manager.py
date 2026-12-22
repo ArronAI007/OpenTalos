@@ -55,7 +55,8 @@ def test_launchd_install_writes_plist_and_bootstraps(tmp_path: Path) -> None:
     assert "ai.opentalos.gateway" in content
     assert "RunAtLoad" in content and "KeepAlive" in content
     assert "uvicorn" in content and str(tmp_path / "data") in content
-    assert runner.calls[0][:2] == ["launchctl", "bootstrap"]
+    assert runner.calls[0][:2] == ["launchctl", "bootout"]
+    assert runner.calls[1][:2] == ["launchctl", "bootstrap"]
     # idempotent reinstall overwrites the same file
     service_manager.install(
         data_dir=tmp_path / "data",
@@ -63,7 +64,7 @@ def test_launchd_install_writes_plist_and_bootstraps(tmp_path: Path) -> None:
         home=tmp_path / "home",
         runner=runner,
     )
-    assert plist.is_file() and len(runner.calls) == 2
+    assert plist.is_file() and len(runner.calls) == 4
 
 
 def test_systemd_install_writes_user_unit_and_enables(tmp_path: Path) -> None:

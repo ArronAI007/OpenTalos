@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,8 @@ DEFAULT_PORT = 3421
 _UNSUPPORTED_REASON = (
     "system service mode is only supported on macOS and Linux (launchd/systemd)"
 )
+_STATUS_CACHE_TTL_SECONDS = 5.0
+_status_cache: dict[tuple[str, str | None], tuple[float, dict[str, Any]]] = {}
 
 
 class ServiceManagerError(RuntimeError):
@@ -95,9 +98,17 @@ def _plist_content(command: list[str], environment: dict[str, str]) -> str:
     )
 
 
+def _systemd_quote(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"' if any(ch.isspace() for ch in value) or not value else escaped
+
+
 def _systemd_content(command: list[str], environment: dict[str, str]) -> str:
-    env_args = " ".join(f"{key}={value}" for key, value in sorted(environment.items()))
-    exec_start = " ".join(command)
+    env_args = " ".join(
+        f"{_systemd_quote(key)}={_systemd_quote(value)}"
+        for key, value in sorted(environment.items())
+    )
+    exec_start = " ".join(_systemd_quote(part) for part in command)
     return (
         "[Unit]\n"
         "Description=OpenTalos local gateway\n"
@@ -162,10 +173,14 @@ def install(
     unit_path.parent.mkdir(parents=True, exist_ok=True)
     if name == "darwin":
         unit_path.write_text(_plist_content(command, environment), encoding="utf-8")
+        unit_path.chmod(0o644)
         uid = os.getuid()
+        # Best-effort bootout keeps repeated installs idempotent.
+        _run(runner, ["launchctl", "bootout", f"gui/{uid}/{LAUNCHD_LABEL}"])
         _checked(runner, ["launchctl", "bootstrap", f"gui/{uid}", str(unit_path)])
     else:
         unit_path.write_text(_systemd_content(command, environment), encoding="utf-8")
+        unit_path.chmod(0o644)
         _checked(runner, ["systemctl", "--user", "daemon-reload"])
         _checked(runner, ["systemctl", "--user", "enable", "--now", f"{SERVICE_NAME}.service"])
     return {
@@ -236,8 +251,14 @@ def status(
     home: Path | None = None,
     runner=None,
     app_version: str | None = None,
+    use_cache: bool = False,
 ) -> dict[str, Any]:
     name = platform_name or sys.platform
+    cache_key = (name, str(home) if home else None)
+    if use_cache:
+        cached = _status_cache.get(cache_key)
+        if cached and time.monotonic() - cached[0] < _STATUS_CACHE_TTL_SECONDS:
+            return dict(cached[1])
     caps = capabilities(name)
     exists, unit_path = _installed(name, home)
     if not caps["available"]:
@@ -265,7 +286,7 @@ def status(
                 last_error = "service is not active"
         except ServiceManagerError as error:
             last_error = str(error)[:200]
-    return {
+    result = {
         "platform": name,
         "available": True,
         "installed": exists,
@@ -275,3 +296,6 @@ def status(
         "version": app_version,
         "last_error": last_error,
     }
+    if use_cache:
+        _status_cache[cache_key] = (time.monotonic(), dict(result))
+    return result

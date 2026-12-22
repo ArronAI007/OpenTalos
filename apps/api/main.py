@@ -377,7 +377,9 @@ def create_app(
 ) -> FastAPI:
     from release_platform.migrations import startup_guard
 
-    startup_guard((os.environ.get("OPENTALOS_DB_PATH") and Path(os.environ["OPENTALOS_DB_PATH"]).parent) or _DATA_ROOT)
+    db_override = os.environ.get("OPENTALOS_DB_PATH")
+    startup_data_dir = Path(db_override).expanduser().parent if db_override else _DATA_ROOT
+    startup_guard(startup_data_dir)
     resolved_gateway_url = (
         gateway_url
         or os.environ.get("OPENTALOS_GATEWAY_URL")

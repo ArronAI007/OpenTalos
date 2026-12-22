@@ -146,6 +146,16 @@ class ServiceSupervisor:
         self._monitor_thread = threading.Thread(target=loop, daemon=True)
         self._monitor_thread.start()
 
+    def _log_event(self, message: str) -> None:
+        try:
+            log_dir = self.config.data_dir / "logs"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
+            with (log_dir / "supervisor.log").open("a", encoding="utf-8") as handle:
+                handle.write(f"{stamp} {message}\n")
+        except OSError:
+            pass
+
     def poll_once(self) -> dict[str, str]:
         """Restart exited services, or stop after a crash loop (FR-025)."""
         outcomes: dict[str, str] = {}
@@ -170,6 +180,7 @@ class ServiceSupervisor:
                 managed.log.close()
                 _remove_pidfile(self.config.data_dir, name)
                 self._services.pop(name, None)
+                self._log_event(f"{name} crash loop detected; restarting stopped")
                 outcomes[name] = "crash_loop"
                 continue
             timestamps.append(now)
@@ -187,11 +198,13 @@ class ServiceSupervisor:
             if spec is None:
                 outcomes[name] = "stopped"
                 continue
+            self._log_event(f"restarting {name} after exit code {return_code}")
             try:
                 self._start_one(spec)
                 outcomes[name] = "restarted"
             except Exception as error:  # noqa: BLE001
                 self._last_error[name] = f"restart failed: {error}"
+                self._log_event(f"{name} restart failed: {error}")
                 outcomes[name] = "restart_failed"
         return outcomes
 

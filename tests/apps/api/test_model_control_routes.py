@@ -186,6 +186,7 @@ async def test_control_plane_routing_groups(control_api) -> None:
             "name": "coding",
             "mode": "order",
             "sticky": True,
+            "preference": "cheapest",
             "members": [
                 {"target": "openai/gpt-4o", "weight": 1},
                 {"target": "group/backup", "weight": 2},
@@ -196,15 +197,17 @@ async def test_control_plane_routing_groups(control_api) -> None:
     assert created.status_code == 201
     group = created.json()
     assert group["name"] == "coding"
+    assert group["preference"] == "cheapest"
     listed = await control_api.get("/api/model-control/routing-groups")
     assert listed.json()["groups"][0]["members"][1]["weight"] == 2
 
     updated = await control_api.patch(
         f"/api/model-control/routing-groups/{group['id']}",
-        json={"mode": "smart", "members": [{"target": "openai/gpt-4o"}]},
+        json={"mode": "smart", "preference": "fastest", "members": [{"target": "openai/gpt-4o"}]},
     )
     assert updated.status_code == 200
     assert updated.json()["mode"] == "smart"
+    assert updated.json()["preference"] == "fastest"
     assert len(updated.json()["members"]) == 1
 
     deleted = await control_api.delete(
