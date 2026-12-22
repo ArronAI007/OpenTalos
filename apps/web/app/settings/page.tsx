@@ -27,6 +27,7 @@ import { SecurityCenter } from "@/components/security/SecurityCenter";
 import {
   downloadBackup,
   getSyncStatus,
+  latestAutoConflictRun,
   listSyncRuns,
   saveSecret,
   SyncConflictError,
@@ -199,6 +200,19 @@ export default function SettingsPage() {
     rememberAppearance(appearance);
     rememberSidebarPrefs(draft.show_projects, draft.show_provider_search);
   }, [draft]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    const timer = window.setInterval(() => {
+      void Promise.allSettled([getSyncStatus(), listSyncRuns()]).then(
+        ([statusResult, runsResult]) => {
+          if (statusResult.status === "fulfilled") setSync(statusResult.value);
+          if (runsResult.status === "fulfilled") setSyncRuns(runsResult.value.runs);
+        }
+      );
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [loaded]);
 
   const patch = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -407,6 +421,8 @@ export default function SettingsPage() {
       setMessage(err instanceof Error ? err.message : "启动安装失败");
     }
   }
+
+  const autoConflictRun = latestAutoConflictRun(syncRuns);
 
   return (
     <section className="p-6">
@@ -939,6 +955,29 @@ export default function SettingsPage() {
                     className="rounded border border-border px-2 py-1 hover:bg-sidebar"
                   >
                     取消
+                  </button>
+                </div>
+              </div>
+            )}
+            {!syncConflict && autoConflictRun && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                <p className="font-medium">
+                  自动备份因远端有更新的备份而跳过（{autoConflictRun.started_at.slice(0, 19)}）。请选择保留哪一方：
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleSyncUpload("local")}
+                    className="rounded border border-amber-400 bg-white px-2 py-1 hover:bg-amber-100"
+                  >
+                    保留本地并覆盖远端
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSyncDownload()}
+                    className="rounded border border-amber-400 bg-white px-2 py-1 hover:bg-amber-100"
+                  >
+                    保留远端并恢复本地
                   </button>
                 </div>
               </div>

@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import re
 import time
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -18,6 +19,15 @@ from sync_platform.clients import GitHubClient, S3Client, SyncClientError, WebDA
 from sync_platform.store import SyncCredentialStore, SyncStore
 
 META_NAME = "latest.json"
+
+_CREDENTIAL_URL = re.compile(r"://[^/@\s]+@")
+_CREDENTIAL_KV = re.compile(r"(?i)(password|passphrase|token|secret|authorization)\s*[=:]\s*\S+")
+
+
+def scrub_secrets(text: str) -> str:
+    """Remove credential-looking fragments from error text (FR-034)."""
+    cleaned = _CREDENTIAL_URL.sub("://***@", str(text or ""))
+    return _CREDENTIAL_KV.sub(r"\1=***", cleaned)
 
 
 class SyncError(RuntimeError):
@@ -70,25 +80,29 @@ class SyncService:
     # ---- operations ----------------------------------------------------
     def upload(self, files: Mapping[str, bytes], *, force: str | None = None,
                passphrase: str | None = None) -> dict:
-        client = self._client()
-        phrase = self._passphrase(passphrase)
-        try:
-            blob, sha = build_bundle(dict(files), phrase)
-        except BundleError as error:
-            raise SyncError("sync_corrupt", str(error)) from error
-        remote = self._read_meta(client)
+        provider = self.provider()
+        if provider == "none":
+            raise SyncError("sync_not_configured", "sync_provider is not set")
         version = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
-        if remote and force is None and remote.get("version") != version:
-            state = self.runs.get_state(self.provider()) or {}
-            if remote.get("version") != state.get("last_version"):
-                raise SyncError("conflict", "remote backup differs", payload={
-                    "local": {"version": state.get("last_version"), "sha256": state.get("last_sha256")},
-                    "remote": remote,
-                })
-        name = f"backup-{version}.tar.zst"
-        run_id = self.runs.start_run(self.provider(), "upload", version=version)
+        run_id = self.runs.start_run(provider, "upload", version=version)
         attempts = 0
         try:
+            client = self._client()
+            phrase = self._passphrase(passphrase)
+            try:
+                blob, sha = build_bundle(dict(files), phrase)
+            except BundleError as error:
+                raise SyncError("sync_corrupt", str(error)) from error
+            remote = self._read_meta(client)
+            if remote and force is None and remote.get("version") != version:
+                state = self.runs.get_state(provider) or {}
+                if remote.get("version") != state.get("last_version"):
+                    self.runs.finish_run(run_id, status="conflict", error="remote backup differs")
+                    raise SyncError("conflict", "remote backup differs", payload={
+                        "local": {"version": state.get("last_version"), "sha256": state.get("last_sha256")},
+                        "remote": remote,
+                    })
+            name = f"backup-{version}.tar.zst"
             self._retry(lambda: client.put(name, blob))
             attempts = self._last_attempts
             self._retry(lambda: client.put(META_NAME, json.dumps({
@@ -99,14 +113,16 @@ class SyncService:
             if head is None or head.get("size") not in {None, 0, len(blob)}:
                 raise SyncError("sync_corrupt", "remote size verification failed")
             self.runs.finish_run(run_id, status="ok", sha256=sha, bytes_written=len(blob), attempts=attempts)
-            self.runs.set_state(self.provider(), last_version=version, last_sha256=sha, last_direction="upload")
+            self.runs.set_state(provider, last_version=version, last_sha256=sha, last_direction="upload")
             return {"ok": True, "version": version, "sha256": sha, "bytes": len(blob), "attempts": attempts}
         except SyncError as error:
-            self.runs.finish_run(run_id, status="failed", error=str(error), attempts=attempts)
+            if error.code == "conflict":
+                raise
+            self.runs.finish_run(run_id, status="failed", error=scrub_secrets(str(error)), attempts=attempts)
             raise
         except Exception as error:  # noqa: BLE001
-            self.runs.finish_run(run_id, status="failed", error=str(error), attempts=attempts)
-            raise SyncError("sync_unreachable", str(error)) from error
+            self.runs.finish_run(run_id, status="failed", error=scrub_secrets(str(error)), attempts=attempts)
+            raise SyncError("sync_unreachable", scrub_secrets(str(error))) from error
 
     def download(self, *, version: str | None = None, apply: Callable[[dict[str, bytes]], Any] | None = None,
                  passphrase: str | None = None) -> dict:
@@ -131,14 +147,14 @@ class SyncService:
             return {"ok": True, "version": remote["version"], "files": len(files),
                     "restored": restored or []}
         except BundleError as error:
-            self.runs.finish_run(run_id, status="failed", error=str(error))
+            self.runs.finish_run(run_id, status="failed", error=scrub_secrets(str(error)))
             raise SyncError("sync_corrupt", str(error)) from error
         except SyncError as error:
-            self.runs.finish_run(run_id, status="failed", error=str(error))
+            self.runs.finish_run(run_id, status="failed", error=scrub_secrets(str(error)))
             raise
         except Exception as error:  # noqa: BLE001
-            self.runs.finish_run(run_id, status="failed", error=str(error))
-            raise SyncError("sync_unreachable", str(error)) from error
+            self.runs.finish_run(run_id, status="failed", error=scrub_secrets(str(error)))
+            raise SyncError("sync_unreachable", scrub_secrets(str(error))) from error
 
     def test_connection(self) -> dict:
         client = self._client()
@@ -194,6 +210,41 @@ class SyncService:
             time.sleep(delay)
             delay *= 2
         return None  # pragma: no cover
+
+
+def run_scheduled_backup(service: SyncService, files: Mapping[str, bytes], *, notify=None) -> str:
+    """Run one automatic backup; conflicts skip the upload and notify (FR-033)."""
+    if not service.settings.get().get("auto_backup"):
+        return "disabled"
+    try:
+        service.upload(files)
+        return "ok"
+    except SyncError as error:
+        if error.code == "conflict":
+            if notify is not None:
+                notify(
+                    "备份冲突",
+                    "远端备份比本地新，已跳过本次自动上传；请在「同步与备份」页选择保留哪一方。",
+                )
+            return "conflict"
+        if notify is not None:
+            notify("自动备份失败", f"自动备份失败：{scrub_secrets(str(error))}")
+        return "failed"
+
+
+def auto_backup_due(service: SyncService, now: datetime.datetime) -> bool:
+    """Interval check that also honours recent failed/conflict attempts."""
+    settings = service.settings.get()
+    state = service.runs.get_state(service.provider()) or {}
+    last = state.get("last_sync_at")
+    for run in service.runs.recent_runs(20):
+        if run.get("direction") != "upload":
+            continue
+        started = run.get("started_at")
+        if started and (last is None or started > last):
+            last = started
+        break
+    return sync_due(settings, last, now)
 
 
 def sync_due(settings: Mapping[str, Any], last_run: str | None, now: datetime.datetime) -> bool:

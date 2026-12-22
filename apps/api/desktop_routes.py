@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from apps.desktop import notifications
 from apps.desktop.platform_actions import capabilities, terminal_command
 from model_platform.app_settings import AppSettingsStore
 from model_platform.control_plane import ControlPlaneStore
@@ -15,6 +16,11 @@ from model_platform.control_plane import ControlPlaneStore
 
 class OpenTerminalBody(BaseModel):
     path: str = Field(min_length=1)
+
+
+class NotifyBody(BaseModel):
+    title: str = ""
+    body: str = Field(min_length=1)
 
 
 def create_desktop_router(
@@ -42,5 +48,9 @@ def create_desktop_router(
         except Exception as error:  # noqa: BLE001 - terminal may be missing
             raise HTTPException(503, f"cannot open terminal: {error}") from error
         return {"ok": True, "command": command}
+
+    @router.post("/notify")
+    async def desktop_notify(body: NotifyBody) -> dict:
+        return notifications.notify(body.title, body.body)
 
     return router

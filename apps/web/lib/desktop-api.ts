@@ -11,6 +11,7 @@ interface DesktopBridge {
   set_shortcut?: (value: string) => Promise<DesktopResult>;
   apply_desktop_setting?: (key: string, value: unknown) => Promise<DesktopResult>;
   capabilities?: () => Promise<Record<string, { available: boolean; reason?: string }>>;
+  notify?: (title: string, body: string) => Promise<DesktopResult>;
 }
 
 export function desktopBridge(): DesktopBridge | null {
@@ -55,6 +56,31 @@ export async function openTerminal(path: string): Promise<DesktopResult> {
     return { ok: false, error: detail };
   }
   return { ok: true };
+}
+
+export async function notifyDesktop(title: string, body: string): Promise<DesktopResult> {
+  const bridge = desktopBridge();
+  if (bridge?.notify) {
+    try {
+      return await bridge.notify(title, body);
+    } catch {
+      return { ok: false, error: "桌面通知失败" };
+    }
+  }
+  try {
+    const response = await fetch(
+      `${process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8400"}/api/desktop/notify`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, body }),
+      }
+    );
+    if (!response.ok) return { ok: false, error: `通知失败（${response.status}）` };
+    return (await response.json()) as DesktopResult;
+  } catch {
+    return { ok: false, error: "通知服务不可用" };
+  }
 }
 
 export async function getDesktopCapabilities(): Promise<

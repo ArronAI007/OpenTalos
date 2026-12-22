@@ -5,7 +5,7 @@ from __future__ import annotations
 import urllib.request
 from pathlib import Path
 
-from apps.desktop import shortcuts
+from apps.desktop import notifications, shortcuts
 from apps.desktop.platform_actions import apply as apply_desktop_setting
 from apps.desktop.platform_actions import capabilities
 
@@ -25,6 +25,12 @@ class DesktopBridge:
         if not isinstance(value, str):
             return {"ok": False, "status": "conflict", "error": "shortcut must be a string"}
         return shortcuts.apply_shortcut(value)
+
+    def notify(self, title: str, body: str) -> dict:
+        """Send a native notification for background events (015 T077)."""
+        if not isinstance(title, str) or not isinstance(body, str):
+            return {"ok": False, "error": "title and body must be strings"}
+        return notifications.notify(title, body)
 
     def _save_bytes(self, payload: bytes, filename: str) -> dict:
         try:

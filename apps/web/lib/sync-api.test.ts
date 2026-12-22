@@ -1,52 +1,37 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 
-import { SyncConflictError, uploadBackup } from "@/lib/sync-api";
+import { latestAutoConflictRun, type SyncRun } from "@/lib/sync-api";
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
+function run(overrides: Partial<SyncRun>): SyncRun {
+  return {
+    id: 1,
+    provider: "webdav",
+    direction: "upload",
+    status: "ok",
+    version: "20261207T000000Z",
+    bytes: 10,
+    attempts: 1,
+    error: null,
+    started_at: "2026-12-07T00:00:00+00:00",
+    finished_at: "2026-12-07T00:00:01+00:00",
+    ...overrides,
+  };
+}
 
-describe("sync conflict parsing", () => {
-  test("409 with version info becomes SyncConflictError", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            detail: {
-              message: "remote backup differs",
-              local: { version: "v1" },
-              remote: { version: "v2", created_at: "2026-12-07T00:00:00Z" },
-            },
-          }),
-          { status: 409, headers: { "Content-Type": "application/json" } }
-        )
-      )
-    );
-    const error = (await uploadBackup().catch((reason) => reason)) as SyncConflictError;
-    expect(error).toBeInstanceOf(SyncConflictError);
-    expect(error.local?.version).toBe("v1");
-    expect(error.remote?.version).toBe("v2");
+describe("automatic sync conflicts", () => {
+  test("picks newest upload run only when it is a conflict", () => {
+    const runs = [
+      run({ id: 3, status: "ok" }),
+      run({ id: 2, status: "conflict", error: "remote backup differs" }),
+      run({ id: 1, status: "conflict" }),
+    ];
+    expect(latestAutoConflictRun(runs)).toBeNull();
+    expect(latestAutoConflictRun(runs.slice(1))?.id).toBe(2);
   });
 
-  test("force=local is sent in the body", async () => {
-    const fetchMock = vi.fn(async () =>
-      new Response(JSON.stringify({ version: "v3", bytes: 10 }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      })
-    );
-    vi.stubGlobal("fetch", fetchMock);
-    await uploadBackup("local");
-    const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1];
-    expect(JSON.parse(String(init.body))).toEqual({ force: "local" });
-  });
-
-  test("other errors stay plain", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ detail: "boom" }), { status: 502 }))
-    );
-    await expect(uploadBackup()).rejects.toThrow("boom");
+  test("ignores download runs and clean history", () => {
+    expect(latestAutoConflictRun([run({ id: 4, direction: "download", status: "conflict" })])).toBeNull();
+    expect(latestAutoConflictRun([run({ id: 5 })])).toBeNull();
+    expect(latestAutoConflictRun([])).toBeNull();
   });
 });

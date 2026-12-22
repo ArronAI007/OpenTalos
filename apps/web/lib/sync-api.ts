@@ -29,6 +29,12 @@ export interface SyncVersionInfo {
   created_at?: string | null;
 }
 
+/** Newest upload run when it ended in a conflict (automatic backup skip). */
+export function latestAutoConflictRun(runs: SyncRun[]): SyncRun | null {
+  const latestUpload = runs.find((run) => run.direction === "upload");
+  return latestUpload?.status === "conflict" ? latestUpload : null;
+}
+
 /** 409 from upload/download: the user must choose which side wins. */
 export class SyncConflictError extends Error {
   constructor(

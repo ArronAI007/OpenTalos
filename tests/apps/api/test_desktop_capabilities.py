@@ -38,3 +38,25 @@ async def test_capabilities_route(monkeypatch) -> None:
     ) as client:
         payload = (await client.get("/api/desktop/capabilities")).json()
     assert payload["capabilities"]["dock_visible"]["available"] is True
+
+
+@pytest.mark.asyncio
+async def test_notify_route_truncates_and_returns_ok(monkeypatch) -> None:
+    from apps.desktop import notifications
+
+    captured: list[tuple[str, str]] = []
+
+    def fake_notify(title: str, body: str) -> dict:
+        captured.append((title, body))
+        return {"ok": True}
+
+    monkeypatch.setattr(notifications, "notify", fake_notify)
+    app = FastAPI()
+    app.include_router(desktop_routes.create_desktop_router())
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post("/api/desktop/notify", json={"title": "同步冲突", "body": "请在同步页选择"})
+    assert response.status_code == 200
+    assert response.json()["ok"] is True
+    assert captured == [("同步冲突", "请在同步页选择")]

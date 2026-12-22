@@ -52,7 +52,8 @@ from model_control import create_model_control_router  # noqa: E402
 from desktop_routes import create_desktop_router
 from sync_routes import create_sync_router
 from sync_platform.scopes import apply_backup, collect_backup, save_pre_restore
-from sync_platform.service import SyncService, sync_due
+from apps.desktop import notifications
+from sync_platform.service import SyncService, auto_backup_due, run_scheduled_backup
 from settings_routes import create_settings_router  # noqa: E402
 from model_platform.control_plane import ControlPlaneStore  # noqa: E402
 from model_platform.app_settings import AppSettingsStore  # noqa: E402
@@ -343,17 +344,17 @@ def _sse(event: dict) -> str:
 
 
 async def _sync_loop(service: SyncService) -> None:
-    """Run auto-backup uploads on the configured interval (015 T059)."""
+    """Run auto-backup uploads on the configured interval (015 T059/T076)."""
     while True:
         try:
-            if service.provider() == "none":
-                await asyncio.sleep(1800)
-                continue
-            settings = service.settings.get()
-            state = service.runs.get_state(service.provider()) or {}
-            if sync_due(settings, state.get("last_sync_at"), datetime.datetime.now(datetime.UTC)):
+            if service.provider() != "none" and auto_backup_due(
+                service, datetime.datetime.now(datetime.UTC)
+            ):
                 await asyncio.to_thread(
-                    service.upload, collect_backup(service.control, _DATA_ROOT)
+                    run_scheduled_backup,
+                    service,
+                    collect_backup(service.control, _DATA_ROOT),
+                    notify=notifications.notify,
                 )
         except Exception:  # noqa: BLE001 - background maintenance never crashes the API
             pass
