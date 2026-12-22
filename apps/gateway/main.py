@@ -286,9 +286,11 @@ def create_app(
             service_mode = {"available": False, "installed": False, "running": False}
         last_error = gateway.request_log.latest_error()
         status = "ok" if all(value == "ok" for value in components.values()) else "degraded"
+        from release_platform.version import app_version
+
         return {
             "status": status,
-            "version": os.environ.get("OPENTALOS_VERSION", "dev"),
+            "version": os.environ.get("OPENTALOS_VERSION") or app_version(),
             "components": components,
             "service_mode": service_mode,
             "last_error": scrub_error_text(last_error) if last_error else None,
