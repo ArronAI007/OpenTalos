@@ -52,7 +52,10 @@ CREATE TABLE IF NOT EXISTS member_sessions (
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
   revoked_at TEXT,
-  last_seen_at TEXT
+  last_seen_at TEXT,
+  identity_id TEXT,
+  oidc_access_token TEXT,
+  last_recheck_at TEXT
 );
 CREATE TABLE IF NOT EXISTS tenant_audit_log (
   id TEXT PRIMARY KEY,
@@ -60,7 +63,14 @@ CREATE TABLE IF NOT EXISTS tenant_audit_log (
   actor_member_id TEXT,
   action TEXT NOT NULL,
   details TEXT NOT NULL DEFAULT '{}',
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  actor_type TEXT NOT NULL DEFAULT 'member',
+  actor_label TEXT,
+  target_type TEXT,
+  target_id TEXT,
+  result TEXT NOT NULL DEFAULT 'ok',
+  reason TEXT,
+  client_ip TEXT
 );
 CREATE TABLE IF NOT EXISTS wallets (
   tenant_id TEXT PRIMARY KEY,
@@ -290,6 +300,30 @@ class BillingStore:
                 connection.execute(
                     "ALTER TABLE billing_charges ADD COLUMN late_settle INTEGER NOT NULL DEFAULT 0"
                 )
+            session_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(member_sessions)")
+            }
+            for column, statement in (
+                ("identity_id", "ALTER TABLE member_sessions ADD COLUMN identity_id TEXT"),
+                ("oidc_access_token", "ALTER TABLE member_sessions ADD COLUMN oidc_access_token TEXT"),
+                ("last_recheck_at", "ALTER TABLE member_sessions ADD COLUMN last_recheck_at TEXT"),
+            ):
+                if column not in session_columns:
+                    connection.execute(statement)
+            audit_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(tenant_audit_log)")
+            }
+            for column, statement in (
+                ("actor_type", "ALTER TABLE tenant_audit_log ADD COLUMN actor_type TEXT NOT NULL DEFAULT 'member'"),
+                ("actor_label", "ALTER TABLE tenant_audit_log ADD COLUMN actor_label TEXT"),
+                ("target_type", "ALTER TABLE tenant_audit_log ADD COLUMN target_type TEXT"),
+                ("target_id", "ALTER TABLE tenant_audit_log ADD COLUMN target_id TEXT"),
+                ("result", "ALTER TABLE tenant_audit_log ADD COLUMN result TEXT NOT NULL DEFAULT 'ok'"),
+                ("reason", "ALTER TABLE tenant_audit_log ADD COLUMN reason TEXT"),
+                ("client_ip", "ALTER TABLE tenant_audit_log ADD COLUMN client_ip TEXT"),
+            ):
+                if column not in audit_columns:
+                    connection.execute(statement)
             for key, value in DEFAULT_CONFIG.items():
                 connection.execute(
                     "INSERT OR IGNORE INTO billing_config (key, value, updated_at) VALUES (?, ?, ?)",
@@ -402,12 +436,26 @@ class BillingStore:
         return tenant
 
     def audit(
-        self, tenant_id: str | None, actor_member_id: str | None, action: str, details: dict[str, Any] | None = None
+        self,
+        tenant_id: str | None,
+        actor_member_id: str | None,
+        action: str,
+        details: dict[str, Any] | None = None,
+        *,
+        actor_type: str = "member",
+        actor_label: str | None = None,
+        target_type: str | None = None,
+        target_id: str | None = None,
+        result: str = "ok",
+        reason: str | None = None,
+        client_ip: str | None = None,
     ) -> None:
         with self._connect() as connection:
             connection.execute(
-                "INSERT INTO tenant_audit_log (id, tenant_id, actor_member_id, action, details, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO tenant_audit_log"
+                " (id, tenant_id, actor_member_id, action, details, created_at,"
+                " actor_type, actor_label, target_type, target_id, result, reason, client_ip)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     uuid.uuid4().hex,
                     tenant_id,
@@ -415,5 +463,12 @@ class BillingStore:
                     action,
                     json.dumps(details or {}, ensure_ascii=False),
                     now(),
+                    actor_type,
+                    (actor_label or "")[:200] or None,
+                    target_type,
+                    target_id,
+                    result,
+                    (reason or "")[:300] or None,
+                    client_ip,
                 ),
             )

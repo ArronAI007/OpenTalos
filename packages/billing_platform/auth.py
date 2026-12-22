@@ -19,12 +19,12 @@ PERMISSIONS: dict[str, set[str]] = {
     "owner": {
         "billing.read", "usage.read", "gateway_keys.own", "gateway_keys.manage",
         "billing.manage", "pricing.manage", "invoices.manage", "members.manage",
-        "platform.manage", "recharge.create", "tenant.manage",
+        "platform.manage", "recharge.create", "tenant.manage", "identity.manage",
     },
     "admin": {
         "billing.read", "usage.read", "gateway_keys.own", "gateway_keys.manage",
         "billing.manage", "pricing.manage", "invoices.manage", "members.manage",
-        "recharge.create",
+        "recharge.create", "identity.manage",
     },
     "billing": {"billing.read", "usage.read", "billing.manage", "invoices.manage", "recharge.create"},
     "member": {"billing.read", "usage.read", "gateway_keys.own", "recharge.create"},
@@ -102,6 +102,7 @@ class AuthService:
         self.store = store
         self._clock = clock
         self._login_failures: dict[str, list[float]] = {}
+        self.session_rechecker = None
 
     def _rate_limited(self, username: str) -> bool:
         cutoff = self._clock() - _LOGIN_WINDOW_SECONDS
@@ -332,6 +333,8 @@ class AuthService:
                     "UPDATE member_sessions SET revoked_at = ? WHERE member_id = ? AND revoked_at IS NULL",
                     (now(), member_id),
                 )
+        if new_status == "disabled":
+            self._revoke_owned_credentials(member["tenant_id"], member_id, principal.get("member_id"))
         self.store.audit(
             member["tenant_id"], principal.get("member_id"), "member.update",
             {"member_id": member_id, "role": new_role, "status": new_status},
@@ -356,11 +359,73 @@ class AuthService:
         with self.store.tx() as connection:
             connection.execute("UPDATE member_sessions SET revoked_at = ? WHERE member_id = ?", (now(), member_id))
             connection.execute("DELETE FROM tenant_members WHERE id = ?", (member_id,))
+        self._revoke_owned_credentials(member["tenant_id"], member_id, principal.get("member_id"))
         self.store.audit(member["tenant_id"], principal.get("member_id"), "member.delete", {"member_id": member_id})
         return True
 
+    def _revoke_owned_credentials(self, tenant_id: str, member_id: str, actor_id: str | None) -> None:
+        with self.store.tx() as connection:
+            tables = {
+                row["name"]
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            revoked_keys = 0
+            if "gateway_keys" in tables:
+                cursor = connection.execute(
+                    "UPDATE gateway_keys SET status = 'revoked', revoked_at = ?, updated_at = ?"
+                    " WHERE created_by_member_id = ? AND status = 'active'",
+                    (now(), now(), member_id),
+                )
+                revoked_keys += int(cursor.rowcount)
+            if "issuer_keys" in tables:
+                connection.execute(
+                    "UPDATE issuer_keys SET status = 'revoked', revoked_at = ?"
+                    " WHERE created_by_member_id = ? AND status = 'active'",
+                    (now(), member_id),
+                )
+        if revoked_keys:
+            self.store.audit(
+                tenant_id, actor_id, "key.revoked",
+                {"reason": "member_removed", "count": revoked_keys},
+                actor_type="member", result="ok", reason="member_removed",
+            )
+
     # ---- login / sessions ---------------------------------------------
-    def login(self, username: str, password: str) -> dict[str, Any]:
+    def _login_policy(self, tenant_id: str) -> dict[str, Any]:
+        defaults = {
+            "allow_local_password": 1, "allow_local_admin_fallback": 1, "enforce_sso": 0,
+            "session_ttl_seconds": None,
+        }
+        with self.store._connect() as connection:
+            tables = {
+                r["name"] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            if "tenant_login_policies" in tables:
+                row = connection.execute(
+                    "SELECT * FROM tenant_login_policies WHERE tenant_id = ?", (tenant_id,)
+                ).fetchone()
+                if row is not None:
+                    defaults.update({
+                        "allow_local_password": int(row["allow_local_password"]),
+                        "allow_local_admin_fallback": int(row["allow_local_admin_fallback"]),
+                        "enforce_sso": int(row["enforce_sso"]),
+                        "session_ttl_seconds": row["session_ttl_seconds"],
+                    })
+            platform_fallback = 1
+            if "identity_config" in tables:
+                row = connection.execute(
+                    "SELECT value FROM identity_config WHERE key = 'local_admin_fallback_enabled'"
+                ).fetchone()
+                if row is not None:
+                    try:
+                        import json as _json
+                        platform_fallback = 1 if _json.loads(row["value"]) else 0
+                    except Exception:  # noqa: BLE001
+                        platform_fallback = 1
+        defaults["platform_local_admin_fallback"] = platform_fallback
+        return defaults
+
+    def login(self, username: str, password: str, *, local_request: bool = False) -> dict[str, Any]:
         clean = (username or "").strip()
         if self._rate_limited(clean):
             raise BillingError("too many login attempts", status_code=429)
@@ -376,6 +441,24 @@ class AuthService:
         tenant = self.get_tenant(row["tenant_id"])
         if tenant["status"] != "active":
             raise BillingError("tenant suspended", status_code=403)
+        policy = self._login_policy(tenant["id"])
+        is_emergency_owner = (
+            row["role"] == "owner" and tenant["id"] == self.store.default_tenant()["id"]
+        )
+        if policy["enforce_sso"] or not policy["allow_local_password"]:
+            if is_emergency_owner:
+                allowed = bool(
+                    local_request
+                    and policy["allow_local_admin_fallback"]
+                    and policy["platform_local_admin_fallback"]
+                )
+            else:
+                allowed = False
+            if not allowed:
+                raise BillingError(
+                    "single sign-on is required for this tenant",
+                    status_code=403, code="sso_required",
+                )
         config = self.store.config()
         ttl = int(config.get("session_ttl_seconds") or 43200)
         token = secrets.token_urlsafe(32)
@@ -395,6 +478,55 @@ class AuthService:
         self.store.audit(tenant["id"], row["id"], "member.login", {"username": clean})
         member = self._member_row(row)
         return {"token": token, "member": member, "tenant": tenant, "expires_at": expires}
+
+    def issue_session_for_member(
+        self,
+        member_id: str,
+        *,
+        ttl_seconds: int | None = None,
+        identity_id: str | None = None,
+        access_token: str | None = None,
+        actor_type: str = "oidc",
+    ) -> dict[str, Any]:
+        member = self._get_member_by_id(member_id)
+        if member is None or member["status"] != "active":
+            raise BillingError("invalid member", status_code=403)
+        tenant = self.get_tenant(member["tenant_id"])
+        if tenant["status"] != "active":
+            raise BillingError("tenant suspended", status_code=403)
+        policy = self._login_policy(tenant["id"])
+        if policy.get("session_ttl_seconds"):
+            ttl = int(policy["session_ttl_seconds"])
+        elif ttl_seconds is not None:
+            ttl = int(ttl_seconds)
+        else:
+            ttl = int(self.store.config().get("session_ttl_seconds") or 43200)
+        token = secrets.token_urlsafe(32)
+        session_id = uuid.uuid4().hex
+        stamp = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+        expires = (stamp + datetime.timedelta(seconds=max(60, ttl))).isoformat()
+        with self.store.tx() as connection:
+            connection.execute(
+                "UPDATE tenant_members SET last_login_at = ? WHERE id = ?", (now(), member_id)
+            )
+            connection.execute(
+                "INSERT INTO member_sessions"
+                " (id, member_id, token_hash, created_at, expires_at, identity_id,"
+                " oidc_access_token, last_recheck_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    session_id, member_id, _token_hash(token), now(), expires,
+                    identity_id, access_token, now(),
+                ),
+            )
+        self.store.audit(
+            tenant["id"], member_id, "login.sso", {"username": member["username"]},
+            actor_type=actor_type,
+        )
+        return {
+            "token": token, "member": self._member_row(member), "tenant": tenant,
+            "expires_at": expires,
+        }
 
     def purge_expired_sessions(self, moment: datetime.datetime | None = None) -> int:
         current = (moment or datetime.datetime.now(datetime.timezone.utc)).replace(microsecond=0).isoformat()
@@ -416,7 +548,7 @@ class AuthService:
                 (now(), _token_hash(token)),
             )
 
-    def authenticate_token(self, token: str | None) -> dict[str, Any]:
+    def authenticate_token(self, token: str | None, *, force_recheck: bool = False) -> dict[str, Any]:
         if not token:
             raise BillingError("authentication required", status_code=401)
         with self.store._connect() as connection:
@@ -435,8 +567,23 @@ class AuthService:
         if member is None or member["status"] != "active":
             raise BillingError("invalid session", status_code=401)
         tenant = self.get_tenant(member["tenant_id"])
-        if tenant["status"] == "pending_delete":
-            raise BillingError("invalid session", status_code=401)
+        if tenant["status"] != "active":
+            raise BillingError("tenant suspended", status_code=403)
+        if row["identity_id"] and self.session_rechecker is not None:
+            valid, new_role = self.session_rechecker(member, dict(row), force_recheck)
+            if not valid:
+                with self.store.tx() as connection:
+                    connection.execute(
+                        "UPDATE member_sessions SET revoked_at = ? WHERE id = ?", (now(), row["id"])
+                    )
+                raise BillingError("session revoked", status_code=401, code="session_revoked")
+            if new_role and new_role != member["role"] and new_role in ROLES and new_role != "owner":
+                with self.store.tx() as connection:
+                    connection.execute(
+                        "UPDATE tenant_members SET role = ?, updated_at = ? WHERE id = ?",
+                        (new_role, now(), member["id"]),
+                    )
+                member = {**member, "role": new_role}
         now_stamp = now()
         with self.store._connect() as connection:
             connection.execute(

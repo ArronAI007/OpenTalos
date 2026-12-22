@@ -205,3 +205,147 @@ def providers(fake_provider) -> ProviderRegistry:
     registry = ProviderRegistry()
     registry.register(fake_provider)
     return registry
+
+# ---- 018 enterprise identity fixtures ----
+import datetime as _dt
+import json as _json
+import httpx as _httpx
+from cryptography.hazmat.primitives.asymmetric import rsa as _rsa, ec as _ec
+from cryptography.hazmat.primitives import hashes as _hashes
+from cryptography.hazmat.primitives.asymmetric import padding as _padding, utils as _utils
+from identity_platform.jwt import b64url_encode as _b64url_encode
+from identity_platform.service import IdentityService as _IdentityService
+from billing_platform.service import BillingService as _BillingService
+from gateway_access.store import GatewayAccessStore as _GatewayAccessStore
+
+
+def _int_b64(value: int) -> str:
+    length = max(1, (value.bit_length() + 7) // 8)
+    return _b64url_encode(value.to_bytes(length, "big"))
+
+
+def _rsa_jwk(private_key, kid: str) -> dict:
+    numbers = private_key.public_key().public_numbers()
+    return {"kty": "RSA", "kid": kid, "use": "sig", "alg": "RS256",
+            "n": _int_b64(numbers.n), "e": _int_b64(numbers.e)}
+
+
+def _ec_jwk(private_key, kid: str, crv: str = "P-256") -> dict:
+    numbers = private_key.public_key().public_numbers()
+    return {"kty": "EC", "kid": kid, "crv": crv, "use": "sig",
+            "x": _int_b64(numbers.x), "y": _int_b64(numbers.y)}
+
+
+def sign_rsa(private_key, kid: str, payload: dict, alg: str = "RS256") -> str:
+    header = {"alg": alg, "kid": kid, "typ": "JWT"}
+    h = _b64url_encode(_json.dumps(header, separators=(",", ":")).encode())
+    p = _b64url_encode(_json.dumps(payload, separators=(",", ":")).encode())
+    signing_input = f"{h}.{p}".encode()
+    hash_cls = {"RS256": _hashes.SHA256, "RS384": _hashes.SHA384, "RS512": _hashes.SHA512}[alg]
+    signature = private_key.sign(signing_input, _padding.PKCS1v15(), hash_cls())
+    return f"{h}.{p}.{_b64url_encode(signature)}"
+
+
+def sign_ec(private_key, kid: str, payload: dict, alg: str = "ES256") -> str:
+    header = {"alg": alg, "kid": kid, "typ": "JWT"}
+    h = _b64url_encode(_json.dumps(header, separators=(",", ":")).encode())
+    p = _b64url_encode(_json.dumps(payload, separators=(",", ":")).encode())
+    signing_input = f"{h}.{p}".encode()
+    hash_cls = {"ES256": _hashes.SHA256, "ES384": _hashes.SHA384, "ES512": _hashes.SHA512}[alg]
+    der = private_key.sign(signing_input, _ec.ECDSA(hash_cls()))
+    r, s = _utils.decode_dss_signature(der)
+    size = (private_key.curve.key_size + 7) // 8
+    raw = r.to_bytes(size, "big") + s.to_bytes(size, "big")
+    return f"{h}.{p}.{_b64url_encode(raw)}"
+
+
+class MockOIDC:
+    """Deterministic mock OIDC provider usable as httpx MockTransport."""
+
+    def __init__(self, issuer: str = "https://idp.test", client_id: str = "opentalos") -> None:
+        self.issuer = issuer
+        self.client_id = client_id
+        self.private_key = _rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.kid = "rsa-1"
+        self.jwks_calls = 0
+        self.token_requests: list[dict] = []
+        self.token_status = 200
+        self.userinfo_status = 200
+        self.userinfo_claims: dict = {}
+        self.nonce: str | None = None
+        self.claims: dict = {}
+        self.include_secret_in_token = True
+        self.id_token_override: str | None = None
+        self.token_include_id_token = True
+        self.discovery_enabled = True
+        self.jwks_fail = False
+
+    def sign(self, payload: dict, alg: str = "RS256") -> str:
+        return sign_rsa(self.private_key, self.kid, payload, alg)
+
+    @property
+    def jwks(self) -> dict:
+        return {"keys": [_rsa_jwk(self.private_key, self.kid)]}
+
+    def transport(self) -> _httpx.MockTransport:
+        return _httpx.MockTransport(self._handle)
+
+    def _handle(self, request: _httpx.Request) -> _httpx.Response:
+        path = request.url.path
+        if path.endswith("/.well-known/openid-configuration"):
+            if not self.discovery_enabled:
+                return _httpx.Response(500, json={"error": "down"})
+            return _httpx.Response(200, json={
+                "issuer": self.issuer,
+                "authorization_endpoint": f"{self.issuer}/authorize",
+                "token_endpoint": f"{self.issuer}/token",
+                "userinfo_endpoint": f"{self.issuer}/userinfo",
+                "jwks_uri": f"{self.issuer}/jwks",
+            })
+        if path.endswith("/jwks"):
+            self.jwks_calls += 1
+            if self.jwks_fail:
+                return _httpx.Response(500, json={"error": "jwks down"})
+            return _httpx.Response(200, json=self.jwks)
+        if path.endswith("/token"):
+            form = dict(_httpx.QueryParams(request.content.decode("utf-8")))
+            self.token_requests.append(form)
+            if self.token_status != 200:
+                return _httpx.Response(self.token_status, json={"error": "invalid_grant"})
+            now = int(_dt.datetime.now(_dt.timezone.utc).timestamp())
+            payload = {
+                "iss": self.issuer, "aud": self.client_id, "sub": "user-1",
+                "iat": now, "exp": now + 600, "email": "alice@example.test",
+                "preferred_username": "alice", "groups": ["members"],
+                **self.claims,
+            }
+            if self.nonce:
+                payload["nonce"] = self.nonce
+            id_token = self.id_token_override or sign_rsa(self.private_key, self.kid, payload)
+            body = {"access_token": "access-token-1", "token_type": "Bearer", "expires_in": 600}
+            if self.token_include_id_token:
+                body["id_token"] = id_token
+            return _httpx.Response(200, json=body)
+        if path.endswith("/userinfo"):
+            if self.userinfo_status != 200:
+                return _httpx.Response(self.userinfo_status, json={"error": "inactive"})
+            return _httpx.Response(200, json={
+                "sub": "user-1", "email": "alice@example.test", "preferred_username": "alice",
+                "groups": ["members"], **self.userinfo_claims,
+            })
+        return _httpx.Response(404, json={"error": "not found"})
+
+
+@pytest.fixture
+def mock_oidc() -> MockOIDC:
+    return MockOIDC()
+
+
+@pytest.fixture
+def identity_env(tmp_path, mock_oidc):
+    db = tmp_path / "identity.db"
+    control = ControlPlaneStore(db)
+    billing = _BillingService(db, control_store=control)
+    access = _GatewayAccessStore(db)
+    identity = _IdentityService(db, billing=billing, access_store=access, http_transport=mock_oidc.transport())
+    return identity, billing, access, mock_oidc, db

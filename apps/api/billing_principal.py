@@ -41,6 +41,37 @@ def resolve_principal(billing, request: Request) -> dict[str, Any]:
         host in _LOCAL_HOSTS
         and os.environ.get("OPENTALOS_BILLING_ALLOW_LOCAL_ADMIN", "1") != "0"
         and not (_PROXY_HEADERS & {key.lower() for key in request.headers.keys()})
+        and _local_fallback_allowed(billing)
     ):
         return billing.auth.local_principal()
     raise HTTPException(401, "authentication required")
+
+
+def _local_fallback_allowed(billing) -> bool:
+    """Honor platform kill-switch and default-tenant login policy (018)."""
+    import json
+
+    try:
+        default_tenant_id = billing.default_tenant_id()
+        with billing.store._connect() as connection:
+            tables = {
+                row["name"] for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            if "identity_config" in tables:
+                row = connection.execute(
+                    "SELECT value FROM identity_config WHERE key = 'local_admin_fallback_enabled'"
+                ).fetchone()
+                if row is not None and not bool(json.loads(row["value"])):
+                    return False
+            if "tenant_login_policies" in tables:
+                row = connection.execute(
+                    "SELECT allow_local_admin_fallback FROM tenant_login_policies WHERE tenant_id = ?",
+                    (default_tenant_id,),
+                ).fetchone()
+                if row is not None and not bool(row["allow_local_admin_fallback"]):
+                    return False
+    except Exception:  # noqa: BLE001
+        return True
+    return True

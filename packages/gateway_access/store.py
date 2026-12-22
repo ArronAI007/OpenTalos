@@ -38,7 +38,15 @@ CREATE TABLE IF NOT EXISTS gateway_keys (
   last_used_at TEXT,
   revoked_at TEXT,
   tenant_id TEXT,
-  created_by_member_id TEXT
+  created_by_member_id TEXT,
+  expires_at TEXT,
+  source TEXT NOT NULL DEFAULT 'manual',
+  issuer_key_id TEXT,
+  external_issuer TEXT,
+  external_subject TEXT,
+  external_jti TEXT,
+  rotated_from_key_id TEXT,
+  expired_at TEXT
 );
 CREATE TABLE IF NOT EXISTS gateway_key_usage (
   key_id TEXT NOT NULL,
@@ -89,6 +97,10 @@ class GatewayBudgetError(GatewayAccessDeniedError):
     status_code = 429
 
 
+class GatewayAccessExpiredError(GatewayAccessDeniedError):
+    status_code = 401
+
+
 class GatewayAccessStore:
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
@@ -101,6 +113,14 @@ class GatewayAccessStore:
             for column, statement in (
                 ("tenant_id", "ALTER TABLE gateway_keys ADD COLUMN tenant_id TEXT"),
                 ("created_by_member_id", "ALTER TABLE gateway_keys ADD COLUMN created_by_member_id TEXT"),
+                ("expires_at", "ALTER TABLE gateway_keys ADD COLUMN expires_at TEXT"),
+                ("source", "ALTER TABLE gateway_keys ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'"),
+                ("issuer_key_id", "ALTER TABLE gateway_keys ADD COLUMN issuer_key_id TEXT"),
+                ("external_issuer", "ALTER TABLE gateway_keys ADD COLUMN external_issuer TEXT"),
+                ("external_subject", "ALTER TABLE gateway_keys ADD COLUMN external_subject TEXT"),
+                ("external_jti", "ALTER TABLE gateway_keys ADD COLUMN external_jti TEXT"),
+                ("rotated_from_key_id", "ALTER TABLE gateway_keys ADD COLUMN rotated_from_key_id TEXT"),
+                ("expired_at", "ALTER TABLE gateway_keys ADD COLUMN expired_at TEXT"),
             ):
                 if column not in columns:
                     connection.execute(statement)
@@ -136,6 +156,13 @@ class GatewayAccessStore:
         concurrency_limit: int | None = None,
         tenant_id: str | None = None,
         created_by_member_id: str | None = None,
+        expires_at: str | None = None,
+        source: str = "manual",
+        issuer_key_id: str | None = None,
+        external_issuer: str | None = None,
+        external_subject: str | None = None,
+        external_jti: str | None = None,
+        rotated_from_key_id: str | None = None,
     ) -> dict[str, Any]:
         clean_name = name.strip()
         clean_scopes = sorted({scope.strip() for scope in scopes if scope.strip()})
@@ -156,6 +183,18 @@ class GatewayAccessStore:
         ):
             if value is not None and value < 0:
                 raise ValueError(f"{label} must be non-negative")
+        if expires_at is not None:
+            import datetime as _dt
+
+            try:
+                parsed = _dt.datetime.fromisoformat(str(expires_at).replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=_dt.timezone.utc)
+                expires_at = parsed.astimezone(_dt.timezone.utc).replace(microsecond=0).isoformat()
+            except ValueError as error:
+                raise ValueError("expires_at must be an ISO timestamp") from error
+        if source not in {"manual", "issuer", "oidc"}:
+            raise ValueError("invalid key source")
         key_id = uuid.uuid4().hex
         plaintext = _new_key()
         now = _now()
@@ -177,8 +216,10 @@ class GatewayAccessStore:
                     " allowed_accounts, allowed_groups, allowed_mcp_servers, read_only,"
                     " daily_requests, weekly_requests, monthly_requests, token_limit,"
                     " cost_limit_micros, cache_limit, concurrency_limit,"
-                    " created_at, updated_at, tenant_id, created_by_member_id)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " created_at, updated_at, tenant_id, created_by_member_id,"
+                    " expires_at, source, issuer_key_id, external_issuer, external_subject,"
+                    " external_jti, rotated_from_key_id)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         key_id,
                         clean_name,
@@ -201,12 +242,25 @@ class GatewayAccessStore:
                         now,
                         resolved_tenant,
                         created_by_member_id,
+                        expires_at,
+                        source,
+                        issuer_key_id,
+                        external_issuer,
+                        external_subject,
+                        external_jti,
+                        rotated_from_key_id,
                     ),
                 )
         except sqlite3.IntegrityError as error:
             raise ValueError(f"Gateway key name already exists: {clean_name}") from error
         self._audit(key_id, "create", {"name": clean_name, "scopes": clean_scopes})
         return {**self._get_key(key_id), "key": plaintext}
+
+    def get_key(self, key_id: str) -> dict[str, Any] | None:
+        try:
+            return self._get_key(key_id)
+        except ValueError:
+            return None
 
     def list_keys(self, *, tenant_id: str | None = None) -> list[dict[str, Any]]:
         with self._connect() as connection:
@@ -226,6 +280,8 @@ class GatewayAccessStore:
             return int(
                 connection.execute(
                     "SELECT COUNT(*) FROM gateway_keys WHERE status = 'active'"
+                    " AND (expires_at IS NULL OR expires_at > ?)",
+                    (_now(),),
                 ).fetchone()[0]
             )
 
@@ -326,6 +382,26 @@ class GatewayAccessStore:
             raise GatewayAccessDeniedError("Gateway key is required")
         plaintext = authorization.removeprefix("Bearer ").strip()
         with self._connect() as connection:
+            tables = {
+                r["name"] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            if "issuer_keys" in tables and plaintext.startswith("ok_issuer_"):
+                issuer = connection.execute(
+                    "SELECT * FROM issuer_keys WHERE key_hash = ?", (_hash_key(plaintext),)
+                ).fetchone()
+                if issuer is None or issuer["status"] != "active":
+                    self._audit(None, "auth_denied", {"prefix": plaintext[:8], "kind": "issuer"})
+                    raise GatewayAccessDeniedError("invalid or revoked issuer key")
+                self._check_tenant(connection, tables, issuer["tenant_id"])
+                connection.execute(
+                    "UPDATE issuer_keys SET last_used_at = ? WHERE id = ?", (_now(), issuer["id"])
+                )
+                return {
+                    "id": issuer["id"], "name": issuer["name"], "key_prefix": issuer["key_prefix"],
+                    "status": "active", "kind": "issuer", "tenant_id": issuer["tenant_id"],
+                    "scopes": [], "allowed_models": [], "allowed_accounts": [], "allowed_groups": [],
+                    "allowed_mcp_servers": [], "read_only": False, "local": False,
+                }
             row = connection.execute(
                 "SELECT * FROM gateway_keys WHERE key_hash = ? AND status = 'active'",
                 (_hash_key(plaintext),),
@@ -333,13 +409,29 @@ class GatewayAccessStore:
             if row is None:
                 self._audit(None, "auth_denied", {"prefix": plaintext[:8]})
                 raise GatewayAccessDeniedError("invalid or revoked Gateway key")
+            expires_at = row["expires_at"] if "expires_at" in row.keys() else None
+            if expires_at and expires_at <= _now():
+                self._audit(row["id"], "auth_expired", {"prefix": plaintext[:8]})
+                raise GatewayAccessExpiredError("Gateway key expired")
+            self._check_tenant(connection, tables, row["tenant_id"] if "tenant_id" in row.keys() else None)
             connection.execute(
                 "UPDATE gateway_keys SET last_used_at = ? WHERE id = ?",
                 (_now(), row["id"]),
             )
         return _key_row(row)
 
+    def _check_tenant(self, connection, tables: set[str], tenant_id: str | None) -> None:
+        if not tenant_id or "tenants" not in tables:
+            return
+        row = connection.execute(
+            "SELECT status FROM tenants WHERE id = ?", (tenant_id,)
+        ).fetchone()
+        if row is not None and row["status"] != "active":
+            raise GatewayAccessDeniedError("tenant suspended")
+
     def require(self, principal: dict[str, Any], *, scope: str) -> None:
+        if principal.get("kind") == "issuer":
+            raise GatewayAccessDeniedError("issuer key cannot be used for inference")
         scopes = set(principal.get("scopes") or [])
         if scope not in scopes and "admin" not in scopes:
             raise GatewayAccessDeniedError(
@@ -407,6 +499,9 @@ class GatewayAccessStore:
             ).fetchone()
             if row is None:
                 raise GatewayAccessDeniedError("Gateway key is revoked")
+            expires_at = row["expires_at"] if "expires_at" in row.keys() else None
+            if expires_at and expires_at <= _now():
+                raise GatewayAccessExpiredError("Gateway key expired")
             if row["concurrency_limit"] is not None:
                 active = connection.execute(
                     "SELECT COUNT(*) FROM gateway_active_reservations WHERE key_id = ?",
@@ -655,6 +750,14 @@ def _key_row(row: sqlite3.Row) -> dict[str, Any]:
     ):
         value[field] = json.loads(value[field])
     value["read_only"] = bool(value["read_only"])
+    value.setdefault("kind", "gateway_key")
+    expires_at = value.get("expires_at")
+    if value.get("status") == "revoked":
+        value["state"] = "revoked"
+    elif expires_at and expires_at <= _now():
+        value["state"] = "expired"
+    else:
+        value["state"] = "active"
     return value
 
 

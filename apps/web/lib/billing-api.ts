@@ -195,6 +195,7 @@ export interface ReconciliationResult {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_URL}/api/billing${path}`, {
     ...init,
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
       ...billingAuthHeaders(),

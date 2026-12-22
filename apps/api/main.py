@@ -53,6 +53,8 @@ from model_control import create_model_control_router  # noqa: E402
 from desktop_routes import create_desktop_router
 from sync_routes import create_sync_router
 from billing_routes import create_billing_router
+from identity_routes import create_identity_router
+from identity_platform.service import IdentityService
 from billing_platform.service import BillingService
 from sync_platform.scopes import apply_backup, collect_backup, save_pre_restore
 from apps.desktop import notifications
@@ -349,11 +351,13 @@ def _sse(event: dict) -> str:
 _billing_logger = logging.getLogger("opentalos.billing")
 
 
-async def _billing_loop(billing: BillingService) -> None:
-    """Periodic allowance grants, period closing and session cleanup (017)."""
+async def _billing_loop(billing: BillingService, identity=None) -> None:
+    """Periodic billing and identity maintenance (017/018)."""
     while True:
         try:
             billing.last_schedule = await asyncio.to_thread(billing.check_schedule)
+            if identity is not None:
+                await asyncio.to_thread(identity.check_schedule)
         except Exception:  # noqa: BLE001 - maintenance must not crash API
             _billing_logger.exception("billing schedule check failed")
         await asyncio.sleep(3600)
@@ -448,7 +452,7 @@ def create_app(
         if os.environ.get("OPENTALOS_SYNC_SCHEDULER", "1") == "1":
             sync_task = asyncio.create_task(_sync_loop(sync_service))
         if os.environ.get("OPENTALOS_BILLING_SCHEDULER", "1") == "1":
-            billing_task = asyncio.create_task(_billing_loop(billing_service))
+            billing_task = asyncio.create_task(_billing_loop(billing_service, identity_service))
         try:
             yield
         finally:
@@ -494,13 +498,6 @@ def create_app(
     runtime.bind_model_control_store(control_store)
     runtime.store.bind_model_control_store(control_store)
     app.include_router(create_model_control_router(control_store, model_discovery))
-    billing_service = BillingService(
-        control_store.path,
-        control_store=control_store,
-        notifier=notifications.notify,
-    )
-    app.state.billing = billing_service
-    app.include_router(create_billing_router(billing_service))
     app.include_router(create_settings_router(control_store))
     app.include_router(create_desktop_router(control_store))
     sync_service = SyncService(control_store)
@@ -549,6 +546,21 @@ def create_app(
         settings_loader=privacy_store.get_settings,
     )
     gateway_access_store = gateway_access_store or GatewayAccessStore(runtime.store.path)
+    billing_service = BillingService(
+        control_store.path,
+        control_store=control_store,
+        notifier=notifications.notify,
+    )
+    identity_service = IdentityService(
+        control_store.path,
+        billing=billing_service,
+        access_store=gateway_access_store,
+        notifier=notifications.notify,
+    )
+    app.state.billing = billing_service
+    app.state.identity = identity_service
+    app.include_router(create_billing_router(billing_service, identity=identity_service, access_store=gateway_access_store))
+    app.include_router(create_identity_router(identity_service, access_store=gateway_access_store, billing=billing_service))
     subscription_store = subscription_store or SubscriptionStore(runtime.store.path)
     subscriptions = SubscriptionInventory(subscription_store)
     search_key_store = search_key_store or SearchKeyStore(runtime.store.path)
@@ -637,7 +649,7 @@ def create_app(
     ]
     app.add_middleware(
         CORSMiddleware, allow_origins=cors_origins,
-        allow_methods=["*"], allow_headers=["*"],
+        allow_methods=["*"], allow_headers=["*"], allow_credentials=True,
     )
     store = runtime.store
     mcp_oauth_callbacks = PendingCallbackRegistry()

@@ -211,6 +211,99 @@ def command_billing(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_identity(args: argparse.Namespace) -> int:
+    from billing_platform.service import BillingService
+    from identity_platform.service import IdentityService
+
+    database = _database(args)
+    control_store = ControlPlaneStore(database)
+    billing = BillingService(database, control_store=control_store)
+    identity = IdentityService(database, billing=billing)
+    action = args.action
+    try:
+        if action == "revoke-issuer":
+            if not args.issuer_id:
+                print("revoke-issuer requires an issuer id", file=sys.stderr)
+                return 2
+            tenant = args.tenant_id or billing.default_tenant_id()
+            result = identity.issuers.revoke_issuer(
+                tenant, args.issuer_id, cascade=False if args.no_cascade else None,
+                actor_type="local", actor_label="cli",
+            )
+        elif action == "revoke-short-keys":
+            tenant = args.tenant_id or billing.default_tenant_id()
+            if not any([args.issuer, args.source, args.expires_before, args.all]):
+                print("revoke-short-keys requires --issuer/--source/--expires-before or --all", file=sys.stderr)
+                return 2
+            result = identity.issuers.bulk_revoke(
+                tenant, issuer_id=args.issuer, source=args.source,
+                expires_before=args.expires_before, actor_type="local", actor_label="cli",
+            )
+        elif action == "disable-oidc":
+            if not args.tenant_id:
+                print("disable-oidc requires --tenant-id", file=sys.stderr)
+                return 2
+            provider = identity.store.get_provider_by_tenant(args.tenant_id)
+            if provider is None:
+                print("OIDC provider not found", file=sys.stderr)
+                return 1
+            with identity.store.tx() as connection:
+                connection.execute(
+                    "UPDATE oidc_providers SET enabled = 0, updated_at = ? WHERE tenant_id = ?",
+                    (__import__("identity_platform.store", fromlist=["now_iso"]).now_iso(), args.tenant_id),
+                )
+            identity.audit(
+                args.tenant_id, "oidc.config.update", actor_type="local", actor_label="cli",
+                target_type="provider", target_id=provider.get("id"), details={"enabled": False},
+            )
+            result = {"ok": True, "tenant_id": args.tenant_id, "enabled": False}
+        elif action == "audit-export":
+            if not args.out or args.format not in {"csv", "json"}:
+                print("audit-export requires --out and --format csv|json", file=sys.stderr)
+                return 2
+            tenant = args.tenant_id or billing.default_tenant_id()
+            events = identity.store.query_audit(
+                tenant, date_from=args.date_from, date_to=args.date_to,
+                action=args.action_filter, result=args.result, limit=500,
+            )
+            output = Path(args.out)
+            if args.format == "json":
+                output.write_text(
+                    json.dumps({"events": events, "filter": {"tenant_id": tenant}}, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+            else:
+                import csv
+                import io
+
+                columns = [
+                    "created_at", "tenant_id", "actor_type", "actor_member_id", "actor_label",
+                    "action", "target_type", "target_id", "result", "reason", "client_ip", "details",
+                ]
+                buffer = io.StringIO()
+                writer = csv.writer(buffer)
+                writer.writerow(columns)
+                for event in events:
+                    row = []
+                    for column in columns:
+                        value = event.get(column)
+                        row.append(
+                            json.dumps(value, ensure_ascii=False)
+                            if column == "details" and not isinstance(value, str)
+                            else ("" if value is None else value)
+                        )
+                    writer.writerow(row)
+                output.write_text("\ufeff" + buffer.getvalue(), encoding="utf-8")
+            result = {"ok": True, "out": str(output), "events": len(events)}
+        else:
+            return 2
+    except Exception as error:  # noqa: BLE001
+        print(f"identity {action} failed: {error}", file=sys.stderr)
+        return 1
+    print(json.dumps(result, ensure_ascii=False, default=str))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="opentalos", description=__doc__)
     parser.add_argument("--data-dir", help="OpenTalos data directory (default: user data dir)")
@@ -252,6 +345,23 @@ def build_parser() -> argparse.ArgumentParser:
     billing.add_argument("--period-end")
     billing.add_argument("--json", action="store_true")
     billing.set_defaults(func=command_billing)
+
+    identity = sub.add_parser("identity", help="enterprise identity emergency operations")
+    identity.add_argument("action", choices=("revoke-issuer", "revoke-short-keys", "disable-oidc", "audit-export"))
+    identity.add_argument("issuer_id", nargs="?")
+    identity.add_argument("--no-cascade", action="store_true")
+    identity.add_argument("--issuer")
+    identity.add_argument("--tenant-id")
+    identity.add_argument("--source")
+    identity.add_argument("--expires-before")
+    identity.add_argument("--all", action="store_true")
+    identity.add_argument("--format", default="csv", choices=("csv", "json"))
+    identity.add_argument("--out")
+    identity.add_argument("--from", dest="date_from")
+    identity.add_argument("--to", dest="date_to")
+    identity.add_argument("--action-filter", dest="action_filter")
+    identity.add_argument("--result")
+    identity.set_defaults(func=command_identity)
     return parser
 
 

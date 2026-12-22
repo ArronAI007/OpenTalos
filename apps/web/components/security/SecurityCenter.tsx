@@ -49,12 +49,14 @@ import {
   type SubscriptionAccount,
 } from "@/lib/m7-api";
 import { CheckIcon, CopyIcon, ExternalLinkIcon, TrashIcon } from "@/components/ui/icons";
+import { EnterpriseIdentityPanel } from "@/components/security/EnterpriseIdentityPanel";
 import { Switch } from "@/components/ui/Switch";
 import { copyText } from "@/lib/clipboard";
 
 export type SecurityTab =
   | "privacy"
   | "sharing"
+  | "identity"
   | "subscriptions"
   | "tools"
   | "plugins"
@@ -62,6 +64,7 @@ export type SecurityTab =
 const TABS: Array<{ id: SecurityTab; label: string }> = [
   { id: "privacy", label: "隐私" },
   { id: "sharing", label: "共享" },
+  { id: "identity", label: "企业身份与短时密钥" },
   { id: "subscriptions", label: "订阅" },
   { id: "tools", label: "工具" },
   { id: "plugins", label: "插件" },
@@ -72,7 +75,7 @@ export function SecurityCenter({
   initialTab = "privacy",
   visibleTabs,
   title = "安全与共享",
-  description = "隐私脱敏、Gateway 访问、订阅账号与工具运行时。",
+  description = "隐私脱敏、Gateway 访问、企业身份与短时密钥、订阅账号与工具运行时。",
   embedded = false,
 }: {
   initialTab?: SecurityTab;
@@ -854,6 +857,8 @@ export function SecurityCenter({
           </div>
         </div>
       )}
+
+      {tab === "identity" && <EnterpriseIdentityPanel />}
 
       {tab === "plugins" && (
         <div className="space-y-5">

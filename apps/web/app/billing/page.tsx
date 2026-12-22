@@ -10,6 +10,7 @@ import { StatementsPanel } from "@/components/billing/StatementsPanel";
 import { WalletPanel } from "@/components/billing/WalletPanel";
 import { ManagementPageHeader } from "@/components/ui/ManagementPage";
 import { getPrincipal, login, type BillingPrincipal } from "@/lib/billing-api";
+import { getOIDCStatus, startOIDCLogin } from "@/lib/identity-api";
 
 const TABS = [
   { id: "wallet", label: "钱包与账本" },
@@ -27,6 +28,8 @@ function BillingContent() {
   const [tab, setTab] = useState<TabId>("wallet");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [tenantId, setTenantId] = useState("");
+  const [ssoEnabled, setSsoEnabled] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -34,6 +37,26 @@ function BillingContent() {
       .then((value) => setPrincipal(value))
       .catch(() => setPrincipal(null));
   }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const ssoError = params.get("sso_error");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (ssoError) setError(`企业登录失败：${ssoError}`);
+    getOIDCStatus(tenantId || undefined)
+      .then((status) => setSsoEnabled(status.enabled))
+      .catch(() => setSsoEnabled(false));
+  }, [tenantId]);
+
+  const startSSO = async () => {
+    setError(null);
+    try {
+      const result = await startOIDCLogin(tenantId || undefined);
+      window.location.assign(result.authorization_url);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "企业登录不可用");
+    }
+  };
 
   const signIn = async () => {
     setError(null);
@@ -54,6 +77,10 @@ function BillingContent() {
           <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="用户名" className="rounded border border-border px-3 py-1.5 text-sm" aria-label="用户名" />
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="密码" className="rounded border border-border px-3 py-1.5 text-sm" aria-label="密码" />
           <button type="button" onClick={() => void signIn()} className="rounded bg-text px-3 py-1.5 text-sm text-white">登录</button>
+          <input value={tenantId} onChange={(e) => setTenantId(e.target.value)} placeholder="租户 ID（企业 SSO 可选）" className="rounded border border-border px-3 py-1.5 text-sm" aria-label="租户 ID" />
+          {ssoEnabled && (
+            <button type="button" onClick={() => void startSSO()} className="rounded border border-border px-3 py-1.5 text-sm">企业 SSO 登录</button>
+          )}
           {error && <p className="text-xs text-red-500">{error}</p>}
         </div>
       </section>

@@ -138,7 +138,7 @@ class BillingConfigBody(BaseModel):
     free_grant_rules: list[dict[str, Any]] | None = None
 
 
-def create_billing_router(billing) -> APIRouter:
+def create_billing_router(billing, *, identity=None, access_store=None) -> APIRouter:
     router = APIRouter(prefix="/api/billing", tags=["billing"])
 
     def _err(error: BillingError) -> HTTPException:
@@ -158,18 +158,56 @@ def create_billing_router(billing) -> APIRouter:
         return resolve_principal(billing, request)
 
     def _require(principal: dict[str, Any], permission: str) -> None:
+        if principal.get("kind") == "admin_key":
+            if "admin.tenant" in (principal.get("scopes") or []):
+                return
+            raise HTTPException(403, "forbidden")
         try:
             billing.auth.require(principal, permission)
         except BillingError as error:
             raise _err(error) from error
+
+    def _platform_principal(request: Request) -> dict[str, Any]:
+        try:
+            return _principal(request)
+        except HTTPException as error:
+            if access_store is None:
+                raise
+            token = _token(request)
+            if not token or token.startswith("ok_issuer_"):
+                raise
+            try:
+                key = access_store.authenticate(f"Bearer {token}")
+            except Exception:  # noqa: BLE001
+                raise error
+            if key.get("kind") == "issuer" or "admin.tenant" not in (key.get("scopes") or []):
+                raise error
+            return {
+                "kind": "admin_key", "role": "admin_key", "tenant_id": key.get("tenant_id"),
+                "member_id": None, "local": False, "permissions": ["platform.manage", "admin.tenant"],
+                "scopes": key.get("scopes") or [], "actor_type": "admin_key",
+                "actor_label": f"key:{(key.get('key_prefix') or '')[:12]}",
+                "username": f"key:{(key.get('key_prefix') or '')[:12]}",
+            }
+
+    def _is_platform(principal: dict[str, Any]) -> bool:
+        if principal.get("kind") == "admin_key":
+            return "admin.tenant" in (principal.get("scopes") or [])
+        return billing.auth.is_platform_admin(principal)
 
     def _tenant_id(principal: dict[str, Any]) -> str:
         return principal["tenant_id"]
 
     # ---- auth ----------------------------------------------------------
     @router.post("/auth/login")
-    async def login(body: LoginBody, response: Response) -> dict[str, Any]:
-        result = _call(lambda: billing.auth.login(body.username, body.password))
+    async def login(body: LoginBody, request: Request, response: Response) -> dict[str, Any]:
+        host = request.client.host if request.client else ""
+        proxy_headers = {"x-forwarded-for", "x-forwarded-host", "forwarded", "x-real-ip"}
+        local_request = bool(
+            host in {"127.0.0.1", "::1", "localhost", "testclient"}
+            and not (proxy_headers & {key.lower() for key in request.headers.keys()})
+        )
+        result = _call(lambda: billing.auth.login(body.username, body.password, local_request=local_request))
         ttl = int(billing.store.config().get("session_ttl_seconds") or 43200)
         response.set_cookie(
             "opentalos_billing_session",
@@ -201,14 +239,14 @@ def create_billing_router(billing) -> APIRouter:
     # ---- tenants & members --------------------------------------------
     @router.get("/tenants")
     async def list_tenants(request: Request) -> dict[str, Any]:
-        principal = _principal(request)
-        if billing.auth.is_platform_admin(principal):
+        principal = _platform_principal(request)
+        if _is_platform(principal):
             return {"tenants": _call(lambda: billing.auth.list_tenants())}
         return {"tenants": [principal["tenant"]]}
 
     @router.post("/tenants", status_code=201)
     async def create_tenant(body: TenantCreateBody, request: Request) -> dict[str, Any]:
-        principal = _principal(request)
+        principal = _platform_principal(request)
         _require(principal, "platform.manage")
         return _call(
             lambda: billing.auth.create_tenant(
@@ -220,13 +258,22 @@ def create_billing_router(billing) -> APIRouter:
 
     @router.patch("/tenants/{tenant_id}")
     async def update_tenant(tenant_id: str, body: TenantUpdateBody, request: Request) -> dict[str, Any]:
-        principal = _principal(request)
+        principal = _platform_principal(request)
         if not principal.get("local"):
-            if principal["tenant_id"] == tenant_id:
+            if principal.get("tenant_id") == tenant_id and principal.get("kind") != "admin_key":
                 _require(principal, "tenant.manage")
             else:
                 _require(principal, "platform.manage")
-        return _call(lambda: billing.auth.update_tenant(principal, tenant_id, **body.model_dump(exclude_unset=True)))
+        updated = _call(lambda: billing.auth.update_tenant(principal, tenant_id, **body.model_dump(exclude_unset=True)))
+        if body.status in {"suspended", "pending_delete"} and identity is not None:
+            try:
+                identity.issuers.revoke_tenant_short_keys(
+                    tenant_id, actor_type=principal.get("actor_type", "member"),
+                    actor_member_id=principal.get("member_id"), actor_label=principal.get("actor_label"),
+                )
+            except Exception:  # noqa: BLE001
+                pass
+        return updated
 
     @router.get("/members")
     async def list_members(request: Request) -> dict[str, Any]:
@@ -554,13 +601,13 @@ def create_billing_router(billing) -> APIRouter:
 
     @router.get("/config")
     async def get_config(request: Request) -> dict[str, Any]:
-        principal = _principal(request)
+        principal = _platform_principal(request)
         _require(principal, "billing.read")
         return billing.store.config()
 
     @router.put("/config")
     async def set_config(body: BillingConfigBody, request: Request) -> dict[str, Any]:
-        principal = _principal(request)
+        principal = _platform_principal(request)
         _require(principal, "platform.manage")
         data = body.model_dump(exclude_unset=True)
         if "billing_timezone" in data and data["billing_timezone"]:

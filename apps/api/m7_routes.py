@@ -255,11 +255,21 @@ def create_m7_router(
     def _billing_principal(request: Request) -> dict[str, Any] | None:
         if billing is None:
             return None
-        from billing_principal import resolve_principal
+        from admin_auth import resolve_admin_principal
 
-        return resolve_principal(billing, request)
+        return resolve_admin_principal(billing, access_store, request, force_recheck=False)
+
+    def _has_permission(principal: dict[str, Any], permission: str) -> bool:
+        permissions = principal.get("permissions")
+        if isinstance(permissions, list):
+            return permission in permissions
+        from billing_platform.auth import has_permission
+
+        return has_permission(principal.get("role", ""), permission)
 
     def _require_key_permission(principal: dict[str, Any], permission: str) -> None:
+        if _has_permission(principal, permission):
+            return
         from billing_platform.auth import BillingError
 
         try:
@@ -277,11 +287,11 @@ def create_m7_router(
         from billing_platform.auth import has_permission
 
         role = principal.get("role", "")
-        if not (has_permission(role, "gateway_keys.manage") or has_permission(role, "gateway_keys.own")):
+        if not (_has_permission(principal, "gateway_keys.manage") or _has_permission(principal, "gateway_keys.own")):
             raise HTTPException(403, "forbidden")
         if key.get("tenant_id") != principal.get("tenant_id"):
             raise HTTPException(404, "Gateway key not found")
-        if has_permission(role, "gateway_keys.own") and not has_permission(role, "gateway_keys.manage"):
+        if _has_permission(principal, "gateway_keys.own") and not _has_permission(principal, "gateway_keys.manage"):
             if key.get("created_by_member_id") != principal.get("member_id"):
                 raise HTTPException(404, "Gateway key not found")
         return key
@@ -294,9 +304,9 @@ def create_m7_router(
         from billing_platform.auth import has_permission
 
         role = principal.get("role", "")
-        if has_permission(role, "gateway_keys.manage"):
+        if _has_permission(principal, "gateway_keys.manage"):
             return {"keys": access_store.list_keys(tenant_id=principal["tenant_id"])}
-        if has_permission(role, "gateway_keys.own"):
+        if _has_permission(principal, "gateway_keys.own"):
             keys = [
                 key
                 for key in access_store.list_keys(tenant_id=principal["tenant_id"])
@@ -313,7 +323,7 @@ def create_m7_router(
             from billing_platform.auth import has_permission
 
             role = principal.get("role", "")
-            if not (has_permission(role, "gateway_keys.manage") or has_permission(role, "gateway_keys.own")):
+            if not (_has_permission(principal, "gateway_keys.manage") or _has_permission(principal, "gateway_keys.own")):
                 raise HTTPException(403, "forbidden")
             payload["tenant_id"] = principal["tenant_id"]
             payload["created_by_member_id"] = principal.get("member_id")

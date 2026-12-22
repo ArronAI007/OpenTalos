@@ -194,3 +194,30 @@ async def test_sharing_keys_tenant_isolation_and_rbac(m7_api) -> None:
     assert (await client.post(
         "/api/m7/sharing/keys", json={"name": "nope", "scopes": ["chat.read"]}, headers=headers_v
     )).status_code == 403
+
+
+async def test_sharing_keys_accept_admin_key_scope(m7_api) -> None:
+    client, tmp_path = m7_api
+    from gateway_access.store import GatewayAccessStore
+
+    access = GatewayAccessStore(tmp_path / "chat.db")
+    admin_key = access.create_key(name="m7-admin", scopes=["admin.keys"])
+    headers = {"Authorization": f"Bearer {admin_key['key']}"}
+    listed = await client.get("/api/m7/sharing/keys", headers=headers)
+    assert listed.status_code == 200, listed.text
+    created = await client.post(
+        "/api/m7/sharing/keys", headers=headers,
+        json={"name": "admin-created", "scopes": ["chat.read"]},
+    )
+    assert created.status_code == 201, created.text
+    key_id = created.json()["id"]
+    updated = await client.patch(
+        f"/api/m7/sharing/keys/{key_id}", headers=headers, json={"daily_requests": 10}
+    )
+    assert updated.status_code == 200, updated.text
+    usage = await client.get(f"/api/m7/sharing/keys/{key_id}/usage", headers=headers)
+    assert usage.status_code == 200
+    # key lacking admin.keys scope is rejected
+    plain = access.create_key(name="m7-plain", scopes=["chat.read"])
+    denied = await client.get("/api/m7/sharing/keys", headers={"Authorization": f"Bearer {plain['key']}"})
+    assert denied.status_code == 403

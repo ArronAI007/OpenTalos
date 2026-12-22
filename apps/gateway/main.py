@@ -325,11 +325,18 @@ def create_app(
         status = "ok" if all(value == "ok" for value in components.values()) else "degraded"
         from release_platform.version import app_version
 
+        try:
+            from identity_platform.service import health_for_db
+
+            identity = health_for_db(database)
+        except Exception as error:  # noqa: BLE001
+            identity = {"degraded": True, "error": str(error)[:200]}
         return {
             "status": status,
             "version": os.environ.get("OPENTALOS_VERSION") or app_version(),
             "components": components,
             "service_mode": service_mode,
+            "identity": identity,
             "last_error": scrub_error_text(last_error) if last_error else None,
         }
 
