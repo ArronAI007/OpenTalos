@@ -12,6 +12,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+_UNSET = object()
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS gateway_keys (
@@ -33,6 +34,8 @@ CREATE TABLE IF NOT EXISTS gateway_keys (
   cost_limit_micros INTEGER,
   cache_limit INTEGER,
   concurrency_limit INTEGER,
+  rpm INTEGER,
+  tpm INTEGER,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   last_used_at TEXT,
@@ -121,6 +124,8 @@ class GatewayAccessStore:
                 ("external_jti", "ALTER TABLE gateway_keys ADD COLUMN external_jti TEXT"),
                 ("rotated_from_key_id", "ALTER TABLE gateway_keys ADD COLUMN rotated_from_key_id TEXT"),
                 ("expired_at", "ALTER TABLE gateway_keys ADD COLUMN expired_at TEXT"),
+                ("rpm", "ALTER TABLE gateway_keys ADD COLUMN rpm INTEGER"),
+                ("tpm", "ALTER TABLE gateway_keys ADD COLUMN tpm INTEGER"),
             ):
                 if column not in columns:
                     connection.execute(statement)
@@ -154,6 +159,8 @@ class GatewayAccessStore:
         cost_limit_micros: int | None = None,
         cache_limit: int | None = None,
         concurrency_limit: int | None = None,
+        rpm: int | None = None,
+        tpm: int | None = None,
         tenant_id: str | None = None,
         created_by_member_id: str | None = None,
         expires_at: str | None = None,
@@ -183,6 +190,9 @@ class GatewayAccessStore:
         ):
             if value is not None and value < 0:
                 raise ValueError(f"{label} must be non-negative")
+        for label, value in (("rpm", rpm), ("tpm", tpm)):
+            if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 1):
+                raise ValueError(f"{label} must be a positive integer or null")
         if expires_at is not None:
             import datetime as _dt
 
@@ -215,11 +225,11 @@ class GatewayAccessStore:
                     " (id, name, key_prefix, key_hash, scopes, allowed_models,"
                     " allowed_accounts, allowed_groups, allowed_mcp_servers, read_only,"
                     " daily_requests, weekly_requests, monthly_requests, token_limit,"
-                    " cost_limit_micros, cache_limit, concurrency_limit,"
+                    " cost_limit_micros, cache_limit, concurrency_limit, rpm, tpm,"
                     " created_at, updated_at, tenant_id, created_by_member_id,"
                     " expires_at, source, issuer_key_id, external_issuer, external_subject,"
                     " external_jti, rotated_from_key_id)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         key_id,
                         clean_name,
@@ -238,6 +248,8 @@ class GatewayAccessStore:
                         cost_limit_micros,
                         cache_limit,
                         concurrency_limit,
+                        rpm,
+                        tpm,
                         now,
                         now,
                         resolved_tenant,
@@ -325,7 +337,14 @@ class GatewayAccessStore:
         allowed_models: list[str] | None = None,
         allowed_accounts: list[str] | None = None,
         allowed_groups: list[str] | None = None,
+        rpm: Any = _UNSET,
+        tpm: Any = _UNSET,
     ) -> dict[str, Any]:
+        for label, value in (("rpm", rpm), ("tpm", tpm)):
+            if value is not _UNSET and value is not None and (
+                isinstance(value, bool) or not isinstance(value, int) or value < 1
+            ):
+                raise ValueError(f"{label} must be a positive integer or null")
         fields: list[str] = []
         values: list[Any] = []
         for column, value in (
@@ -343,7 +362,15 @@ class GatewayAccessStore:
                 "allowed_groups",
                 json.dumps(allowed_groups) if allowed_groups is not None else None,
             ),
+            ("rpm", None if rpm is _UNSET else rpm),
+            ("tpm", None if tpm is _UNSET else tpm),
         ):
+            if column in {"rpm", "tpm"}:
+                if (column == "rpm" and rpm is _UNSET) or (column == "tpm" and tpm is _UNSET):
+                    continue
+                fields.append(f"{column} = ?")
+                values.append(value)
+                continue
             if value is not None:
                 fields.append(f"{column} = ?")
                 values.append(value)
@@ -360,6 +387,14 @@ class GatewayAccessStore:
                 raise ValueError("Gateway key not found")
         self._audit(key_id, "update", {"fields": fields[:-1]})
         return self._get_key(key_id)
+
+    def cleanup_stale_reservations(self, older_than: str) -> int:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "DELETE FROM gateway_active_reservations WHERE created_at <= ?",
+                (older_than,),
+            )
+            return int(cursor.rowcount or 0)
 
     def revoke_key(self, key_id: str) -> bool:
         with self._connect() as connection:

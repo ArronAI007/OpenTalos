@@ -274,6 +274,65 @@ class AlertService:
                 )
         return events
 
+    def emit_governance_alert(
+        self, tenant_id: str, *, metric: str, threshold_percent: int,
+        limit_value: int, used_value: int, period_id: str,
+    ) -> list[dict[str, Any]]:
+        """Emit a deduplicated plan quota threshold event through existing channels."""
+        rule = self.get_rule(tenant_id)
+        if not rule.get("enabled"):
+            return []
+        kind = f"plan_quota_{metric}_{threshold_percent}"
+        payload = {
+            "tenant_id": tenant_id, "rule_kind": kind, "metric": metric,
+            "threshold_percent": int(threshold_percent), "limit": int(limit_value),
+            "used": int(used_value), "period_id": period_id,
+            "threshold_micros": int(limit_value), "current_micros": int(used_value),
+        }
+        channels = rule.get("channels") or ["inbox"]
+        events: list[dict[str, Any]] = []
+        for channel in channels:
+            event_id = uuid.uuid4().hex
+            if channel == "webhook":
+                with self.store._connect() as connection:
+                    connection.execute(
+                        "INSERT INTO alert_events"
+                        " (id, tenant_id, rule_kind, threshold_micros, current_micros, channel, status, error, created_at)"
+                        " VALUES (?, ?, ?, ?, ?, ?, 'queued', NULL, ?)",
+                        (event_id, tenant_id, kind, int(limit_value), int(used_value), channel, now()),
+                    )
+                thread = threading.Thread(
+                    target=self._deliver_webhook, args=(event_id, dict(rule), payload), daemon=True
+                )
+                self._webhook_threads.append(thread)
+                thread.start()
+                events.append({
+                    "id": event_id, "tenant_id": tenant_id, "rule_kind": kind,
+                    "threshold_micros": int(limit_value), "current_micros": int(used_value),
+                    "channel": channel, "status": "queued", "error": None,
+                })
+                continue
+            try:
+                status, error = self._send(channel, rule, payload)
+            except Exception as exc:  # noqa: BLE001 - alert delivery never raises to callers
+                status, error = "failed", scrub_alert_text(str(exc))
+            with self.store._connect() as connection:
+                connection.execute(
+                    "INSERT INTO alert_events"
+                    " (id, tenant_id, rule_kind, threshold_micros, current_micros, channel, status, error, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        event_id, tenant_id, kind, int(limit_value), int(used_value),
+                        channel, status, error, now(),
+                    ),
+                )
+            events.append({
+                "id": event_id, "tenant_id": tenant_id, "rule_kind": kind,
+                "threshold_micros": int(limit_value), "current_micros": int(used_value),
+                "channel": channel, "status": status, "error": error,
+            })
+        return events
+
     def list_alerts(self, tenant_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
         with self.store._connect() as connection:
             rows = connection.execute(

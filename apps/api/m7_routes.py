@@ -61,6 +61,8 @@ class GatewayKeyBody(BaseModel):
     cost_limit_micros: int | None = Field(default=None, ge=0)
     cache_limit: int | None = Field(default=None, ge=0)
     concurrency_limit: int | None = Field(default=None, ge=0)
+    rpm: int | None = Field(default=None, ge=1)
+    tpm: int | None = Field(default=None, ge=1)
 
 
 class GatewayKeyUpdateBody(BaseModel):
@@ -69,6 +71,8 @@ class GatewayKeyUpdateBody(BaseModel):
     allowed_models: list[str] | None = None
     allowed_accounts: list[str] | None = None
     allowed_groups: list[str] | None = None
+    rpm: int | None = Field(default=None, ge=1)
+    tpm: int | None = Field(default=None, ge=1)
 
 
 class SharingConfigBody(BaseModel):

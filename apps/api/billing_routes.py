@@ -234,6 +234,7 @@ def create_billing_router(billing, *, identity=None, access_store=None) -> APIRo
             "role": principal["role"],
             "permissions": principal["permissions"],
             "local": bool(principal.get("local")),
+            "platform_admin": bool(billing.auth.is_platform_admin(principal)),
         }
 
     # ---- tenants & members --------------------------------------------

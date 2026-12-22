@@ -44,6 +44,8 @@ class BillingService:
         self.invoices = InvoiceService(self.store)
         self.payments = PaymentService(self.store, self.wallet, providers)
         self.alerts = AlertService(self.store, notifier=notifier, webhook_sender=webhook_sender)
+        self.on_charge_settled = None
+        self.on_charge_released = None
 
     def default_tenant_id(self) -> str:
         return self.store.default_tenant()["id"]
@@ -168,7 +170,8 @@ class BillingService:
         def consume(connection, tenant_id, model_id, gross, total_tokens, prices):
             return self.allowances.consume(connection, tenant_id, model_id, gross, total_tokens, prices)
 
-        return self.wallet.settle(
+        previous = self._charge_status(charge_id)
+        result = self.wallet.settle(
             charge_id,
             input_tokens=int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0),
             output_tokens=int(usage.get("completion_tokens") or usage.get("output_tokens") or 0),
@@ -178,9 +181,29 @@ class BillingService:
             allowance_consumer=consume,
             alerts_hook=self.alerts.check,
         )
+        if previous != "settled" and result.get("status") == "settled" and self.on_charge_settled is not None:
+            try:
+                self.on_charge_settled(result)
+            except Exception:  # noqa: BLE001, S110 - hooks must not change billing result
+                pass
+        return result
+
+    def _charge_status(self, charge_id: str) -> str | None:
+        with self.store._connect() as connection:
+            row = connection.execute(
+                "SELECT status FROM billing_charges WHERE id = ?", (charge_id,)
+            ).fetchone()
+        return str(row["status"]) if row is not None else None
 
     def release(self, charge_id: str) -> dict[str, Any]:
-        return self.wallet.release(charge_id)
+        previous = self._charge_status(charge_id)
+        result = self.wallet.release(charge_id)
+        if previous != "released" and result.get("status") == "released" and self.on_charge_released is not None:
+            try:
+                self.on_charge_released(result)
+            except Exception:  # noqa: BLE001, S110
+                pass
+        return result
 
 
 def attach_billing_context(req_ctx: dict[str, Any], gate: BillingService, reservation: dict[str, Any]) -> None:

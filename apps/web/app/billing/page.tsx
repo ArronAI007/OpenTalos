@@ -7,6 +7,7 @@ import { MembersPanel } from "@/components/billing/MembersPanel";
 import { PaymentsPanel } from "@/components/billing/PaymentsPanel";
 import { PricingPanel } from "@/components/billing/PricingPanel";
 import { StatementsPanel } from "@/components/billing/StatementsPanel";
+import { PlanPanel } from "@/components/billing/PlanPanel";
 import { WalletPanel } from "@/components/billing/WalletPanel";
 import { ManagementPageHeader } from "@/components/ui/ManagementPage";
 import { getPrincipal, login, type BillingPrincipal } from "@/lib/billing-api";
@@ -18,6 +19,7 @@ const TABS = [
   { id: "statements", label: "账单与发票" },
   { id: "payments", label: "充值与退款" },
   { id: "budget", label: "预算与告警" },
+  { id: "plan", label: "套餐与配额" },
   { id: "members", label: "成员与租户" },
 ] as const;
 
@@ -125,6 +127,7 @@ function BillingContent() {
           isPlatformAdmin={principal.permissions.includes("platform.manage")}
         />
       )}
+      {tab === "plan" && <PlanPanel principal={principal} />}
       {tab === "members" && (
         <MembersPanel principal={principal} onPrincipalChange={setPrincipal} />
       )}

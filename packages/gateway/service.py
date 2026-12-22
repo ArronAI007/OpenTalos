@@ -292,7 +292,12 @@ class GatewayService:
             kept = []
             extra = []
             for candidate in decision.candidates:
-                if candidate_filter(candidate):
+                filtered = candidate_filter(candidate)
+                if isinstance(filtered, str):
+                    allowed, reason = False, filtered
+                else:
+                    allowed, reason = bool(filtered), "account_not_allowed"
+                if allowed:
                     kept.append(candidate)
                 else:
                     extra.append(
@@ -301,13 +306,21 @@ class GatewayService:
                             "provider": candidate.provider,
                             "account": candidate.account_name,
                             "model": candidate.model_id,
-                            "reason": "account_not_allowed",
+                            "reason": reason,
                         }
                     )
             trace = dict(decision.trace)
             trace["excluded"] = list(trace.get("excluded", [])) + extra
             decision = replace(decision, candidates=kept, trace=trace)
             if not kept:
+                reasons = {item["reason"] for item in extra}
+                if extra and reasons == {"model_not_entitled"}:
+                    raise _NoCandidate(
+                        "model is not allowed by tenant plan",
+                        trace["excluded"],
+                        status_code=403,
+                        failure_class="model_not_entitled",
+                    )
                 raise _NoCandidate(
                     "Gateway key cannot access any routed account",
                     trace["excluded"],
@@ -417,7 +430,7 @@ class GatewayService:
             except _NoCandidate as error:
                 excluded = error.excluded
                 raise GatewayError(
-                    "no_eligible_candidate",
+                    error.failure_class or "no_eligible_candidate",
                     str(error),
                     status_code=error.status_code,
                     attempts=None,
@@ -425,6 +438,9 @@ class GatewayService:
             excluded = list(decision.trace.get("excluded", []))
             last_error: Exception | None = None
             for resolved in decision.candidates[:max_attempts]:
+                if not ctx.get("_upstream_attempt_notified") and callable(ctx.get("on_upstream_attempt")):
+                    ctx["_upstream_attempt_notified"] = True
+                    ctx["on_upstream_attempt"]()
                 attempt_started = time.monotonic()
                 try:
                     upstream = self._upstream(resolved.backend)
@@ -645,7 +661,8 @@ class GatewayService:
             except _NoCandidate as error:
                 excluded = error.excluded
                 raise GatewayError(
-                    "no_eligible_candidate", str(error), status_code=error.status_code
+                    error.failure_class or "no_eligible_candidate", str(error),
+                    status_code=error.status_code,
                 ) from error
             excluded = list(decision.trace.get("excluded", []))
             stream = None
@@ -654,6 +671,9 @@ class GatewayService:
             iterator = None
             last_error: Exception | None = None
             for candidate in decision.candidates[:max_attempts]:
+                if not ctx.get("_upstream_attempt_notified") and callable(ctx.get("on_upstream_attempt")):
+                    ctx["_upstream_attempt_notified"] = True
+                    ctx["on_upstream_attempt"]()
                 attempt_started = time.monotonic()
                 try:
                     upstream = self._upstream(candidate.backend)
@@ -937,11 +957,13 @@ def _usage_details(usage: dict[str, Any]) -> tuple[int, int]:
 
 class _NoCandidate(RuntimeError):
     def __init__(
-        self, message: str, excluded: list[dict[str, Any]], *, status_code: int = 400
+        self, message: str, excluded: list[dict[str, Any]], *, status_code: int = 400,
+        failure_class: str | None = None,
     ) -> None:
         super().__init__(message)
         self.excluded = excluded
         self.status_code = status_code
+        self.failure_class = failure_class
 
 
 def _known_upstream_error(error: BaseException) -> bool:

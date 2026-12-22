@@ -47,6 +47,7 @@ export interface BillingPrincipal {
   role: string;
   permissions: string[];
   local: boolean;
+  platform_admin?: boolean;
 }
 
 export interface Tenant {

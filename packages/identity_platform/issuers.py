@@ -17,6 +17,7 @@ from identity_platform.store import IdentityStore, now_iso
 LIMIT_KEYS = (
     "daily_requests", "weekly_requests", "monthly_requests",
     "token_limit", "cost_limit_micros", "cache_limit", "concurrency_limit",
+    "rpm", "tpm",
 )
 SCOPE_ERROR = "admin_scope_denied"
 
@@ -148,8 +149,10 @@ class IssuerService:
                 raise BillingError(f"unsupported limit {key}", status_code=400)
             if value is None:
                 continue
-            if not isinstance(value, (int, float)) or int(value) < 0:
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or int(value) < 0:
                 raise BillingError(f"limit {key} must be non-negative", status_code=400)
+            if key in {"rpm", "tpm"} and int(value) < 1:
+                raise BillingError(f"limit {key} must be positive", status_code=400)
             clean_limits[key] = int(value)
         issuer_id = uuid.uuid4().hex
         plaintext = "ok_issuer_" + secrets.token_urlsafe(32)
@@ -228,8 +231,10 @@ class IssuerService:
                 if key not in LIMIT_KEYS:
                     raise BillingError(f"unsupported limit {key}", status_code=400)
                 if value is not None:
-                    if int(value) < 0:
+                    if isinstance(value, bool) or int(value) < 0:
                         raise BillingError(f"limit {key} must be non-negative", status_code=400)
+                    if key in {"rpm", "tpm"} and int(value) < 1:
+                        raise BillingError(f"limit {key} must be positive", status_code=400)
                     clean[key] = int(value)
             fields.append("limits = ?")
             values.append(json.dumps(clean))
@@ -355,9 +360,11 @@ class IssuerService:
             requested = limits.get(key)
             cap = issuer_limits.get(key) if issuer is not None else None
             if requested is not None:
-                if not isinstance(requested, (int, float)) or int(requested) < 0:
+                if not isinstance(requested, (int, float)) or isinstance(requested, bool) or int(requested) < 0:
                     raise BillingError(f"limit {key} must be non-negative", status_code=400)
                 requested_int = int(requested)
+                if key in {"rpm", "tpm"} and requested_int < 1:
+                    raise BillingError(f"limit {key} must be positive", status_code=400)
                 if cap is not None and requested_int > int(cap):
                     raise BillingError(f"limit {key} exceeds issuer limit", status_code=400, code="limit_exceeds_issuer")
                 if issuer is not None and cap is None:
@@ -394,6 +401,8 @@ class IssuerService:
                     cost_limit_micros=clean_limits.get("cost_limit_micros"),
                     cache_limit=clean_limits.get("cache_limit"),
                     concurrency_limit=clean_limits.get("concurrency_limit"),
+                    rpm=clean_limits.get("rpm"),
+                    tpm=clean_limits.get("tpm"),
                     tenant_id=tenant_id,
                     created_by_member_id=actor_member_id,
                     expires_at=expires_at,

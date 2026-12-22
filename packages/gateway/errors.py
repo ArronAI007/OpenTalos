@@ -23,6 +23,11 @@ FAILURE_CLASSES = (
     "insufficient_balance",
     "tenant_suspended",
     "budget_exhausted",
+    # 019 governance failure classes
+    "model_not_entitled",
+    "plan_quota_exceeded",
+    "rate_limit_exceeded",
+    "concurrency_limit_exceeded",
 )
 
 _STATUS_BY_CLASS = {
@@ -32,6 +37,10 @@ _STATUS_BY_CLASS = {
     "insufficient_balance": 402,
     "tenant_suspended": 403,
     "budget_exhausted": 429,
+    "model_not_entitled": 403,
+    "plan_quota_exceeded": 429,
+    "rate_limit_exceeded": 429,
+    "concurrency_limit_exceeded": 429,
     "upstream_timeout": 504,
     "upstream_malformed": 502,
     "all_candidates_failed": 502,
@@ -60,6 +69,8 @@ class GatewayError(GatewayUpstreamError):
         status_code: int | None = None,
         attempts: list[dict[str, Any]] | None = None,
         request_id: str | None = None,
+        headers: dict[str, str] | None = None,
+        extra: dict[str, Any] | None = None,
     ) -> None:
         if failure_class not in FAILURE_CLASSES:
             raise ValueError(f"unknown failure class: {failure_class}")
@@ -68,6 +79,8 @@ class GatewayError(GatewayUpstreamError):
         super().__init__(resolved_status, safe_detail, failure_class=failure_class)
         self.attempts = attempts
         self.request_id = request_id
+        self.headers = dict(headers or {})
+        self.extra = dict(extra or {})
 
     def __str__(self) -> str:
         return self.detail
@@ -101,7 +114,8 @@ def is_retryable(error: BaseException) -> bool:
     """Only timeouts, network errors, 408/409/425/429 and 5xx are retryable."""
     failure_class = classify_failure(error)
     if failure_class in {"client_cancelled", "invalid_request", "no_eligible_candidate",
-                         "upstream_rejected"}:
+                         "upstream_rejected", "model_not_entitled", "plan_quota_exceeded",
+                         "rate_limit_exceeded", "concurrency_limit_exceeded"}:
         return False
     status = getattr(error, "status_code", None)
     if status is not None:

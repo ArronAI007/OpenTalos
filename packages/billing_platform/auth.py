@@ -103,6 +103,7 @@ class AuthService:
         self._clock = clock
         self._login_failures: dict[str, list[float]] = {}
         self.session_rechecker = None
+        self.tenant_created_hook = None
 
     def _rate_limited(self, username: str) -> bool:
         cutoff = self._clock() - _LOGIN_WINDOW_SECONDS
@@ -169,6 +170,8 @@ class AuthService:
             )
         tenant = self.get_tenant(tenant_id)
         self.store.audit(tenant_id, (actor or {}).get("member_id"), "tenant.create", {"name": clean, "currency": currency})
+        if self.tenant_created_hook is not None:
+            self.tenant_created_hook(tenant_id, actor or {})
         return tenant
 
     def update_tenant(self, principal: dict[str, Any], tenant_id: str, **changes: Any) -> dict[str, Any]:

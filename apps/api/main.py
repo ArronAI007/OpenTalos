@@ -54,6 +54,7 @@ from desktop_routes import create_desktop_router
 from sync_routes import create_sync_router
 from billing_routes import create_billing_router
 from identity_routes import create_identity_router
+from governance_routes import create_governance_router
 from identity_platform.service import IdentityService
 from billing_platform.service import BillingService
 from sync_platform.scopes import apply_backup, collect_backup, save_pre_restore
@@ -351,13 +352,15 @@ def _sse(event: dict) -> str:
 _billing_logger = logging.getLogger("opentalos.billing")
 
 
-async def _billing_loop(billing: BillingService, identity=None) -> None:
-    """Periodic billing and identity maintenance (017/018)."""
+async def _billing_loop(billing: BillingService, identity=None, governance=None) -> None:
+    """Periodic billing/identity/governance maintenance (017/018/019)."""
     while True:
         try:
             billing.last_schedule = await asyncio.to_thread(billing.check_schedule)
             if identity is not None:
                 await asyncio.to_thread(identity.check_schedule)
+            if governance is not None:
+                await asyncio.to_thread(governance.check_schedule)
         except Exception:  # noqa: BLE001 - maintenance must not crash API
             _billing_logger.exception("billing schedule check failed")
         await asyncio.sleep(3600)
@@ -452,7 +455,7 @@ def create_app(
         if os.environ.get("OPENTALOS_SYNC_SCHEDULER", "1") == "1":
             sync_task = asyncio.create_task(_sync_loop(sync_service))
         if os.environ.get("OPENTALOS_BILLING_SCHEDULER", "1") == "1":
-            billing_task = asyncio.create_task(_billing_loop(billing_service, identity_service))
+            billing_task = asyncio.create_task(_billing_loop(billing_service, identity_service, governance_service))
         try:
             yield
         finally:
@@ -557,10 +560,18 @@ def create_app(
         access_store=gateway_access_store,
         notifier=notifications.notify,
     )
+    from governance_platform.service import GovernanceService
+
+    governance_service = GovernanceService(
+        control_store.path, billing=billing_service, access_store=gateway_access_store,
+        notifier=notifications.notify,
+    )
     app.state.billing = billing_service
     app.state.identity = identity_service
+    app.state.governance = governance_service
     app.include_router(create_billing_router(billing_service, identity=identity_service, access_store=gateway_access_store))
     app.include_router(create_identity_router(identity_service, access_store=gateway_access_store, billing=billing_service))
+    app.include_router(create_governance_router(governance_service, billing=billing_service, access_store=gateway_access_store))
     subscription_store = subscription_store or SubscriptionStore(runtime.store.path)
     subscriptions = SubscriptionInventory(subscription_store)
     search_key_store = search_key_store or SearchKeyStore(runtime.store.path)

@@ -349,3 +349,17 @@ def identity_env(tmp_path, mock_oidc):
     access = _GatewayAccessStore(db)
     identity = _IdentityService(db, billing=billing, access_store=access, http_transport=mock_oidc.transport())
     return identity, billing, access, mock_oidc, db
+
+
+@pytest.fixture
+def governance_env(tmp_path):
+    """Isolated governance service with billing, gateway access and shared SQLite DB."""
+    from model_platform.control_plane import ControlPlaneStore
+    from governance_platform.service import GovernanceService
+
+    db = tmp_path / "governance.db"
+    control = ControlPlaneStore(db)
+    billing = _BillingService(db, control_store=control)
+    access = _GatewayAccessStore(db)
+    governance = GovernanceService(db, billing=billing, access_store=access)
+    return governance, billing, access, db

@@ -23,6 +23,7 @@ if str(_PACKAGES_DIR) not in sys.path:
     sys.path.insert(0, str(_PACKAGES_DIR))
 
 from gateway.errors import GatewayError, scrub_error_text  # noqa: E402
+from governance_platform.errors import GovernanceError  # noqa: E402
 from gateway.resolver import ModelResolutionError  # noqa: E402
 from gateway.routing import RoutingError  # noqa: E402
 from gateway.middleware import GatewayMiddlewarePipeline  # noqa: E402
@@ -132,6 +133,7 @@ def create_app(
     *,
     access_store: GatewayAccessStore | None = None,
     billing_service=None,
+    governance_service=None,
 ) -> FastAPI:
     database = Path(os.environ.get("OPENTALOS_DB_PATH", _DATA_ROOT / "chat.db"))
     from release_platform.migrations import startup_guard
@@ -190,11 +192,80 @@ def create_app(
         from billing_platform.service import BillingService
 
         billing = BillingService(database, control_store=gateway.store)
+    governance = governance_service
+    if governance is None and billing is not None:
+        from governance_platform.service import GovernanceService
+
+        governance = GovernanceService(database, billing=billing, access_store=access)
     app.state.gateway = gateway
     app.state.access_store = access
     app.state.privacy_store = privacy_store
     app.state.plugin_store = plugin_store
     app.state.billing = billing
+    app.state.governance = governance
+
+    def _governance_gateway_error(error):
+        from gateway.errors import FAILURE_CLASSES
+
+        code = error.code if error.code in FAILURE_CLASSES else "invalid_request"
+        extra = dict(getattr(error, "extra", {}) or {})
+        if getattr(error, "limit_type", None) and "limit_type" not in extra:
+            extra["limit_type"] = error.limit_type
+        if getattr(error, "retry_after", None) is not None:
+            extra.setdefault("retry_after", error.retry_after)
+        if getattr(error, "reset_at", None):
+            extra.setdefault("reset_at", error.reset_at)
+        return GatewayError(
+            code, error.detail, status_code=error.status_code,
+            headers=dict(getattr(error, "headers", {}) or {}), extra=extra,
+        )
+
+    def _prepare_governance(request: Request, current: dict[str, Any], model: str):
+        if governance is None or current.get("local"):
+            return None
+        from governance_platform.errors import GovernanceError
+
+        ctx = _gateway_ctx(request)
+        if not ctx.get("request_id"):
+            ctx["request_id"] = uuid.uuid4().hex
+        try:
+            result = governance.gate.admit(current, model, request_id=ctx["request_id"])
+        except GovernanceError as error:
+            raise _governance_gateway_error(error) from error
+        if result is not None:
+            lease_id = result["lease"]["id"]
+
+            def _on_attempt() -> None:
+                try:
+                    governance.gate.mark_started(lease_id)
+                except GovernanceError as error:
+                    raise _governance_gateway_error(error) from error
+
+            ctx["on_upstream_attempt"] = _on_attempt
+        return result
+
+    def _candidate_filter_for(current: dict[str, Any], governance_result):
+        base = candidate_filter(current)
+        plan = (governance_result or {}).get("plan") if governance_result else None
+        allowed = (plan or {}).get("allowed_models") or []
+        if not allowed:
+            return base
+        from governance_platform.gate import candidate_allowed
+
+        def filtered(resolved):
+            if not base(resolved):
+                return False
+            return True if candidate_allowed(allowed, resolved) else "model_not_entitled"
+
+        return filtered
+
+    def _safe_finish(lease_id: str | None) -> None:
+        if governance is None or not lease_id:
+            return
+        try:
+            governance.gate.finish(lease_id)
+        except Exception:  # noqa: BLE001, S110 - release failure must not mask response
+            pass
 
     def _precheck_billing(request: Request, principal: dict[str, Any], payload: dict[str, Any], model: str) -> None:
         if billing is None:
@@ -214,6 +285,10 @@ def create_app(
             from billing_platform.auth import BillingError
 
             if isinstance(error, BillingError):
+                if governance is not None:
+                    governance.record_billing_denial(
+                        principal, model, ctx.get("request_id"), error
+                    )
                 code = error.code or "all_candidates_failed"
                 if code not in {
                     "pricing_missing", "insufficient_balance", "tenant_suspended", "budget_exhausted",
@@ -246,13 +321,15 @@ def create_app(
     async def gateway_error_handler(request: Request, exc: GatewayError):
         ctx = _gateway_ctx(request)
         rid = exc.request_id or ctx.get("request_id") or ""
-        body: dict[str, Any] = {
-            "detail": exc.detail,
-            "error": {"class": exc.failure_class, "request_id": rid},
-        }
+        error_body: dict[str, Any] = {"class": exc.failure_class, "request_id": rid}
         if exc.attempts:
-            body["error"]["attempts"] = exc.attempts
-        headers = {"X-OpenTalos-Request-Id": rid} if rid else {}
+            error_body["attempts"] = exc.attempts
+        if getattr(exc, "extra", None):
+            error_body.update(exc.extra)
+        body: dict[str, Any] = {"detail": exc.detail, "error": error_body}
+        headers = dict(getattr(exc, "headers", {}) or {})
+        if rid:
+            headers["X-OpenTalos-Request-Id"] = rid
         if rid and request.headers.get("x-request-id"):
             headers["X-Request-Id"] = rid
         return JSONResponse(status_code=exc.status_code, content=body, headers=headers)
@@ -355,10 +432,15 @@ def create_app(
         session_key = _session_key(request)
         correlation = _correlation(request)
         reservation = None
+        governance_result = None
+        governance_lease = None
         settle_status = "error"
         try:
             current = principal(request, "chat.read")
             client_name = _request_client_name(request, current)
+            governance_result = _prepare_governance(request, current, body.model)
+            if governance_result is not None:
+                governance_lease = governance_result["lease"]["id"]
             reservation = access.reserve(
                 current,
                 model=body.model,
@@ -371,17 +453,21 @@ def create_app(
                     client_name=client_name,
                     protocol="openai-chat",
                     session_key=session_key,
-                    candidate_filter=candidate_filter(current),
+                    candidate_filter=_candidate_filter_for(current, governance_result),
                     correlation=correlation,
                     request_id=_gateway_ctx(request).get("request_id"),
                     request_context=_gateway_ctx(request),
                 )
                 stream_reservation = reservation
                 reservation = None  # 所有权移交 _settled_stream，由它按流结果结算
+                stream_lease = governance_lease
+                governance_lease = None
                 body_iterator = _settled_stream(
                     stream.body,
                     access,
                     stream_reservation,
+                    governance,
+                    stream_lease,
                 )
                 return StreamingResponse(
                     body_iterator,
@@ -397,7 +483,7 @@ def create_app(
                 client_name=client_name,
                 protocol="openai-chat",
                 session_key=session_key,
-                candidate_filter=candidate_filter(current),
+                candidate_filter=_candidate_filter_for(current, governance_result),
                 correlation=correlation,
                 request_id=_gateway_ctx(request).get("request_id"),
                 request_context=_gateway_ctx(request),
@@ -405,6 +491,8 @@ def create_app(
             _settle_complete(access, reservation, response)
             reservation = None
             return response
+        except GovernanceError as error:
+            raise _governance_gateway_error(error) from error
         except GatewayAccessDeniedError as error:
             settle_status = "denied"
             raise HTTPException(error.status_code, str(error)) from error
@@ -420,6 +508,7 @@ def create_app(
             # 未预期的异常（例如全部上游连接失败后抛出的原始 httpx 错误）也必须归还并发额度。
             if reservation is not None:
                 access.settle(reservation, status=settle_status)
+            _safe_finish(governance_lease)
 
     @app.post("/v1/responses")
     async def responses(body: ResponsesBody, request: Request):
@@ -428,10 +517,15 @@ def create_app(
         session_key = _session_key(request)
         correlation = _correlation(request)
         reservation = None
+        governance_result = None
+        governance_lease = None
         settle_status = "error"
         try:
             current = principal(request, "chat.read")
             client_name = _request_client_name(request, current)
+            governance_result = _prepare_governance(request, current, body.model)
+            if governance_result is not None:
+                governance_lease = governance_result["lease"]["id"]
             reservation = access.reserve(current, model=body.model)
             _precheck_billing(request, current, payload, body.model)
             if body.stream:
@@ -441,15 +535,17 @@ def create_app(
                     client_name=client_name,
                     protocol="openai-responses",
                     session_key=session_key,
-                    candidate_filter=candidate_filter(current),
+                    candidate_filter=_candidate_filter_for(current, governance_result),
                     correlation=correlation,
                     request_id=_gateway_ctx(request).get("request_id"),
                     request_context=_gateway_ctx(request),
                 )
                 stream_reservation = reservation
                 reservation = None
+                stream_lease = governance_lease
+                governance_lease = None
                 return StreamingResponse(
-                    _settled_stream(stream.body, access, stream_reservation),
+                    _settled_stream(stream.body, access, stream_reservation, governance, stream_lease),
                     media_type="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                 )
@@ -459,7 +555,7 @@ def create_app(
                 client_name=client_name,
                 protocol="openai-responses",
                 session_key=session_key,
-                candidate_filter=candidate_filter(current),
+                candidate_filter=_candidate_filter_for(current, governance_result),
                 correlation=correlation,
                 request_id=_gateway_ctx(request).get("request_id"),
                 request_context=_gateway_ctx(request),
@@ -467,6 +563,8 @@ def create_app(
             _settle_complete(access, reservation, response)
             reservation = None
             return response
+        except GovernanceError as error:
+            raise _governance_gateway_error(error) from error
         except GatewayAccessDeniedError as error:
             settle_status = "denied"
             raise HTTPException(error.status_code, str(error)) from error
@@ -481,6 +579,7 @@ def create_app(
         finally:
             if reservation is not None:
                 access.settle(reservation, status=settle_status)
+            _safe_finish(governance_lease)
 
     @app.post("/v1/messages")
     async def anthropic_messages(body: AnthropicMessagesBody, request: Request):
@@ -489,10 +588,15 @@ def create_app(
         session_key = _session_key(request)
         correlation = _correlation(request)
         reservation = None
+        governance_result = None
+        governance_lease = None
         settle_status = "error"
         try:
             current = principal(request, "chat.read")
             client_name = _request_client_name(request, current)
+            governance_result = _prepare_governance(request, current, body.model)
+            if governance_result is not None:
+                governance_lease = governance_result["lease"]["id"]
             reservation = access.reserve(current, model=body.model)
             _precheck_billing(request, current, payload, body.model)
             if body.stream:
@@ -502,15 +606,17 @@ def create_app(
                     client_name=client_name,
                     protocol="anthropic-messages",
                     session_key=session_key,
-                    candidate_filter=candidate_filter(current),
+                    candidate_filter=_candidate_filter_for(current, governance_result),
                     correlation=correlation,
                     request_id=_gateway_ctx(request).get("request_id"),
                     request_context=_gateway_ctx(request),
                 )
                 stream_reservation = reservation
                 reservation = None
+                stream_lease = governance_lease
+                governance_lease = None
                 return StreamingResponse(
-                    _settled_stream(stream.body, access, stream_reservation),
+                    _settled_stream(stream.body, access, stream_reservation, governance, stream_lease),
                     media_type="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                 )
@@ -520,7 +626,7 @@ def create_app(
                 client_name=client_name,
                 protocol="anthropic-messages",
                 session_key=session_key,
-                candidate_filter=candidate_filter(current),
+                candidate_filter=_candidate_filter_for(current, governance_result),
                 correlation=correlation,
                 request_id=_gateway_ctx(request).get("request_id"),
                 request_context=_gateway_ctx(request),
@@ -528,6 +634,8 @@ def create_app(
             _settle_complete(access, reservation, response)
             reservation = None
             return response
+        except GovernanceError as error:
+            raise _governance_gateway_error(error) from error
         except GatewayAccessDeniedError as error:
             settle_status = "denied"
             raise HTTPException(error.status_code, str(error)) from error
@@ -542,6 +650,7 @@ def create_app(
         finally:
             if reservation is not None:
                 access.settle(reservation, status=settle_status)
+            _safe_finish(governance_lease)
 
     @app.post("/v1beta/models/{model_path:path}")
     async def gemini_generate(
@@ -564,10 +673,15 @@ def create_app(
         session_key = _session_key(request)
         correlation = _correlation(request)
         reservation = None
+        governance_result = None
+        governance_lease = None
         settle_status = "error"
         try:
             current = principal(request, "chat.read")
             client_name = _request_client_name(request, current)
+            governance_result = _prepare_governance(request, current, model)
+            if governance_result is not None:
+                governance_lease = governance_result["lease"]["id"]
             reservation = access.reserve(current, model=model)
             _precheck_billing(request, current, payload, model)
             if stream_request:
@@ -577,15 +691,17 @@ def create_app(
                     client_name=client_name,
                     protocol="gemini",
                     session_key=session_key,
-                    candidate_filter=candidate_filter(current),
+                    candidate_filter=_candidate_filter_for(current, governance_result),
                     correlation=correlation,
                     request_id=_gateway_ctx(request).get("request_id"),
                     request_context=_gateway_ctx(request),
                 )
                 stream_reservation = reservation
                 reservation = None
+                stream_lease = governance_lease
+                governance_lease = None
                 return StreamingResponse(
-                    _settled_stream(stream.body, access, stream_reservation),
+                    _settled_stream(stream.body, access, stream_reservation, governance, stream_lease),
                     media_type="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                 )
@@ -595,7 +711,7 @@ def create_app(
                 client_name=client_name,
                 protocol="gemini",
                 session_key=session_key,
-                candidate_filter=candidate_filter(current),
+                candidate_filter=_candidate_filter_for(current, governance_result),
                 correlation=correlation,
                 request_id=_gateway_ctx(request).get("request_id"),
                 request_context=_gateway_ctx(request),
@@ -603,6 +719,8 @@ def create_app(
             _settle_complete(access, reservation, response)
             reservation = None
             return response
+        except GovernanceError as error:
+            raise _governance_gateway_error(error) from error
         except GatewayAccessDeniedError as error:
             settle_status = "denied"
             raise HTTPException(error.status_code, str(error)) from error
@@ -617,6 +735,7 @@ def create_app(
         finally:
             if reservation is not None:
                 access.settle(reservation, status=settle_status)
+            _safe_finish(governance_lease)
 
     @app.get("/v1/magpie/requests")
     async def requests(limit: int = 50) -> dict:
@@ -661,6 +780,8 @@ async def _settled_stream(
     source,
     access: GatewayAccessStore,
     reservation: dict[str, Any],
+    governance=None,
+    lease_id: str | None = None,
 ):
     status = "ok"
     try:
@@ -671,6 +792,11 @@ async def _settled_stream(
         raise
     finally:
         access.settle(reservation, status=status)
+        if governance is not None and lease_id:
+            try:
+                governance.gate.finish(lease_id)
+            except Exception:  # noqa: BLE001, S110
+                pass
 
 
 app = create_app()
