@@ -1,3 +1,5 @@
+import { billingAuthHeaders } from "./billing-api";
+
 export const M7_API_URL =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8400";
 
@@ -147,7 +149,10 @@ export interface MediaJob {
 }
 
 async function fetchJson<T>(input: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(input, init);
+  const response = await fetch(input, {
+    ...init,
+    headers: { ...billingAuthHeaders(), ...(init?.headers ?? {}) },
+  });
   if (!response.ok) {
     const data = await response.json().catch(() => null);
     const detail =
@@ -288,7 +293,7 @@ export async function rotateGatewayKey(keyId: string): Promise<CreatedGatewayKey
 export async function revokeGatewayKey(keyId: string): Promise<void> {
   const response = await fetch(
     `${M7_API_URL}/api/m7/sharing/keys/${encodeURIComponent(keyId)}`,
-    { method: "DELETE" }
+    { method: "DELETE", headers: billingAuthHeaders() }
   );
   if (!response.ok) throw new Error(`API ${response.status} ${response.statusText}`);
 }

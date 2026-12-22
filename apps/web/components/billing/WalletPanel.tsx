@@ -13,7 +13,7 @@ import {
   type Wallet,
 } from "@/lib/billing-api";
 
-export function WalletPanel() {
+export function WalletPanel({ canManage }: { canManage: boolean }) {
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [entries, setEntries] = useState<LedgerEntry[]>([]);
   const [amount, setAmount] = useState("10");
@@ -53,18 +53,20 @@ export function WalletPanel() {
           <div className="rounded border border-border p-3 text-xs">欠款<br />{formatMicros(wallet.debt_micros, wallet.currency)}</div>
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <input value={amount} onChange={(e) => setAmount(e.target.value)} className="w-24 rounded border border-border px-2 py-1" aria-label="金额" />
-        <input value={reason} onChange={(e) => setReason(e.target.value)} className="w-40 rounded border border-border px-2 py-1" aria-label="原因" />
-        <button type="button" onClick={() => void adjust("credit")} className="rounded border border-border px-2 py-1">调增</button>
-        <button type="button" onClick={() => void adjust("debit")} className="rounded border border-border px-2 py-1">调减</button>
-        <button type="button" onClick={() => void verifyWallet().then((r) => setMessage(r.ok ? "账本一致" : "账本不一致"))} className="rounded border border-border px-2 py-1">校验账本</button>
-      </div>
+      {canManage && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <input value={amount} onChange={(e) => setAmount(e.target.value)} className="w-24 rounded border border-border px-2 py-1" aria-label="金额" />
+          <input value={reason} onChange={(e) => setReason(e.target.value)} className="w-40 rounded border border-border px-2 py-1" aria-label="原因" />
+          <button type="button" onClick={() => void adjust("credit")} className="rounded border border-border px-2 py-1">调增</button>
+          <button type="button" onClick={() => void adjust("debit")} className="rounded border border-border px-2 py-1">调减</button>
+        </div>
+      )}
+      <button type="button" onClick={() => void verifyWallet().then((r) => setMessage(r.ok ? "账本一致" : "账本不一致"))} className="rounded border border-border px-2 py-1 text-xs">校验账本</button>
       <div className="max-h-64 space-y-1 overflow-auto text-xs">
         {entries.map((entry) => (
           <p key={entry.id} className="flex justify-between border-b border-border/50 py-1">
             <span>{entry.created_at.slice(0, 19)} · {entry.entry_type}</span>
-            <span>{entry.amount_micros} · {entry.note ?? ""}</span>
+            <span>{formatMicros(entry.amount_micros, entry.currency)} · {entry.note ?? ""}</span>
           </p>
         ))}
       </div>

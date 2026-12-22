@@ -82,3 +82,16 @@ def test_member_disable_downgrade_and_last_owner(service, store: BillingStore) -
     audits = service.auth.list_audit(tenant["id"])
     text = str(audits)
     assert "scrypt$" not in text and "secret1" not in text and "secret2" not in text
+
+
+def test_purge_expired_sessions(service, store: BillingStore) -> None:
+    service.auth.create_tenant(name="PurgeCo", owner_username="purge-owner", owner_password="secret1")
+    token = service.auth.login("purge-owner", "secret1")["token"]
+    with store.tx() as connection:
+        connection.execute(
+            "UPDATE member_sessions SET expires_at = '2000-01-01T00:00:00+00:00'"
+        )
+    purged = service.auth.purge_expired_sessions()
+    assert purged >= 1
+    with pytest.raises(BillingError):
+        service.auth.authenticate_token(token)

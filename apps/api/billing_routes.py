@@ -8,6 +8,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from billing_principal import resolve_principal, token_from_request
 from billing_platform.auth import BillingError, has_permission
 from billing_platform.wallet import period_id_for
 
@@ -151,27 +152,10 @@ def create_billing_router(billing) -> APIRouter:
             raise _err(error) from error
 
     def _token(request: Request) -> str | None:
-        auth_header = request.headers.get("authorization") or ""
-        if auth_header.startswith("Bearer "):
-            value = auth_header.removeprefix("Bearer ").strip()
-            if value:
-                return value
-        cookie = request.cookies.get("opentalos_billing_session")
-        return cookie or None
+        return token_from_request(request)
 
     def _principal(request: Request) -> dict[str, Any]:
-        token = _token(request)
-        if token:
-            return _call(lambda: billing.auth.authenticate_token(token))
-        host = request.client.host if request.client else ""
-        proxy_headers = {"x-forwarded-for", "x-forwarded-host", "forwarded", "x-real-ip"}
-        if (
-            host in {"127.0.0.1", "::1", "localhost", "testclient"}
-            and os.environ.get("OPENTALOS_BILLING_ALLOW_LOCAL_ADMIN", "1") != "0"
-            and not (proxy_headers & {key.lower() for key in request.headers.keys()})
-        ):
-            return billing.auth.local_principal()
-        raise HTTPException(401, "authentication required")
+        return resolve_principal(billing, request)
 
     def _require(principal: dict[str, Any], permission: str) -> None:
         try:
@@ -184,13 +168,23 @@ def create_billing_router(billing) -> APIRouter:
 
     # ---- auth ----------------------------------------------------------
     @router.post("/auth/login")
-    async def login(body: LoginBody) -> dict[str, Any]:
+    async def login(body: LoginBody, response: Response) -> dict[str, Any]:
         result = _call(lambda: billing.auth.login(body.username, body.password))
+        ttl = int(billing.store.config().get("session_ttl_seconds") or 43200)
+        response.set_cookie(
+            "opentalos_billing_session",
+            result["token"],
+            max_age=ttl,
+            httponly=True,
+            samesite="strict",
+            path="/",
+        )
         return result
 
     @router.post("/auth/logout")
-    async def logout(request: Request) -> dict[str, Any]:
+    async def logout(request: Request, response: Response) -> dict[str, Any]:
         billing.auth.logout(_token(request))
+        response.delete_cookie("opentalos_billing_session", path="/")
         return {"ok": True}
 
     @router.get("/auth/me")
@@ -552,6 +546,12 @@ def create_billing_router(billing) -> APIRouter:
         return {"alerts": _call(lambda: billing.alerts.list_alerts(_tenant_id(principal), limit=limit))}
 
     # ---- config --------------------------------------------------------
+    @router.get("/audit")
+    async def list_audit(request: Request, limit: int = 100) -> dict[str, Any]:
+        principal = _principal(request)
+        _require(principal, "billing.read")
+        return {"audit": _call(lambda: billing.auth.list_audit(_tenant_id(principal), limit=limit))}
+
     @router.get("/config")
     async def get_config(request: Request) -> dict[str, Any]:
         principal = _principal(request)

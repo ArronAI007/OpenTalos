@@ -103,3 +103,35 @@ async def test_local_admin_fallback_can_be_disabled_or_blocked_for_proxies(clien
     assert proxied.status_code == 401
     allowed = await client.get("/api/billing/auth/me")
     assert allowed.status_code == 200
+
+
+async def test_login_sets_httponly_cookie_and_logout_clears(client, billing_app) -> None:
+    _app, billing = billing_app
+    billing.auth.create_tenant(name="CookieCo", owner_username="cookie-owner", owner_password="secret1")
+    login = await client.post(
+        "/api/billing/auth/login", json={"username": "cookie-owner", "password": "secret1"}
+    )
+    assert login.status_code == 200
+    set_cookie = login.headers.get("set-cookie", "")
+    assert "opentalos_billing_session=" in set_cookie
+    assert "HttpOnly" in set_cookie and "SameSite=strict" in set_cookie.replace("samesite", "SameSite")
+    # cookie alone authenticates as the member (not local admin)
+    me = await client.get("/api/billing/auth/me")
+    assert me.status_code == 200
+    payload = me.json()
+    assert payload["local"] is False and payload["member"]["username"] == "cookie-owner"
+    out = await client.post("/api/billing/auth/logout")
+    assert out.status_code == 200
+    assert "opentalos_billing_session=" in out.headers.get("set-cookie", "")
+
+
+async def test_audit_endpoint_lists_tenant_events(client, billing_app) -> None:
+    _app, billing = billing_app
+    billing.auth.create_member(
+        billing.auth.local_principal(), username="audit-owner", password="secret1", role="admin"
+    )
+    response = await client.get("/api/billing/audit")
+    assert response.status_code == 200
+    actions = [item["action"] for item in response.json()["audit"]]
+    assert "member.create" in actions
+    assert all("password_hash" not in str(item) for item in response.json()["audit"])

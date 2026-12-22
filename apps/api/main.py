@@ -4,6 +4,7 @@ import datetime
 import base64
 import contextlib
 import json
+import logging
 import os
 import re
 import sys
@@ -345,13 +346,16 @@ def _sse(event: dict) -> str:
     return f"{prefix}data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
+_billing_logger = logging.getLogger("opentalos.billing")
+
+
 async def _billing_loop(billing: BillingService) -> None:
-    """Periodic allowance grants and closed-period handling (017)."""
+    """Periodic allowance grants, period closing and session cleanup (017)."""
     while True:
         try:
-            await asyncio.to_thread(billing.check_schedule)
+            billing.last_schedule = await asyncio.to_thread(billing.check_schedule)
         except Exception:  # noqa: BLE001 - maintenance must not crash API
-            pass
+            _billing_logger.exception("billing schedule check failed")
         await asyncio.sleep(3600)
 
 

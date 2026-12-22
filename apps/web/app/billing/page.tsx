@@ -3,12 +3,13 @@
 import { Suspense, useEffect, useState } from "react";
 
 import { BudgetPanel } from "@/components/billing/BudgetPanel";
+import { MembersPanel } from "@/components/billing/MembersPanel";
 import { PaymentsPanel } from "@/components/billing/PaymentsPanel";
 import { PricingPanel } from "@/components/billing/PricingPanel";
 import { StatementsPanel } from "@/components/billing/StatementsPanel";
 import { WalletPanel } from "@/components/billing/WalletPanel";
 import { ManagementPageHeader } from "@/components/ui/ManagementPage";
-import { getPrincipal, listMembers, login, type BillingPrincipal } from "@/lib/billing-api";
+import { getPrincipal, login, type BillingPrincipal } from "@/lib/billing-api";
 
 const TABS = [
   { id: "wallet", label: "钱包与账本" },
@@ -16,13 +17,13 @@ const TABS = [
   { id: "statements", label: "账单与发票" },
   { id: "payments", label: "充值与退款" },
   { id: "budget", label: "预算与告警" },
+  { id: "members", label: "成员与租户" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
 
 function BillingContent() {
   const [principal, setPrincipal] = useState<BillingPrincipal | null>(null);
-  const [members, setMembers] = useState<BillingPrincipal["member"][]>([]);
   const [tab, setTab] = useState<TabId>("wallet");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -30,12 +31,7 @@ function BillingContent() {
 
   useEffect(() => {
     getPrincipal()
-      .then((value) => {
-        setPrincipal(value);
-        if (value.permissions.includes("billing.read")) {
-          void listMembers().then((result) => setMembers(result.members)).catch(() => undefined);
-        }
-      })
+      .then((value) => setPrincipal(value))
       .catch(() => setPrincipal(null));
   }, []);
 
@@ -45,8 +41,6 @@ function BillingContent() {
       await login(username, password);
       const next = await getPrincipal();
       setPrincipal(next);
-      const result = await listMembers();
-      setMembers(result.members);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "登录失败");
     }
@@ -83,15 +77,29 @@ function BillingContent() {
           </button>
         ))}
       </div>
-      {tab === "wallet" && <WalletPanel />}
-      {tab === "pricing" && <PricingPanel />}
-      {tab === "statements" && <StatementsPanel />}
-      {tab === "payments" && <PaymentsPanel />}
-      {tab === "budget" && <BudgetPanel />}
-      {members.length > 0 && (
-        <p className="mt-6 text-xs text-text-secondary">
-          成员：{members.map((member) => `${member.username}（${member.role}）`).join(" · ")}
-        </p>
+      {tab === "wallet" && (
+        <WalletPanel canManage={principal.permissions.includes("billing.manage")} />
+      )}
+      {tab === "pricing" && (
+        <PricingPanel canManage={principal.permissions.includes("billing.manage")} />
+      )}
+      {tab === "statements" && (
+        <StatementsPanel
+          canManage={principal.permissions.includes("billing.manage")}
+          isPlatformAdmin={principal.permissions.includes("platform.manage")}
+        />
+      )}
+      {tab === "payments" && (
+        <PaymentsPanel canManage={principal.permissions.includes("billing.manage")} />
+      )}
+      {tab === "budget" && (
+        <BudgetPanel
+          canManage={principal.permissions.includes("billing.manage")}
+          isPlatformAdmin={principal.permissions.includes("platform.manage")}
+        />
+      )}
+      {tab === "members" && (
+        <MembersPanel principal={principal} onPrincipalChange={setPrincipal} />
       )}
     </section>
   );

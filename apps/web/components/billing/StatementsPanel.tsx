@@ -6,13 +6,21 @@ import {
   closePeriod,
   createInvoice,
   exportStatementUrl,
+  formatMicros,
   listInvoices,
   listStatements,
+  updateInvoice,
   type InvoiceRequest,
   type Statement,
 } from "@/lib/billing-api";
 
-export function StatementsPanel() {
+export function StatementsPanel({
+  canManage,
+  isPlatformAdmin,
+}: {
+  canManage: boolean;
+  isPlatformAdmin: boolean;
+}) {
   const [statements, setStatements] = useState<Statement[]>([]);
   const [invoices, setInvoices] = useState<InvoiceRequest[]>([]);
   const [period, setPeriod] = useState("2026-12");
@@ -49,24 +57,70 @@ export function StatementsPanel() {
     }
   };
 
+  const changeInvoice = async (invoice: InvoiceRequest, status: "issued" | "void") => {
+    try {
+      await updateInvoice(invoice.id, {
+        status,
+        ...(status === "void" ? { void_reason: "作废" } : {}),
+      });
+      await refresh();
+      setMessage(status === "issued" ? "已标记为已开票" : "已作废");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "更新失败");
+    }
+  };
+
   return (
     <div className="space-y-3 text-xs">
       {message && <p className="text-amber-700">{message}</p>}
-      <div className="flex items-center gap-2">
-        <input value={period} onChange={(e) => setPeriod(e.target.value)} className="w-28 rounded border border-border px-2 py-1" aria-label="账期" />
-        <button type="button" onClick={() => void close()} className="rounded border border-border px-2 py-1">关账</button>
-      </div>
+      {isPlatformAdmin && (
+        <div className="flex items-center gap-2">
+          <input value={period} onChange={(e) => setPeriod(e.target.value)} className="w-28 rounded border border-border px-2 py-1" aria-label="账期" />
+          <button type="button" onClick={() => void close()} className="rounded border border-border px-2 py-1">关账</button>
+        </div>
+      )}
       {statements.map((statement) => (
         <div key={statement.id} className="rounded border border-border p-2">
-          <p>{statement.period_id} · 消费 {statement.charge_total_micros} · 可开票 {statement.billable_micros} · 差异 {statement.differences.length}</p>
+          <p>
+            {statement.period_id} · 消费 {formatMicros(statement.charge_total_micros, statement.currency)}
+            {" "}· 退款 {formatMicros(statement.refund_total_micros, statement.currency)}
+            {" "}· 调整 {formatMicros(statement.adjust_total_micros, statement.currency)}
+            {" "}· 可开票 {formatMicros(statement.billable_micros, statement.currency)}
+          </p>
+          {statement.details?.notes?.map((note) => (
+            <p key={note} className="text-amber-700">{note}</p>
+          ))}
+          {statement.differences?.length > 0 && (
+            <p className="text-red-600">核对差异 {statement.differences.length} 项</p>
+          )}
+          {statement.internal && (
+            <p className="text-text-secondary">
+              内部：成本 {formatMicros(statement.internal.cost_total_micros, statement.currency)}
+              {" "}· 毛利 {formatMicros(statement.internal.margin_total_micros, statement.currency)}
+            </p>
+          )}
           <div className="mt-1 flex gap-2">
             <a href={exportStatementUrl(statement.id)} className="underline" target="_blank" rel="noreferrer">导出 CSV</a>
-            <button type="button" onClick={() => void applyInvoice(statement)} className="underline">申请发票</button>
+            <a href={exportStatementUrl(statement.id, "markdown")} className="underline" target="_blank" rel="noreferrer">导出文档</a>
+            {canManage && statement.billable_micros > 0 && (
+              <button type="button" onClick={() => void applyInvoice(statement)} className="underline">申请发票</button>
+            )}
           </div>
         </div>
       ))}
       {invoices.map((invoice) => (
-        <p key={invoice.id}>发票 {invoice.status} · {invoice.amount_micros} micros</p>
+        <p key={invoice.id} className="flex items-center gap-2">
+          <span>发票 {invoice.status} · {formatMicros(invoice.amount_micros)}</span>
+          {canManage && invoice.status === "requested" && (
+            <>
+              <button type="button" onClick={() => void changeInvoice(invoice, "issued")} className="underline">已开票</button>
+              <button type="button" onClick={() => void changeInvoice(invoice, "void")} className="underline">作废</button>
+            </>
+          )}
+          {canManage && invoice.status === "issued" && (
+            <button type="button" onClick={() => void changeInvoice(invoice, "void")} className="underline">作废</button>
+          )}
+        </p>
       ))}
     </div>
   );

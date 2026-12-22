@@ -44,6 +44,7 @@ async def test_budget_alerts_and_config_permissions(env) -> None:
     assert denied.status_code == 403
     config_get = await client.get("/api/billing/config", headers=headers)
     assert config_get.status_code == 200 and "billing_timezone" in config_get.json()
+    await client.post("/api/billing/auth/logout", headers=headers)
     updated = await client.put(
         "/api/billing/config",
         json={"billing_timezone": "Asia/Shanghai", "default_markup_basis_points": 1000},

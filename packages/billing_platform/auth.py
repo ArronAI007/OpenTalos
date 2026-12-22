@@ -396,6 +396,17 @@ class AuthService:
         member = self._member_row(row)
         return {"token": token, "member": member, "tenant": tenant, "expires_at": expires}
 
+    def purge_expired_sessions(self, moment: datetime.datetime | None = None) -> int:
+        current = (moment or datetime.datetime.now(datetime.timezone.utc)).replace(microsecond=0).isoformat()
+        stamp = now()
+        with self.store.tx() as connection:
+            cursor = connection.execute(
+                "UPDATE member_sessions SET revoked_at = ?"
+                " WHERE revoked_at IS NULL AND expires_at <= ?",
+                (stamp, current),
+            )
+            return int(cursor.rowcount)
+
     def logout(self, token: str | None) -> None:
         if not token:
             return

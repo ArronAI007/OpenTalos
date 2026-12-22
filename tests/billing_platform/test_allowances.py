@@ -62,3 +62,20 @@ def test_tokens_allowance_and_auto_grant_rules_idempotent(service) -> None:
         service.allowances.grant(tenant_id, kind="bogus", total_micros=100)
     with pytest.raises(BillingError):
         service.allowances.set_grant_rules([{"kind": "amount", "amount_micros": 0}])
+
+
+def test_token_allowance_expiry_and_exhaustion(service) -> None:
+    tenant_id = service.store.default_tenant()["id"]
+    past = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=5)).replace(microsecond=0).isoformat()
+    expired = service.allowances.grant(tenant_id, kind="tokens", total_tokens=50, expires_at=past)
+    with service.store.tx() as connection:
+        free, used = service.allowances.consume(connection, tenant_id, "m1", 1_000, 40, {})
+    assert free == 0 and used == 0
+    rows = {row["id"]: row for row in service.allowances.list_allowances(tenant_id)}
+    assert rows[expired["id"]]["status"] == "expired"
+    active = service.allowances.grant(tenant_id, kind="tokens", total_tokens=30)
+    with service.store.tx() as connection:
+        free2, used2 = service.allowances.consume(connection, tenant_id, "m1", 1_000, 100, {})
+    assert used2 == 30 and free2 == 300
+    rows = {row["id"]: row for row in service.allowances.list_allowances(tenant_id)}
+    assert rows[active["id"]]["status"] == "exhausted"

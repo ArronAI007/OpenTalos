@@ -11,7 +11,7 @@ from billing_platform.alerts import AlertService
 from billing_platform.allowances import AllowanceService
 from billing_platform.auth import AuthService, BillingError
 from billing_platform.invoices import InvoiceService
-from billing_platform.money import MICROS, estimate_charge_micros, usd_to_micros
+from billing_platform.money import estimate_charge_micros, usd_to_micros
 from billing_platform.payments import PaymentService, ProviderRegistry
 from billing_platform.pricing import PricingService
 from billing_platform.store import BillingStore
@@ -55,8 +55,9 @@ class BillingService:
         return enriched
 
     def check_schedule(self, moment: datetime.datetime | None = None) -> dict[str, Any]:
-        """Auto-grant periodic allowances and close due past periods."""
+        """Auto-grant periodic allowances, close due past periods and purge sessions."""
         current = moment or datetime.datetime.now(datetime.timezone.utc)
+        purged_sessions = self.auth.purge_expired_sessions(current)
         tz = str(self.store.config().get("billing_timezone") or "")
         period_id = period_id_for(current, tz)
         from billing_platform.wallet import period_window
@@ -75,7 +76,10 @@ class BillingService:
             if row["period_end"] <= stamp:
                 self.invoices.close_period(row["id"], moment=current)
                 closed.append(row["id"])
-        return {"granted": granted, "closed": closed, "period_id": period_id}
+        return {
+            "granted": granted, "closed": closed, "period_id": period_id,
+            "purged_sessions": purged_sessions,
+        }
 
     # ---- gateway gate --------------------------------------------------
     def _model_price_snapshot(self, model: str) -> dict[str, Any]:
@@ -91,8 +95,6 @@ class BillingService:
 
     def _available_free_micros(self, tenant_id: str, model: str | None) -> int:
         total = 0
-        stamp = self.store.config()
-        del stamp
         import datetime as _dt
 
         current = _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat()
