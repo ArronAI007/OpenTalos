@@ -430,6 +430,9 @@ class DesktopConfig:
         )
         environment["OPENTALOS_DATA_DIR"] = str(self.data_dir)
         environment["OPENTALOS_RESOURCE_ROOT"] = str(self.resource_root)
+        environment["OPENTALOS_BILLING_ENABLED"] = os.environ.get(
+            "OPENTALOS_BILLING_ENABLED", "1"
+        )
         return environment
 
     def agent_eval_environment(self) -> dict[str, str]:

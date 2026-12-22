@@ -69,6 +69,9 @@ export function SidebarRail({ onExpand, onOpenSearch, className }: SidebarRailPr
       <Link href="/usage" aria-label="用量" title="用量" className={navCls("/usage")}>
         <ChartBarIcon />
       </Link>
+      <Link href="/billing" aria-label="计费" title="计费" className={navCls("/billing")}>
+        <ChartBarIcon />
+      </Link>
       <div className="my-1 h-px w-8 shrink-0 bg-border" />
       <Link href="/settings" aria-label="设置" title="设置" className={navCls("/settings")}>
         <SettingsIcon />

@@ -24,6 +24,7 @@ class InvoiceService:
     def ensure_period(self, period_id: str) -> dict[str, Any]:
         tz = self._tz()
         window_start, window_end = period_window(period_id, tz)
+        currency = self.store.default_tenant()["currency"]
         with self.store.tx() as connection:
             row = connection.execute(
                 "SELECT * FROM billing_periods WHERE id = ?", (period_id,)
@@ -31,8 +32,8 @@ class InvoiceService:
             if row is None:
                 connection.execute(
                     "INSERT INTO billing_periods (id, period_start, period_end, status, currency)"
-                    " VALUES (?, ?, ?, 'open', 'USD')",
-                    (period_id, window_start, window_end),
+                    " VALUES (?, ?, ?, 'open', ?)",
+                    (period_id, window_start, window_end, currency),
                 )
                 row = connection.execute(
                     "SELECT * FROM billing_periods WHERE id = ?", (period_id,)
@@ -159,11 +160,13 @@ class InvoiceService:
         by_model: dict[str, int] = {}
         by_date: dict[str, int] = {}
         rows: list[dict[str, Any]] = []
+        late_settlements: list[dict[str, Any]] = []
         for row in charges:
             amount = int(row["charge_micros"] or 0)
             key_label = row["key_id"] or "local"
             model = row["model_resolved"] or row["model_requested"] or ""
             date_label = str(row["settled_at"] or row["created_at"])[:10]
+            late = bool(row["late_settle"]) if "late_settle" in row.keys() else False
             by_key[key_label] = by_key.get(key_label, 0) + amount
             by_model[model] = by_model.get(model, 0) + amount
             by_date[date_label] = by_date.get(date_label, 0) + amount
@@ -177,19 +180,36 @@ class InvoiceService:
                     "cached_tokens": row["cached_tokens"],
                     "reasoning_tokens": row["reasoning_tokens"],
                     "charge_micros": amount,
-                    "cost_micros": int(row["cost_micros"] or 0),
-                    "margin_micros": int(row["margin_micros"] or 0),
                     "free_used_micros": int(row["free_used_micros"] or 0),
+                    "late": late,
                     "created_at": row["created_at"],
                     "settled_at": row["settled_at"],
                 }
             )
-        return {
+            if late:
+                late_settlements.append(
+                    {
+                        "request_id": row["request_id"],
+                        "model": model,
+                        "charge_micros": amount,
+                        "settled_at": row["settled_at"],
+                    }
+                )
+        details: dict[str, Any] = {
             "by_key": [{"key_id": key, "charge_micros": value} for key, value in sorted(by_key.items())],
             "by_model": [{"model": key, "charge_micros": value} for key, value in sorted(by_model.items())],
             "by_date": [{"date": key, "charge_micros": value} for key, value in sorted(by_date.items())],
             "rows": rows,
+            "late_settlements": late_settlements,
+            "notes": (
+                [
+                    f"in-flight settlements from closed periods assigned here: {len(late_settlements)}"
+                ]
+                if late_settlements
+                else []
+            ),
         }
+        return details
 
     def _differences(
         self, connection, tenant_id: str, window_start: str, window_end: str,
@@ -275,6 +295,25 @@ class InvoiceService:
             raise BillingError("statement not found", status_code=404)
         return self._statement_payload(dict(row))
 
+    def internal_summary(self, tenant_id: str, statement_id: str) -> dict[str, Any]:
+        """Platform-admin-only supplier cost and margin summary for a statement."""
+        statement = self.get_statement(tenant_id, statement_id)
+        with self.store._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM billing_charges WHERE tenant_id = ? AND period_start = ?"
+                " AND status = 'settled'",
+                (tenant_id, statement["period_id"]),
+            ).fetchall()
+        cost_total = sum(int(row["cost_micros"] or 0) for row in rows)
+        margin_total = sum(int(row["margin_micros"] or 0) for row in rows)
+        return {
+            "tenant_id": tenant_id,
+            "period_id": statement["period_id"],
+            "cost_total_micros": cost_total,
+            "margin_total_micros": margin_total,
+            "charges": len(rows),
+        }
+
     def export_statement(self, tenant_id: str, statement_id: str, fmt: str = "csv") -> tuple[str, str]:
         statement = self.get_statement(tenant_id, statement_id)
         details = statement.get("details") or {}
@@ -284,17 +323,16 @@ class InvoiceService:
             writer = csv.writer(buffer)
             writer.writerow([
                 "request_id", "key_id", "model", "input_tokens", "output_tokens",
-                "cached_tokens", "reasoning_tokens", "charge_micros", "cost_micros",
-                "margin_micros", "free_used_micros", "created_at", "settled_at",
+                "cached_tokens", "reasoning_tokens", "charge_micros",
+                "free_used_micros", "late", "created_at", "settled_at",
             ])
             for item in rows:
                 writer.writerow([
                     item.get("request_id"), item.get("key_id"), item.get("model"),
                     item.get("input_tokens"), item.get("output_tokens"),
                     item.get("cached_tokens"), item.get("reasoning_tokens"),
-                    item.get("charge_micros"), item.get("cost_micros"),
-                    item.get("margin_micros"), item.get("free_used_micros"),
-                    item.get("created_at"), item.get("settled_at"),
+                    item.get("charge_micros"), item.get("free_used_micros"),
+                    item.get("late"), item.get("created_at"), item.get("settled_at"),
                 ])
             return "\ufeff" + buffer.getvalue(), "text/csv; charset=utf-8"
         lines = [

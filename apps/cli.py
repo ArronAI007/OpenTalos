@@ -168,7 +168,7 @@ def command_billing(args: argparse.Namespace) -> int:
     action = args.action
     try:
         if action == "close":
-            result = billing.invoices.close_period(args.period)
+            result = billing.invoices.close_period(args.period or getattr(args, "period_id", None))
         elif action == "verify":
             tenant = args.tenant_id or billing.default_tenant_id()
             result = billing.wallet.verify_ledger(tenant)
@@ -241,7 +241,7 @@ def build_parser() -> argparse.ArgumentParser:
     billing = sub.add_parser("billing", help="billing maintenance (close periods, reconcile, confirm orders)")
     billing.add_argument("action", choices=("close", "reconcile", "confirm-order", "verify"))
     billing.add_argument("period", nargs="?")
-    billing.add_argument("--period-id", dest="period", nargs="?")
+    billing.add_argument("--period-id")
     billing.add_argument("--tenant-id")
     billing.add_argument("--order-id")
     billing.add_argument("--txn")

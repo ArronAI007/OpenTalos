@@ -126,7 +126,7 @@ class AuthService:
         self,
         *,
         name: str,
-        currency: str = "USD",
+        currency: str | None = None,
         timezone: str = "",
         actor: dict[str, Any] | None = None,
         owner_username: str | None = None,
@@ -135,7 +135,7 @@ class AuthService:
         clean = (name or "").strip()
         if not clean or len(clean) > 80:
             raise BillingError("tenant name must be 1-80 characters", status_code=400)
-        currency = (currency or "USD").strip().upper()
+        currency = (currency or self.store.default_currency).strip().upper()
         if not re.fullmatch(r"[A-Z]{3}", currency):
             raise BillingError("currency must be a 3-letter code", status_code=400)
         tenant_id = uuid.uuid4().hex

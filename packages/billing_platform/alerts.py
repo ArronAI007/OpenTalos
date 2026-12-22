@@ -5,7 +5,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
-import socket
+import threading
 import uuid
 from typing import Any, Callable
 from urllib.parse import urlparse
@@ -47,6 +47,7 @@ class AlertService:
         self.store = store
         self._notifier = notifier
         self._webhook_sender = webhook_sender
+        self._webhook_threads: list[threading.Thread] = []
 
     def _tz(self) -> str:
         return str(self.store.config().get("billing_timezone") or "")
@@ -141,6 +142,20 @@ class AlertService:
         spend = self.period_spend(tenant_id)
         return spend + max(0, int(additional_micros)) > int(rule["hard_limit_micros"])
 
+    def wait_for_background(self, timeout: float = 5.0) -> None:
+        """Join outstanding webhook delivery threads (used by tests/CLI)."""
+        for thread in list(self._webhook_threads):
+            thread.join(timeout=timeout)
+        self._webhook_threads = [t for t in self._webhook_threads if t.is_alive()]
+
+    def _deliver_webhook(self, event_id: str, rule: dict[str, Any], payload: dict[str, Any]) -> None:
+        status, error = self._send("webhook", rule, payload)
+        with self.store._connect() as connection:
+            connection.execute(
+                "UPDATE alert_events SET status = ?, error = ? WHERE id = ?",
+                (status, error, event_id),
+            )
+
     def _send(self, channel: str, rule: dict[str, Any], payload: dict[str, Any]) -> tuple[str, str | None]:
         if channel == "inbox":
             return "recorded", None
@@ -217,8 +232,28 @@ class AlertService:
             }
             channels = rule.get("channels") or ["inbox"]
             for channel in channels:
-                status, error = self._send(channel, rule, payload)
                 event_id = uuid.uuid4().hex
+                if channel == "webhook":
+                    # Webhook delivery is asynchronous: settlement must not wait for remote I/O.
+                    with self.store._connect() as connection:
+                        connection.execute(
+                            "INSERT INTO alert_events"
+                            " (id, tenant_id, rule_kind, threshold_micros, current_micros, channel, status, error, created_at)"
+                            " VALUES (?, ?, ?, ?, ?, ?, 'queued', NULL, ?)",
+                            (event_id, tenant_id, kind, int(threshold), int(current), channel, now()),
+                        )
+                    thread = threading.Thread(
+                        target=self._deliver_webhook, args=(event_id, dict(rule), payload), daemon=True
+                    )
+                    self._webhook_threads.append(thread)
+                    thread.start()
+                    events.append(
+                        {"id": event_id, "tenant_id": tenant_id, "rule_kind": kind,
+                         "threshold_micros": int(threshold), "current_micros": int(current),
+                         "channel": channel, "status": "queued", "error": None}
+                    )
+                    continue
+                status, error = self._send(channel, rule, payload)
                 with self.store._connect() as connection:
                     connection.execute(
                         "INSERT INTO alert_events"

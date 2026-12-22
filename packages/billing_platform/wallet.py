@@ -104,6 +104,8 @@ class WalletService:
         operator_member_id: str | None = None,
         note: str | None = None,
     ) -> bool:
+        if entry_type not in LEDGER_TYPES:
+            raise ValueError(f"invalid ledger entry type: {entry_type}")
         if amount_micros == 0 and entry_type not in {"reserve", "release"}:
             return False
         existing = connection.execute(
@@ -293,6 +295,7 @@ class WalletService:
         reserved_micros: int,
         period_start: str,
         currency: str | None = None,
+        late: bool = False,
     ) -> dict[str, Any]:
         import json
 
@@ -311,12 +314,12 @@ class WalletService:
             connection.execute(
                 "INSERT OR IGNORE INTO billing_charges"
                 " (id, request_id, tenant_id, key_id, model_requested, model_resolved,"
-                " period_start, price_snapshot, estimated_micros, reserved_micros, status, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'reserved', ?)",
+                " period_start, price_snapshot, estimated_micros, reserved_micros, status, late_settle, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'reserved', ?, ?)",
                 (
                     charge_id, request_id, tenant_id, key_id, model_requested, model_resolved,
                     period_start, json.dumps(snapshot, ensure_ascii=False), int(estimated_micros),
-                    reserved, now(),
+                    reserved, int(bool(late)), now(),
                 ),
             )
             if reserved > 0:

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -154,6 +155,7 @@ def create_m7_router(
     plugins: PluginStore,
     media: MediaGenerationService,
     web_fetch: WebFetchService,
+    billing=None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/m7", tags=["m7"])
     oauth = SubscriptionOAuth(
@@ -251,19 +253,104 @@ def create_m7_router(
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
 
+    def _billing_principal(request: Request) -> dict[str, Any] | None:
+        if billing is None:
+            return None
+        from billing_platform.auth import BillingError, has_permission
+
+        token = None
+        auth_header = request.headers.get("authorization") or ""
+        if auth_header.startswith("Bearer "):
+            token = auth_header.removeprefix("Bearer ").strip() or None
+        if token is None:
+            token = request.cookies.get("opentalos_billing_session")
+        if token:
+            try:
+                return billing.auth.authenticate_token(token)
+            except BillingError as error:
+                raise HTTPException(error.status_code, error.detail) from error
+        host = request.client.host if request.client else ""
+        proxy_headers = {
+            "x-forwarded-for", "x-forwarded-host", "forwarded", "x-real-ip",
+        }
+        if (
+            host in {"127.0.0.1", "::1", "localhost", "testclient"}
+            and os.environ.get("OPENTALOS_BILLING_ALLOW_LOCAL_ADMIN", "1") != "0"
+            and not (proxy_headers & {key.lower() for key in request.headers.keys()})
+        ):
+            return billing.auth.local_principal()
+        raise HTTPException(401, "authentication required")
+
+    def _require_key_permission(principal: dict[str, Any], permission: str) -> None:
+        from billing_platform.auth import BillingError
+
+        try:
+            billing.auth.require(principal, permission)
+        except BillingError as error:
+            raise HTTPException(error.status_code, error.detail) from error
+
+    def _authorize_key(principal: dict[str, Any] | None, key_id: str) -> dict[str, Any]:
+        try:
+            key = access_store._get_key(key_id)
+        except ValueError as error:
+            raise HTTPException(404, "Gateway key not found") from error
+        if principal is None or principal.get("local"):
+            return key
+        from billing_platform.auth import has_permission
+
+        role = principal.get("role", "")
+        if not (has_permission(role, "gateway_keys.manage") or has_permission(role, "gateway_keys.own")):
+            raise HTTPException(403, "forbidden")
+        if key.get("tenant_id") != principal.get("tenant_id"):
+            raise HTTPException(404, "Gateway key not found")
+        if has_permission(role, "gateway_keys.own") and not has_permission(role, "gateway_keys.manage"):
+            if key.get("created_by_member_id") != principal.get("member_id"):
+                raise HTTPException(404, "Gateway key not found")
+        return key
+
     @router.get("/sharing/keys")
-    async def sharing_keys() -> dict:
-        return {"keys": access_store.list_keys()}
+    async def sharing_keys(request: Request) -> dict:
+        principal = _billing_principal(request)
+        if principal is None or principal.get("local"):
+            return {"keys": access_store.list_keys()}
+        from billing_platform.auth import has_permission
+
+        role = principal.get("role", "")
+        if has_permission(role, "gateway_keys.manage"):
+            return {"keys": access_store.list_keys(tenant_id=principal["tenant_id"])}
+        if has_permission(role, "gateway_keys.own"):
+            keys = [
+                key
+                for key in access_store.list_keys(tenant_id=principal["tenant_id"])
+                if key.get("created_by_member_id") == principal.get("member_id")
+            ]
+            return {"keys": keys}
+        raise HTTPException(403, "forbidden")
 
     @router.post("/sharing/keys", status_code=201)
-    async def create_sharing_key(body: GatewayKeyBody) -> dict:
+    async def create_sharing_key(body: GatewayKeyBody, request: Request) -> dict:
+        principal = _billing_principal(request)
+        payload = body.model_dump()
+        if principal is not None and not principal.get("local"):
+            from billing_platform.auth import has_permission
+
+            role = principal.get("role", "")
+            if not (has_permission(role, "gateway_keys.manage") or has_permission(role, "gateway_keys.own")):
+                raise HTTPException(403, "forbidden")
+            payload["tenant_id"] = principal["tenant_id"]
+            payload["created_by_member_id"] = principal.get("member_id")
+        elif principal is not None and principal.get("local"):
+            payload["tenant_id"] = principal.get("tenant_id")
+            payload["created_by_member_id"] = principal.get("member_id")
         try:
-            return access_store.create_key(**body.model_dump())
+            return access_store.create_key(**payload)
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
 
     @router.patch("/sharing/keys/{key_id}")
-    async def update_sharing_key(key_id: str, body: GatewayKeyUpdateBody) -> dict:
+    async def update_sharing_key(key_id: str, body: GatewayKeyUpdateBody, request: Request) -> dict:
+        principal = _billing_principal(request)
+        _authorize_key(principal, key_id)
         try:
             return access_store.update_key(
                 key_id,
@@ -273,23 +360,32 @@ def create_m7_router(
             raise HTTPException(404, str(error)) from error
 
     @router.post("/sharing/keys/{key_id}/rotate")
-    async def rotate_sharing_key(key_id: str) -> dict:
+    async def rotate_sharing_key(key_id: str, request: Request) -> dict:
+        principal = _billing_principal(request)
+        _authorize_key(principal, key_id)
         try:
             return access_store.rotate_key(key_id)
         except ValueError as error:
             raise HTTPException(404, str(error)) from error
 
     @router.delete("/sharing/keys/{key_id}", status_code=204)
-    async def revoke_sharing_key(key_id: str) -> None:
+    async def revoke_sharing_key(key_id: str, request: Request) -> None:
+        principal = _billing_principal(request)
+        _authorize_key(principal, key_id)
         if not access_store.revoke_key(key_id):
             raise HTTPException(404, "Gateway key not found")
 
     @router.get("/sharing/keys/{key_id}/usage")
-    async def sharing_key_usage(key_id: str) -> dict:
+    async def sharing_key_usage(key_id: str, request: Request) -> dict:
+        principal = _billing_principal(request)
+        _authorize_key(principal, key_id)
         return access_store.usage(key_id)
 
     @router.get("/sharing/audit")
-    async def sharing_audit(limit: int = Query(100, ge=1, le=500)) -> dict:
+    async def sharing_audit(request: Request, limit: int = Query(100, ge=1, le=500)) -> dict:
+        principal = _billing_principal(request)
+        if principal is not None and not principal.get("local"):
+            _require_key_permission(principal, "gateway_keys.manage")
         return {"audit": access_store.list_audit(limit)}
 
     @router.post("/subscriptions/discover")

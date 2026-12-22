@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -18,7 +19,7 @@ class LoginBody(BaseModel):
 
 class TenantCreateBody(BaseModel):
     name: str = Field(min_length=1, max_length=80)
-    currency: str = Field(default="USD", min_length=3, max_length=3)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
     timezone: str = ""
     owner_username: str | None = None
     owner_password: str | None = None
@@ -163,7 +164,12 @@ def create_billing_router(billing) -> APIRouter:
         if token:
             return _call(lambda: billing.auth.authenticate_token(token))
         host = request.client.host if request.client else ""
-        if host in {"127.0.0.1", "::1", "localhost", "testclient"}:
+        proxy_headers = {"x-forwarded-for", "x-forwarded-host", "forwarded", "x-real-ip"}
+        if (
+            host in {"127.0.0.1", "::1", "localhost", "testclient"}
+            and os.environ.get("OPENTALOS_BILLING_ALLOW_LOCAL_ADMIN", "1") != "0"
+            and not (proxy_headers & {key.lower() for key in request.headers.keys()})
+        ):
             return billing.auth.local_principal()
         raise HTTPException(401, "authentication required")
 
@@ -375,7 +381,12 @@ def create_billing_router(billing) -> APIRouter:
     async def get_statement(statement_id: str, request: Request) -> dict[str, Any]:
         principal = _principal(request)
         _require(principal, "billing.read")
-        return _call(lambda: billing.invoices.get_statement(_tenant_id(principal), statement_id))
+        statement = _call(lambda: billing.invoices.get_statement(_tenant_id(principal), statement_id))
+        if billing.auth.is_platform_admin(principal):
+            statement["internal"] = _call(
+                lambda: billing.invoices.internal_summary(_tenant_id(principal), statement_id)
+            )
+        return statement
 
     @router.get("/statements/{statement_id}/export")
     async def export_statement(statement_id: str, request: Request, format: str = "csv") -> Response:

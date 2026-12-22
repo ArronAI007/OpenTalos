@@ -51,8 +51,12 @@ def test_alert_threshold_dedupe_recovery_and_sanitization(db_path, control_store
     kinds = {event["rule_kind"] for event in events}
     assert "low_balance" in kinds
     assert notified, "system channel should call notifier"
-    assert any(event["channel"] == "webhook" and event["status"] == "failed" for event in events)
-    for event in events:
+    service.alerts.wait_for_background()
+    stored = service.alerts.list_alerts(tenant_id)
+    assert any(
+        event["channel"] == "webhook" and event["status"] == "failed" for event in stored
+    )
+    for event in stored:
         if event.get("error"):
             assert "secret" not in event["error"] and "abc123" not in event["error"]
     # dedupe within the same period
@@ -101,3 +105,31 @@ def test_monthly_thresholds_and_hard_limit_helper(service) -> None:
     # disabled rule disables hard limit
     service.alerts.set_rule(tenant_id, {"monthly_soft_micros": 100, "hard_limit_micros": 200, "enabled": False})
     assert service.alerts.would_exceed_hard_limit(tenant_id, 10_000) is False
+
+
+def test_webhook_delivery_is_async_and_non_blocking(db_path, control_store) -> None:
+    import threading
+    import time
+
+    release = threading.Event()
+
+    def slow_sender(url, payload):
+        release.wait(timeout=2)
+        return {"ok": True}
+
+    service = BillingService(db_path, control_store=control_store, webhook_sender=slow_sender)
+    tenant_id = service.store.default_tenant()["id"]
+    service.alerts.set_rule(tenant_id, {
+        "low_balance_micros": 1_000,
+        "channels": ["webhook"],
+        "webhook_url": "https://hooks.example.test/billing",
+    })
+    started = time.monotonic()
+    events = service.alerts.check(tenant_id)
+    elapsed = time.monotonic() - started
+    assert elapsed < 0.5, "alert check must not wait for webhook delivery"
+    assert any(event["channel"] == "webhook" and event["status"] == "queued" for event in events)
+    release.set()
+    service.alerts.wait_for_background()
+    stored = service.alerts.list_alerts(tenant_id)
+    assert stored[0]["status"] == "sent"

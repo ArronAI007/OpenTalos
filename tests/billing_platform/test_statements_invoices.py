@@ -128,3 +128,49 @@ def test_invoice_amount_validation_status_flow_and_export(service) -> None:
     with pytest.raises(BillingError) as missing:
         service.invoices.get_statement(other["id"], statement["id"])
     assert missing.value.status_code == 404
+
+
+def test_late_settlement_is_annotated_and_tenant_export_hides_cost_margin(service) -> None:
+    tenant_id = service.store.default_tenant()["id"]
+    service.pricing.set_price("m-late", input_per_mtok_micros=1_000_000, output_per_mtok_micros=1_000_000)
+    service.invoices.close_period("2026-12")
+    service.wallet.deposit(tenant_id, amount_micros=100_000, ref_id="late-seed")
+    principal = service.auth.local_principal()
+    reservation = service.precheck(
+        principal,
+        {"model": "m-late", "messages": [{"role": "user", "content": "hi"}]},
+        "m-late",
+        request_id="late-req-1",
+    )
+    assert reservation["late_period"] is True
+    service.wallet.settle(
+        reservation["charge_id"], input_tokens=100, output_tokens=100, cost_micros=50,
+    )
+    result = service.invoices.close_period(reservation["period_id"])
+    statement = result["statements"][0]
+    details = statement["details"]
+    assert details["late_settlements"] and details["late_settlements"][0]["request_id"] == "late-req-1"
+    assert details["notes"], "statement must annotate late settlements"
+    # tenant-facing details/export never expose supplier cost or margin
+    assert "cost_micros" not in details["rows"][0]
+    assert "margin_micros" not in details["rows"][0]
+    csv_content, _ = service.invoices.export_statement(tenant_id, statement["id"], "csv")
+    assert "cost_micros" not in csv_content and "margin_micros" not in csv_content
+    assert "late-req-1" in csv_content
+    internal = service.invoices.internal_summary(tenant_id, statement["id"])
+    assert internal["cost_total_micros"] == 50
+
+
+def test_default_currency_follows_platform_setting(tmp_path) -> None:
+    from billing_platform.service import BillingService
+    from model_platform.control_plane import ControlPlaneStore
+
+    db = tmp_path / "currency.db"
+    control = ControlPlaneStore(db)
+    control.set_price_currency("CNY")
+    billing = BillingService(db, control_store=control)
+    assert billing.store.default_tenant()["currency"] == "CNY"
+    tenant = billing.auth.create_tenant(name="CN-Co")
+    assert tenant["currency"] == "CNY"
+    period = billing.invoices.ensure_period("2026-12")
+    assert period["currency"] == "CNY"

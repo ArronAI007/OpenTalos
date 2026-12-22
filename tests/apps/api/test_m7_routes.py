@@ -140,3 +140,57 @@ async def test_search_keys_plugins_and_media(m7_api) -> None:
     downloaded = await client.get(f"/api/m7/media/files/{image.json()['job_id']}")
     assert downloaded.status_code == 200
     assert downloaded.content == b"image"
+
+
+async def test_sharing_keys_tenant_isolation_and_rbac(m7_api) -> None:
+    client, _tmp_path = m7_api
+    ta = (await client.post(
+        "/api/billing/tenants",
+        json={"name": "KeyTenantA", "owner_username": "ka-owner", "owner_password": "secret1"},
+    )).json()
+    await client.post(
+        "/api/billing/tenants",
+        json={"name": "KeyTenantB", "owner_username": "kb-owner", "owner_password": "secret1"},
+    )
+    token_a = (await client.post("/api/billing/auth/login", json={"username": "ka-owner", "password": "secret1"})).json()["token"]
+    token_b = (await client.post("/api/billing/auth/login", json={"username": "kb-owner", "password": "secret1"})).json()["token"]
+    headers_a = {"Authorization": f"Bearer {token_a}"}
+    headers_b = {"Authorization": f"Bearer {token_b}"}
+    member = (await client.post(
+        "/api/billing/members",
+        json={"username": "ka-member", "password": "secret1", "role": "member"},
+        headers=headers_a,
+    )).json()
+    token_m = (await client.post("/api/billing/auth/login", json={"username": "ka-member", "password": "secret1"})).json()["token"]
+    headers_m = {"Authorization": f"Bearer {token_m}"}
+    created = await client.post(
+        "/api/m7/sharing/keys",
+        json={"name": "member-key", "scopes": ["chat.read"]},
+        headers=headers_m,
+    )
+    assert created.status_code == 201
+    key = created.json()
+    assert key["tenant_id"] == ta["id"] and key["created_by_member_id"] == member["id"]
+    # member sees own key; tenant B cannot see it
+    member_keys = (await client.get("/api/m7/sharing/keys", headers=headers_m)).json()["keys"]
+    assert [item["name"] for item in member_keys] == ["member-key"]
+    b_keys = (await client.get("/api/m7/sharing/keys", headers=headers_b)).json()["keys"]
+    assert all(item["name"] != "member-key" for item in b_keys)
+    # cross-tenant update/revoke returns 404 (does not leak existence)
+    assert (await client.patch(
+        f"/api/m7/sharing/keys/{key['id']}", json={"name": "hacked"}, headers=headers_b
+    )).status_code == 404
+    assert (await client.delete(f"/api/m7/sharing/keys/{key['id']}", headers=headers_b)).status_code == 404
+    assert (await client.get(f"/api/m7/sharing/keys/{key['id']}/usage", headers=headers_b)).status_code == 404
+    # viewer cannot create or list keys
+    await client.post(
+        "/api/billing/members",
+        json={"username": "ka-viewer", "password": "secret1", "role": "viewer"},
+        headers=headers_a,
+    )
+    token_v = (await client.post("/api/billing/auth/login", json={"username": "ka-viewer", "password": "secret1"})).json()["token"]
+    headers_v = {"Authorization": f"Bearer {token_v}"}
+    assert (await client.get("/api/m7/sharing/keys", headers=headers_v)).status_code == 403
+    assert (await client.post(
+        "/api/m7/sharing/keys", json={"name": "nope", "scopes": ["chat.read"]}, headers=headers_v
+    )).status_code == 403

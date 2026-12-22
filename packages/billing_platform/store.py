@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS billing_charges (
   output_tokens INTEGER NOT NULL DEFAULT 0,
   cached_tokens INTEGER NOT NULL DEFAULT 0,
   reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+  late_settle INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   settled_at TEXT,
   released_at TEXT
@@ -276,11 +277,19 @@ def now() -> str:
 
 
 class BillingStore:
-    def __init__(self, path: Path | str) -> None:
+    def __init__(self, path: Path | str, *, default_currency: str = "USD") -> None:
         self.path = Path(path)
+        self.default_currency = (default_currency or "USD").upper()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.executescript(_SCHEMA)
+            charge_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(billing_charges)")
+            }
+            if "late_settle" not in charge_columns:
+                connection.execute(
+                    "ALTER TABLE billing_charges ADD COLUMN late_settle INTEGER NOT NULL DEFAULT 0"
+                )
             for key, value in DEFAULT_CONFIG.items():
                 connection.execute(
                     "INSERT OR IGNORE INTO billing_config (key, value, updated_at) VALUES (?, ?, ?)",
@@ -352,7 +361,8 @@ class BillingStore:
             return self.ensure_default_tenant()
         return dict(row)
 
-    def ensure_default_tenant(self, currency: str = "USD") -> dict[str, Any]:
+    def ensure_default_tenant(self, currency: str | None = None) -> dict[str, Any]:
+        currency = (currency or self.default_currency).upper()
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT * FROM tenants WHERE is_default = 1 LIMIT 1"

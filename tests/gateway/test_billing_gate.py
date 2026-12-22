@@ -203,3 +203,47 @@ async def test_billing_disabled_preserves_existing_behavior(tmp_path, monkeypatc
     assert response.status_code == 200
     assert upstream.calls == 1
     assert billing.store._connect().execute("SELECT COUNT(*) FROM billing_charges").fetchone()[0] == 0
+
+
+class UsageThenBlockUpstream:
+    def __init__(self) -> None:
+        self.release = __import__("asyncio").Event()
+
+    async def complete(self, resolved, payload):
+        raise AssertionError("not used")
+
+    async def stream(self, resolved, payload):
+        release = self.release
+
+        async def body():
+            yield (
+                'data: {"choices":[{"delta":{"content":"hi"}}],'
+                '"usage":{"prompt_tokens":100,"completion_tokens":50}}\n\n'
+            )
+            await release.wait()
+            yield "data: [DONE]\n\n"
+
+        return GatewayStream(status_code=200, body=body())
+
+
+async def test_stream_cancel_with_partial_usage_settles_used_tokens(tmp_path, monkeypatch) -> None:
+    upstream = UsageThenBlockUpstream()
+    store, billing, tenant_id, service, _app = _setup(tmp_path, monkeypatch, upstream)
+    payload = _body(stream=True)
+    principal = billing.auth.local_principal()
+    reservation = billing.precheck(principal, payload, "openai/Primary/gpt-4o", request_id="req-partial")
+    ctx: dict = {}
+    attach_billing_context(ctx, billing, reservation)
+    stream = await service.stream(
+        payload, client="test", protocol="openai-chat", request_id="req-partial", request_context=ctx
+    )
+    iterator = stream.body.__aiter__()
+    await iterator.__anext__()
+    await iterator.aclose()
+    row = billing.store._connect().execute(
+        "SELECT * FROM billing_charges WHERE request_id = 'req-partial'"
+    ).fetchone()
+    assert row["status"] == "settled"
+    assert row["charge_micros"] == 150  # 100 input + 50 output at 1_000_000 micros/mtok
+    wallet = billing.wallet.get_wallet(tenant_id)
+    assert wallet["frozen_micros"] == 0 and wallet["balance_micros"] == 10_000_000 - 150

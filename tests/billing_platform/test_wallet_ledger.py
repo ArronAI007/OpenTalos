@@ -159,3 +159,13 @@ def test_refund_shortfall_debt_and_deposit_repay(service) -> None:
     assert "repay" in types and "deposit" in types
     assert "deposit_debt_repay" not in types
     assert service.wallet.verify_ledger(tenant_id)["ok"] is True
+
+
+def test_ledger_rejects_unknown_entry_type(service) -> None:
+    tenant_id = service.store.default_tenant()["id"]
+    with pytest.raises(ValueError):
+        with service.store.tx() as connection:
+            service.wallet._append_ledger(
+                connection, tenant_id=tenant_id, entry_type="bogus", amount_micros=10,
+                currency="USD", ref_type="x", ref_id="y", key="bogus-key",
+            )

@@ -605,6 +605,7 @@ def create_app(
             plugins=plugin_store,
             media=media_service,
             web_fetch=web_fetch,
+            billing=billing_service,
         )
     )
     app.include_router(create_release_router(settings_store=control_store))

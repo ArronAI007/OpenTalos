@@ -92,3 +92,14 @@ async def test_tenant_member_crud_and_cross_tenant_protection(client) -> None:
     assert denied.status_code == 403
     # response never leaks password_hash
     assert "password_hash" not in members_b.text
+
+
+async def test_local_admin_fallback_can_be_disabled_or_blocked_for_proxies(client, monkeypatch) -> None:
+    monkeypatch.setenv("OPENTALOS_BILLING_ALLOW_LOCAL_ADMIN", "0")
+    denied = await client.get("/api/billing/auth/me")
+    assert denied.status_code == 401
+    monkeypatch.setenv("OPENTALOS_BILLING_ALLOW_LOCAL_ADMIN", "1")
+    proxied = await client.get("/api/billing/auth/me", headers={"X-Forwarded-For": "203.0.113.9"})
+    assert proxied.status_code == 401
+    allowed = await client.get("/api/billing/auth/me")
+    assert allowed.status_code == 200

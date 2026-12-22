@@ -29,7 +29,13 @@ class BillingService:
         providers: ProviderRegistry | None = None,
         clock=None,
     ) -> None:
-        self.store = BillingStore(path)
+        default_currency = "USD"
+        if control_store is not None:
+            try:
+                default_currency = control_store.get_price_currency()
+            except Exception:  # noqa: BLE001
+                default_currency = "USD"
+        self.store = BillingStore(path, default_currency=default_currency)
         self.control_store = control_store
         self.auth = AuthService(self.store, **({"clock": clock} if clock else {}))
         self.pricing = PricingService(self.store, control_store=control_store)
@@ -143,6 +149,7 @@ class BillingService:
             estimated_micros=estimated,
             reserved_micros=reserved,
             period_start=period_id,
+            late=late,
         )
         return {
             "charge_id": charge["id"],
