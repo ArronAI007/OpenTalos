@@ -625,6 +625,12 @@ export default function SettingsPage() {
             )}
             <ToggleRow label="保持唤醒" description="应用运行期间阻止系统休眠。" checked={draft.keep_awake} onChange={(value) => void applyDesktop("keep_awake", value)} />
             <ToggleRow label="轻量模式" description="降低托盘轮询与动画开销。" checked={draft.lightweight_mode} onChange={(value) => patch("lightweight_mode", value)} />
+            <SettingRow label="子进程重启上限" description="时间窗内最多自动重启次数，超过判定崩溃循环。">
+              <input type="number" min={1} max={10} value={draft.desktop_restart_limit} onChange={(event) => patch("desktop_restart_limit", Number(event.target.value))} className={`${inputCls} w-24`} />
+            </SettingRow>
+            <SettingRow label="重启统计时间窗（秒）" description="默认 300 秒。">
+              <input type="number" min={30} max={3600} value={draft.desktop_restart_window_seconds} onChange={(event) => patch("desktop_restart_window_seconds", Number(event.target.value))} className={`${inputCls} w-24`} />
+            </SettingRow>
             {desktopCaps.wsl_agents?.available === false ? (
               <p className="text-xs text-text-secondary">WSL Agent：不可用（{desktopCaps.wsl_agents.reason}）</p>
             ) : (
@@ -773,6 +779,17 @@ export default function SettingsPage() {
             <LinkRow label="路由组" value="按组分配、权重和嵌套组" href="/routing-groups" />
           </SettingsCard>
 
+          <SettingsCard title="网关可靠性" description="故障转移候选数、候选冷却阈值与冷却时长。">
+            <SettingRow label="单请求最多尝试候选数" description="可重试失败时才切换候选。">
+              <input type="number" min={1} max={10} value={draft.gateway_max_failover_attempts} onChange={(event) => patch("gateway_max_failover_attempts", Number(event.target.value))} className={`${inputCls} w-24`} />
+            </SettingRow>
+            <SettingRow label="候选连续失败阈值" description="达到后进入冷却期。">
+              <input type="number" min={1} max={20} value={draft.gateway_candidate_failure_threshold} onChange={(event) => patch("gateway_candidate_failure_threshold", Number(event.target.value))} className={`${inputCls} w-24`} />
+            </SettingRow>
+            <SettingRow label="候选冷却时长（秒）" description="冷却期内跳过该候选，过期自动恢复。">
+              <input type="number" min={1} max={3600} value={draft.gateway_candidate_cooldown_seconds} onChange={(event) => patch("gateway_candidate_cooldown_seconds", Number(event.target.value))} className={`${inputCls} w-24`} />
+            </SettingRow>
+          </SettingsCard>
           <SettingsCard title="禁用模型" description="匹配的模型不会出现在路由候选中。">
             <SettingRow label="禁用规则" description="逗号分隔，支持通配符。">
               <input value={draft.disabled_models} onChange={(event) => patch("disabled_models", event.target.value)} placeholder="例如 *embedding*, gpt-3*" className={inputCls} />

@@ -9,6 +9,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -65,6 +66,9 @@ class ServiceSupervisor:
         identity_check: IdentityCheck | None = None,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
+        restart_limit: int = 3,
+        restart_window_seconds: int = 300,
+        restart_backoff: tuple[float, ...] = (0.5, 1.0, 2.0),
     ) -> None:
         self.config = config
         self._process_factory = process_factory
@@ -73,6 +77,15 @@ class ServiceSupervisor:
         self._sleep = sleep
         self._clock = clock
         self._services: dict[str, _Managed] = {}
+        self.restart_limit = max(1, int(restart_limit))
+        self.restart_window_seconds = max(1, int(restart_window_seconds))
+        self._restart_backoff = restart_backoff
+        self._restart_times: dict[str, list[float]] = {}
+        self._restarts: dict[str, int] = {}
+        self._crash_loop: dict[str, bool] = {}
+        self._last_error: dict[str, str | None] = {}
+        self._stopping = False
+        self._monitor_thread: threading.Thread | None = None
 
     @property
     def managed_services(self) -> tuple[str, ...]:
@@ -117,9 +130,79 @@ class ServiceSupervisor:
             return None
         return served
 
+    def start_monitor(self, interval: float = 1.0) -> None:
+        """Poll managed processes in the background and restart crashes (FR-024)."""
+        if self._monitor_thread is not None and self._monitor_thread.is_alive():
+            return
+
+        def loop() -> None:
+            while not self._stopping:
+                try:
+                    self.poll_once()
+                except Exception as error:  # noqa: BLE001 - monitor must survive
+                    self._last_error["monitor"] = str(error)
+                time.sleep(interval)
+
+        self._monitor_thread = threading.Thread(target=loop, daemon=True)
+        self._monitor_thread.start()
+
+    def poll_once(self) -> dict[str, str]:
+        """Restart exited services, or stop after a crash loop (FR-025)."""
+        outcomes: dict[str, str] = {}
+        specs = {spec.name: spec for spec in self.config.services()}
+        for name, managed in tuple(self._services.items()):
+            return_code = managed.process.poll()
+            if return_code is None:
+                continue
+            self._last_error[name] = f"process exited with code {return_code}"
+            if self._crash_loop.get(name):
+                outcomes[name] = "crash_loop"
+                continue
+            now = self._clock()
+            timestamps = [
+                stamp
+                for stamp in self._restart_times.get(name, [])
+                if now - stamp <= self.restart_window_seconds
+            ]
+            if len(timestamps) >= self.restart_limit:
+                self._crash_loop[name] = True
+                self._restart_times[name] = timestamps
+                managed.log.close()
+                _remove_pidfile(self.config.data_dir, name)
+                self._services.pop(name, None)
+                outcomes[name] = "crash_loop"
+                continue
+            timestamps.append(now)
+            self._restart_times[name] = timestamps
+            self._restarts[name] = self._restarts.get(name, 0) + 1
+            attempts = self._restarts[name] - 1
+            backoff = self._restart_backoff[
+                min(attempts, len(self._restart_backoff) - 1)
+            ]
+            self._sleep(backoff)
+            managed.log.close()
+            _remove_pidfile(self.config.data_dir, name)
+            self._services.pop(name, None)
+            spec = specs.get(name)
+            if spec is None:
+                outcomes[name] = "stopped"
+                continue
+            try:
+                self._start_one(spec)
+                outcomes[name] = "restarted"
+            except Exception as error:  # noqa: BLE001
+                self._last_error[name] = f"restart failed: {error}"
+                outcomes[name] = "restart_failed"
+        return outcomes
+
     def stop(self) -> None:
         """Terminate only processes started by this supervisor."""
 
+        self._stopping = True
+        thread = self._monitor_thread
+        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=2.0)
+        self._monitor_thread = None
         for name, managed in reversed(tuple(self._services.items())):
             process = managed.process
             if process.poll() is None:
@@ -134,9 +217,20 @@ class ServiceSupervisor:
         self._services.clear()
 
     def status(self) -> dict[str, bool]:
-        return {
+        status: dict[str, bool] = {
             spec.name: self._health_check(spec.health_url, spec.expect_json)
             for spec in self.config.services()
+        }
+        status["restarts"] = dict(self._restarts)  # type: ignore[assignment]
+        status["crash_loop"] = dict(self._crash_loop)  # type: ignore[assignment]
+        status["last_error"] = dict(self._last_error)  # type: ignore[assignment]
+        return status
+
+    def crash_state(self) -> dict[str, object]:
+        return {
+            "restarts": dict(self._restarts),
+            "crash_loop": dict(self._crash_loop),
+            "last_error": dict(self._last_error),
         }
 
     def _start_one(self, spec: ServiceSpec) -> None:

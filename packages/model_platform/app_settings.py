@@ -122,6 +122,13 @@ SETTINGS_SPEC: dict[str, SettingSpec] = {
     "sync_s3_prefix": SettingSpec("str", "opentalos/"),
     "sync_github_repo": SettingSpec("str", ""),
     "sync_github_path": SettingSpec("str", "backups/"),
+    # gateway reliability (016)
+    "gateway_max_failover_attempts": SettingSpec("int", 3, minimum=1, maximum=10),
+    "gateway_candidate_failure_threshold": SettingSpec("int", 3, minimum=1, maximum=20),
+    "gateway_candidate_cooldown_seconds": SettingSpec("int", 60, minimum=1, maximum=3600),
+    # desktop supervisor (016)
+    "desktop_restart_limit": SettingSpec("int", 3, minimum=1, maximum=10),
+    "desktop_restart_window_seconds": SettingSpec("int", 300, minimum=30, maximum=3600),
 }
 
 GROUPS: dict[str, tuple[str, ...]] = {
@@ -167,6 +174,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "session_terminal",
         "session_terminal_command",
         "gpu_rendering",
+        "desktop_restart_limit",
+        "desktop_restart_window_seconds",
     ),
     "models": (
         "provider_in_model_names",
@@ -178,6 +187,11 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "reply_style",
         "timezone",
         "disabled_models",
+    ),
+    "gateway": (
+        "gateway_max_failover_attempts",
+        "gateway_candidate_failure_threshold",
+        "gateway_candidate_cooldown_seconds",
     ),
     "network": (
         "proxy",

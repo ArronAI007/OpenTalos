@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -10,7 +11,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from apps.runtime_paths import resource_root, user_data_dir
 
@@ -20,6 +21,7 @@ _PACKAGES_DIR = _RESOURCE_ROOT / "packages"
 if str(_PACKAGES_DIR) not in sys.path:
     sys.path.insert(0, str(_PACKAGES_DIR))
 
+from gateway.errors import GatewayError, scrub_error_text  # noqa: E402
 from gateway.resolver import ModelResolutionError  # noqa: E402
 from gateway.routing import RoutingError  # noqa: E402
 from gateway.middleware import GatewayMiddlewarePipeline  # noqa: E402
@@ -91,6 +93,25 @@ def _correlation(request: Request) -> dict[str, str]:
     if attempt.isdigit() and int(attempt) >= 1:
         values["attempt"] = attempt
     return values
+
+
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
+
+
+def _incoming_request_id(request: Request) -> str | None:
+    for header in ("x-request-id", "x-opentalos-request-id"):
+        raw = request.headers.get(header, "").strip()
+        if raw and _REQUEST_ID_RE.fullmatch(raw):
+            return raw
+    return None
+
+
+def _gateway_ctx(request: Request) -> dict[str, Any]:
+    ctx = getattr(request.state, "gateway_ctx", None)
+    if ctx is None:
+        ctx = {"request_id": _incoming_request_id(request), "warnings": []}
+        request.state.gateway_ctx = ctx
+    return ctx
 _CLIENT_HEADER = "x-opentalos-client"
 _DEFAULT_LOCAL_TOKEN = "opentalos-local"
 
@@ -111,6 +132,9 @@ def create_app(
     access_store: GatewayAccessStore | None = None,
 ) -> FastAPI:
     database = Path(os.environ.get("OPENTALOS_DB_PATH", _DATA_ROOT / "chat.db"))
+    from release_platform.migrations import startup_guard
+
+    startup_guard(database.parent)
     privacy_store = PrivacyStore(database)
     plugin_store = PluginStore(
         Path(os.environ.get("OPENTALOS_PLUGINS_DIR", _DATA_ROOT / "plugins"))
@@ -164,6 +188,38 @@ def create_app(
     app.state.privacy_store = privacy_store
     app.state.plugin_store = plugin_store
 
+
+    @app.middleware("http")
+    async def request_context_middleware(request: Request, call_next):
+        ctx = _gateway_ctx(request)
+        response = await call_next(request)
+        rid = ctx.get("request_id")
+        if rid:
+            response.headers["X-OpenTalos-Request-Id"] = rid
+            if request.headers.get("x-request-id"):
+                response.headers["X-Request-Id"] = rid
+        warnings = ctx.get("warnings") or []
+        if warnings:
+            response.headers["X-OpenTalos-Warnings"] = json.dumps(
+                warnings, ensure_ascii=False
+            )[:1024]
+        return response
+
+    @app.exception_handler(GatewayError)
+    async def gateway_error_handler(request: Request, exc: GatewayError):
+        ctx = _gateway_ctx(request)
+        rid = exc.request_id or ctx.get("request_id") or ""
+        body: dict[str, Any] = {
+            "detail": exc.detail,
+            "error": {"class": exc.failure_class, "request_id": rid},
+        }
+        if exc.attempts:
+            body["error"]["attempts"] = exc.attempts
+        headers = {"X-OpenTalos-Request-Id": rid} if rid else {}
+        if rid and request.headers.get("x-request-id"):
+            headers["X-Request-Id"] = rid
+        return JSONResponse(status_code=exc.status_code, content=body, headers=headers)
+
     def principal(request: Request, scope: str) -> dict[str, Any]:
         authorization = request.headers.get("authorization")
         sharing = access.get_sharing()
@@ -203,6 +259,41 @@ def create_app(
     async def health() -> dict:
         return {"status": "ok", "service": "gateway"}
 
+
+    @app.get("/healthz")
+    async def healthz() -> dict:
+        from release_platform import service_manager
+
+        components: dict[str, str] = {}
+        try:
+            database = Path(os.environ.get("OPENTALOS_DB_PATH", _DATA_ROOT / "chat.db"))
+            components["database"] = "ok" if database.parent.exists() else "error"
+        except Exception:  # noqa: BLE001
+            components["database"] = "error"
+        components["gateway"] = "ok"
+        try:
+            caps = service_manager.capabilities()
+            if caps.get("available"):
+                sm = service_manager.status()
+                service_mode = {
+                    "available": True,
+                    "installed": bool(sm.get("installed")),
+                    "running": bool(sm.get("running")),
+                }
+            else:
+                service_mode = {"available": False, "installed": False, "running": False}
+        except Exception:  # noqa: BLE001
+            service_mode = {"available": False, "installed": False, "running": False}
+        last_error = gateway.request_log.latest_error()
+        status = "ok" if all(value == "ok" for value in components.values()) else "degraded"
+        return {
+            "status": status,
+            "version": os.environ.get("OPENTALOS_VERSION", "dev"),
+            "components": components,
+            "service_mode": service_mode,
+            "last_error": scrub_error_text(last_error) if last_error else None,
+        }
+
     @app.get("/v1/models")
     async def models(request: Request) -> dict:
         try:
@@ -235,6 +326,8 @@ def create_app(
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
                     correlation=correlation,
+                    request_id=_gateway_ctx(request).get("request_id"),
+                    request_context=_gateway_ctx(request),
                 )
                 stream_reservation = reservation
                 reservation = None  # 所有权移交 _settled_stream，由它按流结果结算
@@ -259,6 +352,8 @@ def create_app(
                 session_key=session_key,
                 candidate_filter=candidate_filter(current),
                 correlation=correlation,
+                request_id=_gateway_ctx(request).get("request_id"),
+                request_context=_gateway_ctx(request),
             )
             _settle_complete(access, reservation, response)
             reservation = None
@@ -270,6 +365,8 @@ def create_app(
             raise HTTPException(404, str(error)) from error
         except RoutingError as error:
             raise HTTPException(404, str(error)) from error
+        except GatewayError:
+            raise
         except GatewayUpstreamError as error:
             raise HTTPException(error.status_code, error.detail) from error
         finally:
@@ -298,6 +395,8 @@ def create_app(
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
                     correlation=correlation,
+                    request_id=_gateway_ctx(request).get("request_id"),
+                    request_context=_gateway_ctx(request),
                 )
                 stream_reservation = reservation
                 reservation = None
@@ -314,6 +413,8 @@ def create_app(
                 session_key=session_key,
                 candidate_filter=candidate_filter(current),
                 correlation=correlation,
+                request_id=_gateway_ctx(request).get("request_id"),
+                request_context=_gateway_ctx(request),
             )
             _settle_complete(access, reservation, response)
             reservation = None
@@ -325,6 +426,8 @@ def create_app(
             raise HTTPException(404, str(error)) from error
         except RoutingError as error:
             raise HTTPException(404, str(error)) from error
+        except GatewayError:
+            raise
         except GatewayUpstreamError as error:
             raise HTTPException(error.status_code, error.detail) from error
         finally:
@@ -352,6 +455,8 @@ def create_app(
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
                     correlation=correlation,
+                    request_id=_gateway_ctx(request).get("request_id"),
+                    request_context=_gateway_ctx(request),
                 )
                 stream_reservation = reservation
                 reservation = None
@@ -368,6 +473,8 @@ def create_app(
                 session_key=session_key,
                 candidate_filter=candidate_filter(current),
                 correlation=correlation,
+                request_id=_gateway_ctx(request).get("request_id"),
+                request_context=_gateway_ctx(request),
             )
             _settle_complete(access, reservation, response)
             reservation = None
@@ -379,6 +486,8 @@ def create_app(
             raise HTTPException(404, str(error)) from error
         except RoutingError as error:
             raise HTTPException(404, str(error)) from error
+        except GatewayError:
+            raise
         except GatewayUpstreamError as error:
             raise HTTPException(error.status_code, error.detail) from error
         finally:
@@ -420,6 +529,8 @@ def create_app(
                     session_key=session_key,
                     candidate_filter=candidate_filter(current),
                     correlation=correlation,
+                    request_id=_gateway_ctx(request).get("request_id"),
+                    request_context=_gateway_ctx(request),
                 )
                 stream_reservation = reservation
                 reservation = None
@@ -436,6 +547,8 @@ def create_app(
                 session_key=session_key,
                 candidate_filter=candidate_filter(current),
                 correlation=correlation,
+                request_id=_gateway_ctx(request).get("request_id"),
+                request_context=_gateway_ctx(request),
             )
             _settle_complete(access, reservation, response)
             reservation = None
@@ -447,6 +560,8 @@ def create_app(
             raise HTTPException(404, str(error)) from error
         except RoutingError as error:
             raise HTTPException(404, str(error)) from error
+        except GatewayError:
+            raise
         except GatewayUpstreamError as error:
             raise HTTPException(error.status_code, error.detail) from error
         finally:

@@ -34,6 +34,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       "open_at_login", "quit_ask", "restore_agents_on_quit", "dock_visible",
       "keep_awake", "lightweight_mode", "wsl_agents", "session_terminal",
       "session_terminal_command", "gpu_rendering",
+      "desktop_restart_limit", "desktop_restart_window_seconds",
     ],
   },
   {
@@ -57,6 +58,15 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     ],
   },
   { id: "quota", label: "配额刷新", keys: ["quota_refresh_mode", "quota_refresh_minutes"] },
+  {
+    id: "gateway",
+    label: "网关可靠性",
+    keys: [
+      "gateway_max_failover_attempts",
+      "gateway_candidate_failure_threshold",
+      "gateway_candidate_cooldown_seconds",
+    ],
+  },
 ];
 
 export function allGroupedKeys(): string[] {

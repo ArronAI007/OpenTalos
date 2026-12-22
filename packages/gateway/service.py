@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import time
+import httpx
 from collections.abc import AsyncIterator
 from collections.abc import Callable
 from dataclasses import replace
@@ -12,8 +15,14 @@ from gateway.middleware import (
     GatewayMiddlewarePipeline,
     transform_chat_sse,
 )
+from gateway.errors import (
+    GatewayError,
+    classify_failure,
+    is_retryable,
+    scrub_error_text,
+)
 from gateway.request_log import GatewayRequestLog
-from gateway.routing import RoutingEngine
+from gateway.routing import RoutingEngine, RoutingError
 from gateway.usage import StreamUsageTracker
 from core.pricing import estimate_cost
 from gateway.inbound_anthropic import (
@@ -33,6 +42,7 @@ from gateway.upstream import (
     AnthropicUpstream,
     GeminiUpstream,
     GatewayStream,
+    GatewayUpstreamError,
     MockUpstream,
     OpenAICompatibleUpstream,
     OpenAIResponsesUpstream,
@@ -76,6 +86,9 @@ class GatewayService:
         self.routing = RoutingEngine(store, request_log=self.request_log)
         self.privacy = privacy
         self.middleware = middleware or GatewayMiddlewarePipeline()
+        from model_platform.app_settings import AppSettingsStore
+
+        self.settings = AppSettingsStore(store)
 
     def _cost_for(self, model_id: str, usage: dict[str, Any]) -> tuple[float | None, str]:
         price = self.store.get_model_price(model_id)
@@ -210,6 +223,141 @@ class GatewayService:
                 return name
         return None
 
+    # ---- failure / health helpers ---------------------------------------
+    def _fail(self, error: BaseException, attempts: list[dict[str, Any]]) -> GatewayError:
+        failure_class = classify_failure(error)
+        if failure_class == "all_candidates_failed":
+            detail = "all upstream candidates failed"
+            status = 504 if getattr(error, "status_code", None) == 504 else 502
+            if last_class(attempts) == "upstream_timeout":
+                status = 504
+            return GatewayError(
+                "all_candidates_failed", detail, status_code=status, attempts=attempts
+            )
+        return GatewayError(
+            failure_class,
+            str(error) or failure_class,
+            status_code=getattr(error, "status_code", None),
+            attempts=attempts,
+        )
+
+    def _health_check(self):
+        def check(model: Any) -> bool:
+            health = self.request_log.get_candidate_health(
+                model.account_id, model.model_id
+            )
+            return not health.get("in_cooldown")
+
+        return check
+
+    def _record_candidate_failure(self, resolved: Any, settings: dict[str, Any]) -> None:
+        self.request_log.record_candidate_failure(
+            resolved.account_id,
+            resolved.model_id,
+            threshold=int(settings.get("gateway_candidate_failure_threshold") or 3),
+            cooldown_seconds=int(settings.get("gateway_candidate_cooldown_seconds") or 60),
+        )
+
+    def _record_candidate_success(self, resolved: Any) -> None:
+        self.request_log.record_candidate_success(resolved.account_id, resolved.model_id)
+
+    def _decide(
+        self,
+        requested_model: str,
+        canonical: dict[str, Any],
+        *,
+        session_key: str | None,
+        intent: str | None,
+        reasoning_effort: str | None,
+        candidate_filter: Callable[[Any], bool] | None,
+    ):
+        requirements = _requirements(canonical, reasoning_effort)
+        try:
+            decision = self.routing.decide(
+                requested_model,
+                session_key=session_key,
+                prompt=_last_user_text(canonical),
+                intent=intent,
+                requirements=requirements,
+                health_check=self._health_check(),
+            )
+        except RoutingError as error:
+            excluded = list(getattr(error, "excluded", []) or [])
+            message = str(error)
+            status = 404 if (
+                "no enabled account" in message or "group not found" in message
+            ) else 400
+            raise _NoCandidate(message, excluded, status_code=status) from error
+        if candidate_filter is not None:
+            kept = []
+            extra = []
+            for candidate in decision.candidates:
+                if candidate_filter(candidate):
+                    kept.append(candidate)
+                else:
+                    extra.append(
+                        {
+                            "account_id": candidate.account_id,
+                            "provider": candidate.provider,
+                            "account": candidate.account_name,
+                            "model": candidate.model_id,
+                            "reason": "account_not_allowed",
+                        }
+                    )
+            trace = dict(decision.trace)
+            trace["excluded"] = list(trace.get("excluded", [])) + extra
+            decision = replace(decision, candidates=kept, trace=trace)
+            if not kept:
+                raise _NoCandidate(
+                    "Gateway key cannot access any routed account",
+                    trace["excluded"],
+                    status_code=403,
+                )
+        return decision
+
+    def _warnings_for(self, resolved: Any, reasoning_effort: str | None) -> list[dict[str, Any]]:
+        if reasoning_effort and not getattr(resolved, "supports_thinking", False):
+            return [
+                {
+                    "code": "reasoning_suppressed",
+                    "detail": (
+                        f"model {resolved.model_id} does not support reasoning effort; "
+                        f"requested {reasoning_effort}"
+                    ),
+                }
+            ]
+        return []
+
+    def _finalize_error(
+        self,
+        logged: dict[str, Any],
+        started: float,
+        error: GatewayError,
+        decision: Any,
+        attempts: list[dict[str, Any]],
+        excluded: list[dict[str, Any]],
+        settings: dict[str, Any],
+        *,
+        stream: bool,
+        http_status: int | None = None,
+    ) -> None:
+        self.request_log.set_routing_trace(
+            logged["id"],
+            _routing_trace(decision, attempts, None, error, excluded),
+        )
+        self.request_log.finish(
+            logged["id"],
+            status="error",
+            duration_ms=int((time.monotonic() - started) * 1000),
+            error=error.detail,
+            billable=0,
+            http_status=http_status or error.status_code,
+            failure_class=error.failure_class,
+            warnings=None,
+            excluded=excluded or None,
+        )
+
+    # ---- operations -----------------------------------------------------
     async def complete(
         self,
         payload: dict[str, Any],
@@ -220,12 +368,15 @@ class GatewayService:
         session_key: str | None = None,
         candidate_filter: Callable[[Any], bool] | None = None,
         correlation: dict[str, str] | None = None,
+        request_id: str | None = None,
+        request_context: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         started = time.monotonic()
         requested_model = str(payload.get("model") or "")
         canonical = _request_to_chat(payload, protocol)
         reasoning_effort = _reasoning_effort(payload)
         correlation = correlation or {}
+        ctx = request_context if request_context is not None else {}
         logged = self.request_log.start(
             model_requested=requested_model,
             stream=False,
@@ -236,10 +387,15 @@ class GatewayService:
             agent_run_id=correlation.get("agent_run_id"),
             parent_request_id=correlation.get("parent_request_id"),
             attempt=int(correlation.get("attempt") or 1),
+            request_id=request_id,
         )
+        ctx["request_id"] = logged["id"]
         attempts: list[dict[str, Any]] = []
+        excluded: list[dict[str, Any]] = []
         decision = None
         privacy_scope = session_key or logged["id"]
+        settings = self.settings.get()
+        max_attempts = int(settings.get("gateway_max_failover_attempts") or 3)
         try:
             context = _middleware_context(logged, client=client, protocol=protocol)
             canonical = await self.middleware.before_request(canonical, context)
@@ -249,47 +405,63 @@ class GatewayService:
                     scope=privacy_scope,
                     request_id=logged["id"],
                 ).payload
-            decision = self.routing.decide(
-                requested_model,
-                session_key=session_key,
-                prompt=_last_user_text(canonical),
-                intent=await self._classify_intent(requested_model, canonical),
-            )
-            if candidate_filter is not None:
-                decision = replace(
-                    decision,
-                    candidates=[
-                        candidate
-                        for candidate in decision.candidates
-                        if candidate_filter(candidate)
-                    ],
+            try:
+                decision = self._decide(
+                    requested_model,
+                    canonical,
+                    session_key=session_key,
+                    intent=await self._classify_intent(requested_model, canonical),
+                    reasoning_effort=reasoning_effort,
+                    candidate_filter=candidate_filter,
                 )
-                if not decision.candidates:
-                    from gateway.upstream import GatewayUpstreamError
-
-                    raise GatewayUpstreamError(
-                        403,
-                        "Gateway key cannot access any routed account",
-                    )
+            except _NoCandidate as error:
+                excluded = error.excluded
+                raise GatewayError(
+                    "no_eligible_candidate",
+                    str(error),
+                    status_code=error.status_code,
+                    attempts=None,
+                ) from error
+            excluded = list(decision.trace.get("excluded", []))
             last_error: Exception | None = None
-            for resolved in decision.candidates:
+            for resolved in decision.candidates[:max_attempts]:
+                attempt_started = time.monotonic()
                 try:
                     upstream = self._upstream(resolved.backend)
                     response = await upstream.complete(resolved, canonical)
                 except Exception as error:
-                    attempts.append(_attempt(resolved, error=error))
+                    duration_ms = int((time.monotonic() - attempt_started) * 1000)
+                    failure_class = classify_failure(error)
+                    attempts.append(
+                        _attempt(
+                            resolved,
+                            error=error,
+                            failure_class=failure_class,
+                            duration_ms=duration_ms,
+                        )
+                    )
                     self.request_log.record_attempt(
                         logged["id"],
                         attempt=len(attempts) + 1,
                         model_resolved=resolved.model_id,
                         provider=resolved.provider,
                         account_name=resolved.account_name,
-                        error=str(error),
+                        error=scrub_error_text(str(error)),
+                        duration_ms=duration_ms,
+                        failure_class=failure_class,
                     )
                     last_error = error
-                    if not _retryable(error):
+                    if not _known_upstream_error(error):
                         raise
-                    continue
+                    if is_retryable(error):
+                        self._record_candidate_failure(resolved, settings)
+                        continue
+                    raise GatewayError(
+                        failure_class,
+                        str(error),
+                        status_code=getattr(error, "status_code", None),
+                        attempts=attempts,
+                    ) from error
                 response = await self.middleware.after_response(response, context)
                 if self.privacy is not None:
                     response = self.privacy.restore_payload(
@@ -297,11 +469,21 @@ class GatewayService:
                         scope=privacy_scope,
                     )
                 response = _response_from_chat(response, protocol, requested_model)
-                attempts.append(_attempt(resolved))
+                attempts.append(
+                    _attempt(
+                        resolved,
+                        duration_ms=int((time.monotonic() - attempt_started) * 1000),
+                    )
+                )
                 self._remember_session(decision, resolved, session_key)
+                warnings = self._warnings_for(resolved, reasoning_effort)
+                ctx["warnings"] = warnings
                 self.request_log.set_routing_trace(
                     logged["id"],
-                    _routing_trace(decision, attempts, resolved),
+                    _routing_trace(decision, attempts, resolved, excluded=excluded),
+                )
+                self.request_log.set_routing_context(
+                    logged["id"], warnings=warnings or None, excluded=excluded or None
                 )
                 usage = response.get("usage") or {}
                 cached_tokens, reasoning_tokens = _usage_details(usage)
@@ -322,41 +504,63 @@ class GatewayService:
                     cost_usd=cost,
                     cost_currency=currency,
                     reasoning_effort=reasoning_effort,
+                    warnings=warnings or None,
+                    excluded=excluded or None,
                 )
-                self._record_session_usage(
-                    correlation, resolved, usage, cost, currency
-                )
+                self._record_candidate_success(resolved)
+                self._record_session_usage(correlation, resolved, usage, cost, currency)
                 return response
             if last_error is not None:
-                raise last_error
-            raise RuntimeError("no routing candidate was available")
+                raise GatewayError(
+                    "all_candidates_failed",
+                    "all upstream candidates failed",
+                    status_code=(
+                        504 if classify_failure(last_error) == "upstream_timeout" else 502
+                    ),
+                    attempts=attempts,
+                ) from last_error
+            raise GatewayError(
+                "no_eligible_candidate", "no routing candidate was available", attempts=attempts
+            )
         except (PrivacyBlockedError, PrivacyUnavailableError) as error:
-            error = _privacy_gateway_error(error)
-            self.request_log.set_routing_trace(
-                logged["id"],
-                _routing_trace(decision, attempts, None, error),
+            mapped = _privacy_gateway_error(error)
+            gateway_error = GatewayError(
+                classify_failure(mapped),
+                str(mapped),
+                status_code=getattr(mapped, "status_code", 503),
+                attempts=attempts or None,
             )
-            self.request_log.finish(
-                logged["id"],
-                status="error",
-                duration_ms=int((time.monotonic() - started) * 1000),
-                error=str(error),
-                billable=0,
-            )
-            raise error
-        except Exception as error:
-            self.request_log.set_routing_trace(
-                logged["id"],
-                _routing_trace(decision, attempts, None, error),
-            )
-            self.request_log.finish(
-                logged["id"],
-                status="error",
-                duration_ms=int((time.monotonic() - started) * 1000),
-                error=str(error),
-                billable=0,
-            )
+            gateway_error.request_id = logged["id"]
+            ctx["failure_class"] = gateway_error.failure_class
+            self._finalize_error(logged, started, gateway_error, decision, attempts, excluded, settings, stream=False)
+            raise gateway_error from error
+        except asyncio.CancelledError:
+            error = GatewayError("client_cancelled", "client cancelled request")
+            error.request_id = logged["id"]
+            ctx["failure_class"] = "client_cancelled"
+            self._finalize_error(logged, started, error, decision, attempts, excluded, settings, stream=False)
             raise
+        except GatewayError as error:
+            error.request_id = error.request_id or logged["id"]
+            ctx["failure_class"] = error.failure_class
+            self._finalize_error(logged, started, error, decision, attempts, excluded, settings, stream=False)
+            raise
+        except Exception as error:  # noqa: BLE001
+            if not _known_upstream_error(error):
+                internal = GatewayError(
+                    "all_candidates_failed", str(error), status_code=500
+                )
+                internal.request_id = logged["id"]
+                ctx["failure_class"] = internal.failure_class
+                self._finalize_error(
+                    logged, started, internal, decision, attempts, excluded, settings, stream=False
+                )
+                raise error
+            gateway_error = self._fail(error, attempts)
+            gateway_error.request_id = logged["id"]
+            ctx["failure_class"] = gateway_error.failure_class
+            self._finalize_error(logged, started, gateway_error, decision, attempts, excluded, settings, stream=False)
+            raise gateway_error from error
 
     async def stream(
         self,
@@ -368,12 +572,15 @@ class GatewayService:
         session_key: str | None = None,
         candidate_filter: Callable[[Any], bool] | None = None,
         correlation: dict[str, str] | None = None,
+        request_id: str | None = None,
+        request_context: dict[str, Any] | None = None,
     ) -> GatewayStream:
         started = time.monotonic()
         requested_model = str(payload.get("model") or "")
         canonical = _request_to_chat(payload, protocol)
         reasoning_effort = _reasoning_effort(payload)
         correlation = correlation or {}
+        ctx = request_context if request_context is not None else {}
         logged = self.request_log.start(
             model_requested=requested_model,
             stream=True,
@@ -384,10 +591,15 @@ class GatewayService:
             agent_run_id=correlation.get("agent_run_id"),
             parent_request_id=correlation.get("parent_request_id"),
             attempt=int(correlation.get("attempt") or 1),
+            request_id=request_id,
         )
+        ctx["request_id"] = logged["id"]
         attempts: list[dict[str, Any]] = []
+        excluded: list[dict[str, Any]] = []
         decision = None
         privacy_scope = session_key or logged["id"]
+        settings = self.settings.get()
+        max_attempts = int(settings.get("gateway_max_failover_attempts") or 3)
         try:
             context = _middleware_context(logged, client=client, protocol=protocol)
             canonical = await self.middleware.before_request(canonical, context)
@@ -397,109 +609,188 @@ class GatewayService:
                     scope=privacy_scope,
                     request_id=logged["id"],
                 ).payload
-            decision = self.routing.decide(
-                requested_model,
-                session_key=session_key,
-                prompt=_last_user_text(canonical),
-                intent=await self._classify_intent(requested_model, canonical),
-            )
-            if candidate_filter is not None:
-                decision = replace(
-                    decision,
-                    candidates=[
-                        candidate
-                        for candidate in decision.candidates
-                        if candidate_filter(candidate)
-                    ],
+            try:
+                decision = self._decide(
+                    requested_model,
+                    canonical,
+                    session_key=session_key,
+                    intent=await self._classify_intent(requested_model, canonical),
+                    reasoning_effort=reasoning_effort,
+                    candidate_filter=candidate_filter,
                 )
-                if not decision.candidates:
-                    from gateway.upstream import GatewayUpstreamError
-
-                    raise GatewayUpstreamError(
-                        403,
-                        "Gateway key cannot access any routed account",
-                    )
+            except _NoCandidate as error:
+                excluded = error.excluded
+                raise GatewayError(
+                    "no_eligible_candidate", str(error), status_code=error.status_code
+                ) from error
+            excluded = list(decision.trace.get("excluded", []))
             stream = None
             resolved = None
+            first_chunk: str | None = None
+            iterator = None
             last_error: Exception | None = None
-            for candidate in decision.candidates:
+            for candidate in decision.candidates[:max_attempts]:
+                attempt_started = time.monotonic()
                 try:
                     upstream = self._upstream(candidate.backend)
-                    stream = await upstream.stream(candidate, canonical)
+                    raw_stream = await upstream.stream(candidate, canonical)
+                    candidate_iterator = raw_stream.body.__aiter__()
+                    try:
+                        first_chunk = await candidate_iterator.__anext__()
+                    except StopAsyncIteration:
+                        first_chunk = None
+                    if first_chunk is None:
+                        from gateway.upstream import GatewayUpstreamError
+
+                        raise GatewayUpstreamError(
+                            502,
+                            "upstream stream ended without events",
+                            failure_class="upstream_malformed",
+                        )
                 except Exception as error:
-                    attempts.append(_attempt(candidate, error=error))
+                    duration_ms = int((time.monotonic() - attempt_started) * 1000)
+                    failure_class = classify_failure(error)
+                    attempts.append(
+                        _attempt(
+                            candidate,
+                            error=error,
+                            failure_class=failure_class,
+                            duration_ms=duration_ms,
+                        )
+                    )
                     self.request_log.record_attempt(
                         logged["id"],
                         attempt=len(attempts) + 1,
                         model_resolved=candidate.model_id,
                         provider=candidate.provider,
                         account_name=candidate.account_name,
-                        error=str(error),
+                        error=scrub_error_text(str(error)),
+                        duration_ms=duration_ms,
+                        failure_class=failure_class,
                     )
                     last_error = error
-                    if not _retryable(error):
+                    if not _known_upstream_error(error):
                         raise
-                    continue
+                    if is_retryable(error):
+                        self._record_candidate_failure(candidate, settings)
+                        continue
+                    raise GatewayError(
+                        failure_class,
+                        str(error),
+                        status_code=getattr(error, "status_code", None),
+                        attempts=attempts,
+                    ) from error
                 resolved = candidate
-                attempts.append(_attempt(candidate))
+                stream = raw_stream
+                iterator = candidate_iterator
+                attempts.append(
+                    _attempt(
+                        candidate,
+                        duration_ms=int((time.monotonic() - attempt_started) * 1000),
+                    )
+                )
                 break
-            if stream is None or resolved is None:
+            if stream is None or resolved is None or iterator is None:
                 if last_error is not None:
-                    raise last_error
-                raise RuntimeError("no routing candidate was available")
+                    raise GatewayError(
+                        "all_candidates_failed",
+                        "all upstream candidates failed",
+                        status_code=(
+                            504 if classify_failure(last_error) == "upstream_timeout" else 502
+                        ),
+                        attempts=attempts,
+                    ) from last_error
+                raise GatewayError(
+                    "no_eligible_candidate", "no routing candidate was available", attempts=attempts
+                )
             self._remember_session(decision, resolved, session_key)
+            warnings = self._warnings_for(resolved, reasoning_effort)
+            ctx["warnings"] = warnings
             self.request_log.set_routing_trace(
                 logged["id"],
-                _routing_trace(decision, attempts, resolved),
+                _routing_trace(decision, attempts, resolved, excluded=excluded),
+            )
+            self.request_log.set_routing_context(
+                logged["id"], warnings=warnings or None, excluded=excluded or None
             )
         except (PrivacyBlockedError, PrivacyUnavailableError) as error:
-            error = _privacy_gateway_error(error)
-            self.request_log.set_routing_trace(
-                logged["id"],
-                _routing_trace(decision, attempts, None, error),
+            mapped = _privacy_gateway_error(error)
+            gateway_error = GatewayError(
+                classify_failure(mapped),
+                str(mapped),
+                status_code=getattr(mapped, "status_code", 503),
+                attempts=attempts or None,
             )
-            self.request_log.finish(
-                logged["id"],
-                status="error",
-                duration_ms=int((time.monotonic() - started) * 1000),
-                error=str(error),
-                billable=0,
-            )
-            raise error
-        except Exception as error:
-            self.request_log.set_routing_trace(
-                logged["id"],
-                _routing_trace(decision, attempts, None, error),
-            )
-            self.request_log.finish(
-                logged["id"],
-                status="error",
-                duration_ms=int((time.monotonic() - started) * 1000),
-                error=str(error),
-                billable=0,
-            )
+            gateway_error.request_id = logged["id"]
+            ctx["failure_class"] = gateway_error.failure_class
+            self._finalize_error(logged, started, gateway_error, decision, attempts, excluded, settings, stream=True)
+            raise gateway_error from error
+        except asyncio.CancelledError:
+            error = GatewayError("client_cancelled", "client cancelled request")
+            error.request_id = logged["id"]
+            ctx["failure_class"] = "client_cancelled"
+            self._finalize_error(logged, started, error, decision, attempts, excluded, settings, stream=True)
             raise
+        except GatewayError as error:
+            error.request_id = error.request_id or logged["id"]
+            ctx["failure_class"] = error.failure_class
+            self._finalize_error(logged, started, error, decision, attempts, excluded, settings, stream=True)
+            raise
+        except Exception as error:  # noqa: BLE001
+            if not _known_upstream_error(error):
+                internal = GatewayError(
+                    "all_candidates_failed", str(error), status_code=500
+                )
+                internal.request_id = logged["id"]
+                ctx["failure_class"] = internal.failure_class
+                self._finalize_error(
+                    logged, started, internal, decision, attempts, excluded, settings, stream=True
+                )
+                raise error
+            gateway_error = self._fail(error, attempts)
+            gateway_error.request_id = logged["id"]
+            ctx["failure_class"] = gateway_error.failure_class
+            self._finalize_error(logged, started, gateway_error, decision, attempts, excluded, settings, stream=True)
+            raise gateway_error from error
 
         usage_tracker = StreamUsageTracker()
+        final_warnings = warnings
+        final_excluded = excluded
 
         async def upstream_body() -> AsyncIterator[str]:
             status = "ok"
             error_text = None
+            failure_class: str | None = None
             first_chunk_at: float | None = None
             try:
-                async for chunk in stream.body:
+                if first_chunk is not None:
+                    first_chunk_at = time.monotonic()
+                    usage_tracker.feed(first_chunk)
+                    yield first_chunk
+                async for chunk in iterator:
                     if first_chunk_at is None:
                         first_chunk_at = time.monotonic()
                     usage_tracker.feed(chunk)
                     yield chunk
-            except Exception as error:
+            except (asyncio.CancelledError, GeneratorExit):
+                status = "cancelled"
+                failure_class = "client_cancelled"
+                raise
+            except Exception as error:  # noqa: BLE001
                 status = "error"
-                error_text = str(error)
+                failure_class = classify_failure(error)
+                error_text = scrub_error_text(str(error))
                 raise
             finally:
                 usage_tracker.finish()
                 usage = usage_tracker.usage()
                 cost, currency = self._cost_for(resolved.model_id, usage)
+                if status == "error" and failure_class in {
+                    "upstream_timeout",
+                    "upstream_malformed",
+                    "all_candidates_failed",
+                }:
+                    self._record_candidate_failure(resolved, settings)
                 self.request_log.finish(
                     logged["id"],
                     status=status,
@@ -508,7 +799,9 @@ class GatewayService:
                     account_name=resolved.account_name,
                     http_status=stream.status_code,
                     duration_ms=int((time.monotonic() - started) * 1000),
-                    input_tokens=max(0, usage["prompt_tokens"] - int(usage.get("cached_tokens", 0))),
+                    input_tokens=max(
+                        0, usage["prompt_tokens"] - int(usage.get("cached_tokens", 0))
+                    ),
                     output_tokens=usage["completion_tokens"],
                     cached_tokens=usage.get("cached_tokens", 0),
                     reasoning_tokens=usage.get("reasoning_tokens", 0),
@@ -516,14 +809,19 @@ class GatewayService:
                     cost_usd=cost,
                     cost_currency=currency,
                     error=error_text,
+                    billable=1 if status == "ok" else 0,
                     ttft_ms=(
                         int((first_chunk_at - started) * 1000)
                         if first_chunk_at is not None
                         else None
                     ),
                     reasoning_effort=reasoning_effort,
+                    failure_class=failure_class,
+                    warnings=final_warnings or None,
+                    excluded=final_excluded or None,
                 )
                 if status == "ok":
+                    self._record_candidate_success(resolved)
                     self._record_session_usage(
                         correlation, resolved, usage, cost, currency
                     )
@@ -534,11 +832,15 @@ class GatewayService:
         if self.privacy is not None:
             body = self.privacy.restore_sse(body, scope=privacy_scope)
         if protocol != "openai-chat":
-            body = convert_chat_sse(
-                body,
-                protocol=protocol,
-                requested_model=requested_model,
-            )
+            try:
+                adapter_events = convert_chat_sse(
+                    body,
+                    protocol=protocol,
+                    requested_model=requested_model,
+                )
+            except Exception as error:  # pragma: no cover - generator creation
+                raise GatewayError(classify_failure(error), str(error)) from error
+            body = adapter_events
         return GatewayStream(status_code=stream.status_code, body=body)
 
     def list_requests(self, limit: int = 50) -> list[dict[str, Any]]:
@@ -574,16 +876,51 @@ def _usage_details(usage: dict[str, Any]) -> tuple[int, int]:
     return max(0, int(cached or 0)), max(0, int(reasoning or 0))
 
 
-def _attempt(resolved, error: Exception | None = None) -> dict[str, Any]:
+class _NoCandidate(RuntimeError):
+    def __init__(
+        self, message: str, excluded: list[dict[str, Any]], *, status_code: int = 400
+    ) -> None:
+        super().__init__(message)
+        self.excluded = excluded
+        self.status_code = status_code
+
+
+def _known_upstream_error(error: BaseException) -> bool:
+    if isinstance(error, (GatewayError, GatewayUpstreamError, httpx.HTTPError)):
+        return True
+    if isinstance(error, (asyncio.TimeoutError, TimeoutError, ConnectionError, OSError)):
+        return True
+    failure_class = getattr(error, "failure_class", None)
+    if isinstance(failure_class, str):
+        return True
+    return getattr(error, "status_code", None) is not None
+
+
+def last_class(attempts: list[dict[str, Any]]) -> str | None:
+    for item in reversed(attempts):
+        if item.get("status") == "error" and item.get("class"):
+            return str(item["class"])
+    return None
+
+
+def _attempt(
+    resolved,
+    error: Exception | None = None,
+    *,
+    failure_class: str | None = None,
+    duration_ms: int | None = None,
+) -> dict[str, Any]:
     attempt = {
         "account_id": resolved.account_id,
         "provider": resolved.provider,
         "account": resolved.account_name,
         "model": resolved.model_id,
         "status": "ok" if error is None else "error",
+        "class": failure_class if error is not None else None,
+        "duration_ms": duration_ms,
     }
     if error is not None:
-        attempt["error"] = str(error)
+        attempt["error"] = scrub_error_text(str(error))
         status = getattr(error, "status_code", None)
         if status is not None:
             attempt["status_code"] = status
@@ -591,26 +928,55 @@ def _attempt(resolved, error: Exception | None = None) -> dict[str, Any]:
 
 
 def _retryable(error: Exception) -> bool:
-    status = getattr(error, "status_code", None)
-    if status is None:
-        return True
-    return status in {401, 403, 408, 409, 425, 429} or status >= 500
+    return is_retryable(error)
 
 
-def _routing_trace(decision, attempts, selected, error=None) -> dict[str, Any]:
+def _requirements(canonical: dict[str, Any], reasoning_effort: str | None) -> dict[str, Any]:
+    estimated = 0
+    for message in canonical.get("messages", []):
+        estimated += len(json.dumps(message, ensure_ascii=False)) // 4
+    estimated += int(canonical.get("max_tokens") or 0)
+    requires_vision = False
+    for message in canonical.get("messages", []):
+        content = message.get("content")
+        if isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict) and part.get("type") in {"image_url", "image"}:
+                    requires_vision = True
+    return {
+        "estimated_tokens": estimated,
+        "requires_tools": bool(canonical.get("tools")),
+        "requires_vision": requires_vision,
+        "requires_thinking": bool(reasoning_effort),
+    }
+
+
+def _routing_trace(
+    decision,
+    attempts,
+    selected,
+    error=None,
+    excluded: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    failure_class = classify_failure(error) if error is not None else None
     if decision is None:
         return {
             "attempts": attempts,
             "selected_account": None,
-            "error": str(error) if error else None,
+            "error": scrub_error_text(str(error)) if error else None,
+            "error_class": failure_class,
+            "excluded": excluded or [],
         }
     trace = dict(decision.trace)
+    if excluded is not None:
+        trace["excluded"] = excluded
     trace.update(
         {
             "attempts": attempts,
             "selected_account": selected.account_name if selected else None,
             "selected_model": selected.model_id if selected else None,
-            "error": str(error) if error else None,
+            "error": scrub_error_text(str(error)) if error else None,
+            "error_class": failure_class,
         }
     )
     return trace

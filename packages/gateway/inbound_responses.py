@@ -62,6 +62,23 @@ def responses_request_to_chat(payload: dict[str, Any]) -> dict[str, Any]:
                     }
                 )
                 continue
+            if item_type == "reasoning":
+                if pending_message is None:
+                    pending_message = {"role": "assistant", "content": None}
+                summary = item.get("summary") or item.get("content") or []
+                if isinstance(summary, str):
+                    reasoning = summary
+                else:
+                    reasoning = "".join(
+                        part.get("text", "")
+                        for part in summary
+                        if isinstance(part, dict)
+                    )
+                if reasoning:
+                    pending_message["reasoning_content"] = (
+                        str(pending_message.get("reasoning_content") or "") + reasoning
+                    )
+                continue
             role = item.get("role", "user")
             content = _responses_content(item.get("content"))
             if role == "assistant":
@@ -128,6 +145,15 @@ def chat_request_to_responses(payload: dict[str, Any]) -> dict[str, Any]:
                 ],
             }
         )
+        if message.get("reasoning_content"):
+            input_items.append(
+                {
+                    "type": "reasoning",
+                    "summary": [
+                        {"type": "summary_text", "text": message["reasoning_content"]}
+                    ],
+                }
+            )
         for call in message.get("tool_calls", []):
             input_items.append(
                 {
@@ -159,6 +185,8 @@ def chat_request_to_responses(payload: dict[str, Any]) -> dict[str, Any]:
             }
             for tool in payload["tools"]
         ]
+    if payload.get("reasoning_effort"):
+        translated["reasoning"] = {"effort": payload["reasoning_effort"]}
     return translated
 
 
@@ -293,6 +321,8 @@ class ResponsesStreamAdapter:
         self.tool_items: dict[int, dict[str, Any]] = {}
         self.output: list[dict[str, Any]] = []
         self.usage: dict[str, Any] | None = None
+        self.reasoning_item: dict[str, Any] | None = None
+        self.reasoning_parts: list[str] = []
 
     def start(self) -> list[dict[str, Any]]:
         if self.started:
@@ -307,6 +337,31 @@ class ResponsesStreamAdapter:
         if chunk.get("usage"):
             self.usage = chunk["usage"]
 
+        reasoning = delta.get("reasoning_content")
+        if reasoning:
+            if self.reasoning_item is None:
+                self.reasoning_item = {
+                    "id": f"rs_{uuid.uuid4().hex[:12]}",
+                    "type": "reasoning",
+                    "summary": [{"type": "summary_text", "text": ""}],
+                }
+                self.output.append(self.reasoning_item)
+                events.append(
+                    self._event(
+                        "response.output_item.added",
+                        output_index=self.output.index(self.reasoning_item),
+                        item=self.reasoning_item,
+                    )
+                )
+            self.reasoning_parts.append(str(reasoning))
+            events.append(
+                self._event(
+                    "response.reasoning_summary_text.delta",
+                    item_id=self.reasoning_item["id"],
+                    output_index=self.output.index(self.reasoning_item),
+                    delta=str(reasoning),
+                )
+            )
         content = delta.get("content")
         if content:
             if self.text_item is None:
@@ -385,6 +440,16 @@ class ResponsesStreamAdapter:
 
     def finish(self, finish_reason: str | None) -> list[dict[str, Any]]:
         events = self.start()
+        if self.reasoning_item is not None:
+            text = "".join(self.reasoning_parts)
+            self.reasoning_item["summary"] = [{"type": "summary_text", "text": text}]
+            events.append(
+                self._event(
+                    "response.output_item.done",
+                    output_index=self.output.index(self.reasoning_item),
+                    item=self.reasoning_item,
+                )
+            )
         if self.text_item is not None:
             index = self.output.index(self.text_item)
             text = "".join(self.text_parts)

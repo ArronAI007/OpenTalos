@@ -14,6 +14,7 @@ import {
   type ModelDescriptor,
   type RoutingGroup,
   type RoutingMode,
+  type RoutingPreference,
 } from "@/lib/model-control-api";
 import {
   EmptyState,
@@ -23,6 +24,13 @@ import { LayoutGridIcon, TrashIcon } from "@/components/ui/icons";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
 
 const MODES: RoutingMode[] = ["order", "rotate", "usage", "smart", "pace", "weight"];
+const PREFERENCES: RoutingPreference[] = ["none", "free", "cheapest", "fastest"];
+const PREFERENCE_LABELS: Record<RoutingPreference, string> = {
+  none: "无偏好",
+  free: "优先免费",
+  cheapest: "优先最便宜",
+  fastest: "优先最快",
+};
 
 const MODE_LABELS: Record<RoutingMode, string> = {
   order: "顺序故障转移",
@@ -38,6 +46,7 @@ export default function RoutingGroupsPage() {
   const [models, setModels] = useState<ModelDescriptor[]>([]);
   const [name, setName] = useState("");
   const [mode, setMode] = useState<RoutingMode>("order");
+  const [preference, setPreference] = useState<RoutingPreference>("none");
   const [targets, setTargets] = useState("");
   const [sticky, setSticky] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -82,6 +91,7 @@ export default function RoutingGroupsPage() {
         mode,
         members,
         sticky,
+        preference,
       });
       setGroups((current) => [created, ...(current ?? [])]);
       setName("");
@@ -98,6 +108,24 @@ export default function RoutingGroupsPage() {
     setError(null);
     try {
       const updated = await updateRoutingGroup(group.id, { mode: nextMode });
+      setGroups((current) =>
+        current?.map((item) => (item.id === group.id ? updated : item)) ?? []
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "更新路由组失败");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const changePreference = async (
+    group: RoutingGroup,
+    next: RoutingPreference
+  ) => {
+    setBusyId(group.id);
+    setError(null);
+    try {
+      const updated = await updateRoutingGroup(group.id, { preference: next });
       setGroups((current) =>
         current?.map((item) => (item.id === group.id ? updated : item)) ?? []
       );
@@ -172,6 +200,18 @@ export default function RoutingGroupsPage() {
             />
             会话粘性
           </label>
+          <select
+            value={preference}
+            onChange={(event) => setPreference(event.target.value as RoutingPreference)}
+            className="rounded-lg border border-border px-3 py-1.5 text-sm"
+            aria-label="候选偏好"
+          >
+            {PREFERENCES.map((value) => (
+              <option key={value} value={value}>
+                {PREFERENCE_LABELS[value]}
+              </option>
+            ))}
+          </select>
           <textarea
             value={targets}
             onChange={(event) => setTargets(event.target.value)}
@@ -228,6 +268,24 @@ export default function RoutingGroupsPage() {
                   group/{group.name}
                 </code>
                 <span className="flex-1" />
+                <select
+                  aria-label="候选偏好"
+                  value={group.preference ?? "none"}
+                  onChange={(event) =>
+                    void changePreference(
+                      group,
+                      event.target.value as RoutingPreference
+                    )
+                  }
+                  disabled={busyId === group.id}
+                  className="rounded-lg border border-border px-2 py-1 text-xs"
+                >
+                  {PREFERENCES.map((value) => (
+                    <option key={value} value={value}>
+                      {PREFERENCE_LABELS[value]}
+                    </option>
+                  ))}
+                </select>
                 <select
                   value={group.mode}
                   onChange={(event) =>

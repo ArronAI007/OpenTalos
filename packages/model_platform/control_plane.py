@@ -142,6 +142,7 @@ CREATE TABLE IF NOT EXISTS routing_session_bindings (
 """
 
 _ROUTING_MODES = {"order", "rotate", "usage", "smart", "pace", "weight"}
+_GROUP_PREFERENCES = {"none", "free", "cheapest", "fastest"}
 _DEFAULT_MODEL_KEYS = {
     "chat": "default_chat_model",
     "embedding": "default_embedding_model",
@@ -158,6 +159,20 @@ class ControlPlaneStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.executescript(_SCHEMA)
+            model_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(control_models)")
+            }
+            if "supports_vision" not in model_columns:
+                connection.execute(
+                    "ALTER TABLE control_models ADD COLUMN supports_vision INTEGER NOT NULL DEFAULT 0"
+                )
+            group_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(routing_groups)")
+            }
+            if "preference" not in group_columns:
+                connection.execute(
+                    "ALTER TABLE routing_groups ADD COLUMN preference TEXT NOT NULL DEFAULT 'none'"
+                )
             alert_columns = {
                 row["name"]
                 for row in connection.execute("PRAGMA table_info(usage_alert_settings)")
@@ -486,7 +501,8 @@ class ControlPlaneStore:
             rows = connection.execute(
                 "SELECT a.id AS account_id, a.provider, a.name AS account_name,"
                 " a.backend, a.base_url, a.api_key, a.proxy_url,"
-                " m.model_id, m.protocol, m.context_window"
+                " m.model_id, m.protocol, m.context_window,"
+                " m.supports_tools, m.supports_thinking, m.supports_vision"
                 " FROM control_provider_accounts a"
                 " JOIN control_models m ON m.account_id = a.id"
                 " WHERE a.enabled = 1"
@@ -713,16 +729,19 @@ class ControlPlaneStore:
         members: list[dict[str, Any]],
         sticky: bool = True,
         intent_model: str | None = None,
+        preference: str = "none",
     ) -> dict[str, Any]:
         self._validate_routing_group(name, mode, members)
+        if preference not in _GROUP_PREFERENCES:
+            raise ControlPlaneValidationError(f"unsupported preference: {preference}")
         group_id = uuid.uuid4().hex
         now = _now()
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO routing_groups"
-                " (id, name, mode, sticky, intent_model, created_at, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (group_id, name.strip(), mode, int(sticky), intent_model, now, now),
+                " (id, name, mode, sticky, intent_model, preference, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (group_id, name.strip(), mode, int(sticky), intent_model, preference, now, now),
             )
             self._replace_group_members(connection, group_id, members)
         group = self.get_routing_group(name.strip())
@@ -738,18 +757,23 @@ class ControlPlaneStore:
         members: list[dict[str, Any]] | None = None,
         sticky: bool | None = None,
         intent_model: str | None = None,
+        preference: str | None = None,
     ) -> dict[str, Any] | None:
         group = self.get_routing_group(group_id_or_name)
         if group is None:
             return None
         next_mode = mode or group["mode"]
         next_members = members or group["members"]
+        next_preference = preference or group.get("preference", "none")
+        if next_preference not in _GROUP_PREFERENCES:
+            raise ControlPlaneValidationError(f"unsupported preference: {next_preference}")
         self._validate_routing_group(group["name"], next_mode, next_members)
-        fields = ["mode = ?", "sticky = ?", "intent_model = ?", "updated_at = ?"]
+        fields = ["mode = ?", "sticky = ?", "intent_model = ?", "preference = ?", "updated_at = ?"]
         values: list[Any] = [
             next_mode,
             int(group["sticky"] if sticky is None else sticky),
             group["intent_model"] if intent_model is None else intent_model,
+            next_preference,
             _now(),
             group["id"],
         ]
@@ -786,6 +810,7 @@ class ControlPlaneStore:
             "name": row["name"],
             "mode": row["mode"],
             "sticky": bool(row["sticky"]),
+            "preference": row["preference"] if "preference" in row.keys() else "none",
             "intent_model": row["intent_model"],
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
@@ -1206,6 +1231,7 @@ def _model_row(row: sqlite3.Row) -> dict[str, Any]:
         "context_window": row["context_window"],
         "supports_tools": bool(row["supports_tools"]),
         "supports_thinking": bool(row["supports_thinking"]),
+        "supports_vision": bool(row["supports_vision"]) if "supports_vision" in row.keys() else False,
         "source": row["source"],
         "fetched_at": row["fetched_at"],
     }

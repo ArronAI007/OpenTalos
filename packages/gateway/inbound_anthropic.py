@@ -22,13 +22,15 @@ def anthropic_request_to_chat(payload: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(blocks, list):
             continue
         text_parts: list[str] = []
+        thinking_parts: list[str] = []
         tool_calls: list[dict[str, Any]] = []
+        tool_results: list[dict[str, Any]] = []
         for block in blocks:
             block_type = block.get("type")
             if block_type == "text":
                 text_parts.append(block.get("text", ""))
             elif block_type == "thinking":
-                text_parts.append(block.get("thinking", ""))
+                thinking_parts.append(block.get("thinking", ""))
             elif block_type == "tool_use":
                 tool_calls.append(
                     {
@@ -41,16 +43,20 @@ def anthropic_request_to_chat(payload: dict[str, Any]) -> dict[str, Any]:
                     }
                 )
             elif block_type == "tool_result":
-                messages.append(
+                tool_results.append(
                     {
                         "role": "tool",
                         "tool_call_id": block.get("tool_use_id", ""),
                         "content": _text(block.get("content")),
+                        "is_error": bool(block.get("is_error")),
                     }
                 )
         content = "".join(text_parts) or None
-        if content is not None or tool_calls:
+        messages.extend(tool_results)
+        if content is not None or tool_calls or thinking_parts:
             translated: dict[str, Any] = {"role": role, "content": content}
+            if thinking_parts and role == "assistant":
+                translated["reasoning_content"] = "".join(thinking_parts)
             if tool_calls:
                 translated["tool_calls"] = tool_calls
             messages.append(translated)
@@ -123,7 +129,11 @@ class AnthropicInboundStreamAdapter:
         self.requested_model = requested_model
         self.message_id = f"msg_{uuid.uuid4().hex[:12]}"
         self.started = False
-        self.block_started = False
+        self.next_index = 0
+        self.text_index: int | None = None
+        self.thinking_index: int | None = None
+        self.tool_indices: dict[int, int] = {}
+        self.open_blocks: set[int] = set()
         self.input_tokens = 0
         self.output_tokens = 0
 
@@ -149,40 +159,41 @@ class AnthropicInboundStreamAdapter:
             )
         ]
 
+    def _start_block(self, events: list[dict[str, Any]], content_block: dict[str, Any]) -> int:
+        index = self.next_index
+        self.next_index += 1
+        self.open_blocks.add(index)
+        events.append(
+            (
+                "content_block_start",
+                {
+                    "type": "content_block_start",
+                    "index": index,
+                    "content_block": content_block,
+                },
+            )
+        )
+        return index
+
     def feed(self, chunk: dict[str, Any]) -> list[dict[str, Any]]:
         events = self.start()
+        usage = chunk.get("usage") or {}
+        if usage:
+            self.input_tokens = int(usage.get("prompt_tokens") or self.input_tokens)
+            self.output_tokens = int(usage.get("completion_tokens") or self.output_tokens)
         choice = (chunk.get("choices") or [{}])[0]
-        delta = choice.get("delta", {})
-        if delta.get("content"):
-            if not self.block_started:
-                self.block_started = True
-                events.append(
-                    (
-                        "content_block_start",
-                        {
-                            "type": "content_block_start",
-                            "index": 0,
-                            "content_block": {"type": "text", "text": ""},
-                        },
-                    )
-                )
-            events.append(
-                (
-                    "content_block_delta",
-                    {
-                        "type": "content_block_delta",
-                        "index": 0,
-                        "delta": {"type": "text_delta", "text": delta["content"]},
-                    },
-                )
-            )
+        delta = choice.get("delta", {}) or {}
         if delta.get("reasoning_content"):
+            if self.thinking_index is None:
+                self.thinking_index = self._start_block(
+                    events, {"type": "thinking", "thinking": ""}
+                )
             events.append(
                 (
                     "content_block_delta",
                     {
                         "type": "content_block_delta",
-                        "index": 0,
+                        "index": self.thinking_index,
                         "delta": {
                             "type": "thinking_delta",
                             "thinking": delta["reasoning_content"],
@@ -190,17 +201,71 @@ class AnthropicInboundStreamAdapter:
                     },
                 )
             )
+        if delta.get("content"):
+            if self.text_index is None:
+                self.text_index = self._start_block(events, {"type": "text", "text": ""})
+            events.append(
+                (
+                    "content_block_delta",
+                    {
+                        "type": "content_block_delta",
+                        "index": self.text_index,
+                        "delta": {"type": "text_delta", "text": delta["content"]},
+                    },
+                )
+            )
+        for call in delta.get("tool_calls") or []:
+            call_index = int(call.get("index", 0))
+            function = call.get("function") or {}
+            block_index = self.tool_indices.get(call_index)
+            if block_index is None:
+                block_index = self._start_block(
+                    events,
+                    {
+                        "type": "tool_use",
+                        "id": call.get("id") or f"toolu_{uuid.uuid4().hex[:12]}",
+                        "name": function.get("name", ""),
+                        "input": {},
+                    },
+                )
+                self.tool_indices[call_index] = block_index
+            arguments = function.get("arguments") or ""
+            if arguments:
+                events.append(
+                    (
+                        "content_block_delta",
+                        {
+                            "type": "content_block_delta",
+                            "index": block_index,
+                            "delta": {
+                                "type": "input_json_delta",
+                                "partial_json": arguments,
+                            },
+                        },
+                    )
+                )
         return events
 
     def finish(self, finish_reason: str | None) -> list[dict[str, Any]]:
         events = self.start()
+        for index in sorted(self.open_blocks):
+            events.append(
+                (
+                    "content_block_stop",
+                    {"type": "content_block_stop", "index": index},
+                )
+            )
+        self.open_blocks.clear()
         events.append(
             (
                 "message_delta",
                 {
                     "type": "message_delta",
                     "delta": {"stop_reason": _anthropic_stop_reason(finish_reason)},
-                    "usage": {"output_tokens": self.output_tokens},
+                    "usage": {
+                        "input_tokens": self.input_tokens,
+                        "output_tokens": self.output_tokens,
+                    },
                 },
             )
         )

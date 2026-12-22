@@ -98,6 +98,7 @@ export interface ControlPlaneProfile {
 }
 
 export type RoutingMode = "order" | "rotate" | "usage" | "smart" | "pace" | "weight";
+export type RoutingPreference = "none" | "free" | "cheapest" | "fastest";
 
 export interface RoutingGroupMember {
   target: string;
@@ -110,6 +111,7 @@ export interface RoutingGroup {
   name: string;
   mode: RoutingMode;
   sticky: boolean;
+  preference?: RoutingPreference;
   intent_model: string | null;
   created_at: string;
   updated_at: string;
@@ -389,6 +391,7 @@ export async function createRoutingGroup(input: {
   mode: RoutingMode;
   members: Array<{ target: string; weight: number }>;
   sticky: boolean;
+  preference?: RoutingPreference;
 }): Promise<RoutingGroup> {
   return fetchJson<RoutingGroup>(`${API_URL}/api/model-control/routing-groups`, {
     method: "POST",
@@ -404,6 +407,7 @@ export async function updateRoutingGroup(
     members?: Array<{ target: string; weight: number }>;
     sticky?: boolean;
     intent_model?: string | null;
+    preference?: RoutingPreference;
   }
 ): Promise<RoutingGroup> {
   return fetchJson<RoutingGroup>(

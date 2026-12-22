@@ -73,6 +73,11 @@ const DEFAULTS = {
   sync_s3_prefix: "opentalos/",
   sync_github_repo: "",
   sync_github_path: "backups/",
+  gateway_max_failover_attempts: 3,
+  gateway_candidate_failure_threshold: 3,
+  gateway_candidate_cooldown_seconds: 60,
+  desktop_restart_limit: 3,
+  desktop_restart_window_seconds: 300,
 } as const;
 
 describe("settings contract", () => {
@@ -91,6 +96,9 @@ describe("settings contract", () => {
     expect(isAppSettings(DEFAULTS)).toBe(true);
     expect(isAppSettings({ ...DEFAULTS, sync_provider: "ftp" })).toBe(false);
     expect(isAppSettings({ ...DEFAULTS, backup_interval_hours: 0 })).toBe(false);
+    expect(isAppSettings({ ...DEFAULTS, gateway_max_failover_attempts: 0 })).toBe(false);
+    expect(isAppSettings({ ...DEFAULTS, gateway_max_failover_attempts: 11 })).toBe(false);
+    expect(isAppSettings({ ...DEFAULTS, desktop_restart_window_seconds: 29 })).toBe(false);
   });
 
   test("groups cover every key exactly once", () => {

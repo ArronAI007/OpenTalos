@@ -16,7 +16,12 @@ export const SETTINGS_KEYS = [
   "contrast",
   "day_start",
   "disabled_models",
+  "desktop_restart_limit",
+  "desktop_restart_window_seconds",
   "dock_visible",
+  "gateway_candidate_cooldown_seconds",
+  "gateway_candidate_failure_threshold",
+  "gateway_max_failover_attempts",
   "gpu_rendering",
   "image_model",
   "in_uncached",
@@ -141,6 +146,11 @@ export interface AppSettings {
   sync_s3_prefix: string;
   sync_github_repo: string;
   sync_github_path: string;
+  gateway_max_failover_attempts: number;
+  gateway_candidate_failure_threshold: number;
+  gateway_candidate_cooldown_seconds: number;
+  desktop_restart_limit: number;
+  desktop_restart_window_seconds: number;
 }
 
 /** Mirrors `DEFAULT_SETTINGS` in app_settings.py; used before the API answers. */
@@ -211,6 +221,11 @@ export const SETTINGS_DEFAULTS: AppSettings = {
   sync_s3_prefix: "opentalos/",
   sync_github_repo: "",
   sync_github_path: "backups/",
+  gateway_max_failover_attempts: 3,
+  gateway_candidate_failure_threshold: 3,
+  gateway_candidate_cooldown_seconds: 60,
+  desktop_restart_limit: 3,
+  desktop_restart_window_seconds: 300,
 };
 
 export type AppSettingsPatch = Partial<AppSettings>;
@@ -237,6 +252,11 @@ const INT_RANGES: { [K in keyof AppSettings]?: readonly [number, number] } = {
   quota_refresh_minutes: [1, 1440],
   day_start: [0, 6],
   backup_interval_hours: [1, 720],
+  gateway_max_failover_attempts: [1, 10],
+  gateway_candidate_failure_threshold: [1, 20],
+  gateway_candidate_cooldown_seconds: [1, 3600],
+  desktop_restart_limit: [1, 10],
+  desktop_restart_window_seconds: [30, 3600],
 };
 
 /** Keep known keys with the right primitive type and drop everything else. */

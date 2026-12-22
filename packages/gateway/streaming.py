@@ -9,6 +9,7 @@ from typing import Any
 from gateway.inbound_anthropic import AnthropicInboundStreamAdapter
 from gateway.inbound_gemini import GeminiInboundStreamAdapter
 from gateway.inbound_responses import ResponsesStreamAdapter
+from gateway.upstream import GatewayUpstreamError
 
 
 async def convert_chat_sse(
@@ -82,10 +83,19 @@ async def _openai_events(source: AsyncIterator[str]) -> AsyncIterator[dict[str, 
                 continue
             try:
                 event = json.loads(raw)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(event, dict):
-                yield event
+            except json.JSONDecodeError as error:
+                raise GatewayUpstreamError(
+                    502,
+                    "upstream sent malformed SSE data",
+                    failure_class="upstream_malformed",
+                ) from error
+            if not isinstance(event, dict):
+                raise GatewayUpstreamError(
+                    502,
+                    "upstream sent a non-object SSE event",
+                    failure_class="upstream_malformed",
+                )
+            yield event
 
 
 def _responses_sse(event: dict[str, Any]) -> str:

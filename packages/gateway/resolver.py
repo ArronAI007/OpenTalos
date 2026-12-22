@@ -25,6 +25,9 @@ class ResolvedModel:
     model_id: str
     protocol: str
     context_window: int | None = None
+    supports_tools: bool = True
+    supports_thinking: bool = False
+    supports_vision: bool = False
 
 
 class ModelResolver:
@@ -85,7 +88,18 @@ class ModelResolver:
 
         if "/" in requested:
             provider, model_id = requested.split("/", 1)
-            provider_accounts = [row for row in records if row["provider"] == provider]
+            if any(
+                fnmatch(model_id, pattern) or fnmatch(f"{provider}/{model_id}", pattern)
+                for pattern in patterns
+            ):
+                raise ModelResolutionError(
+                    f"no enabled account can serve model {requested!r}"
+                )
+            provider_accounts = (
+                [row for row in records if row["provider"] == provider]
+                if requested.count("/") == 1
+                else []
+            )
             if provider_accounts:
                 return [
                     ResolvedModel(
@@ -99,6 +113,9 @@ class ModelResolver:
                         model_id=model_id,
                         protocol=chosen["protocol"],
                         context_window=chosen.get("context_window"),
+                        supports_tools=bool(chosen.get("supports_tools", 1)),
+                        supports_thinking=bool(chosen.get("supports_thinking", 0)),
+                        supports_vision=bool(chosen.get("supports_vision", 0)),
                     )
                     for chosen in provider_accounts
                 ]
@@ -121,4 +138,7 @@ def _resolved(row: dict, default_proxy: str | None = None) -> ResolvedModel:
         model_id=row["model_id"],
         protocol=row["protocol"],
         context_window=row.get("context_window"),
+        supports_tools=bool(row.get("supports_tools", 1)),
+        supports_thinking=bool(row.get("supports_thinking", 0)),
+        supports_vision=bool(row.get("supports_vision", 0)),
     )

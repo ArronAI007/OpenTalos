@@ -195,10 +195,21 @@ def main(argv: list[str] | None = None) -> int:
     # WebKitGTK only reads GPU flags before the web process starts.
     os.environ.update(platform_actions.web_environment(startup_settings))
 
-    supervisor = None if args.no_services else ServiceSupervisor(config)
+    supervisor = (
+        None
+        if args.no_services
+        else ServiceSupervisor(
+            config,
+            restart_limit=int(startup_settings.get("desktop_restart_limit") or 3),
+            restart_window_seconds=int(
+                startup_settings.get("desktop_restart_window_seconds") or 300
+            ),
+        )
+    )
     if supervisor is not None:
         try:
             supervisor.start()
+            supervisor.start_monitor()
         except Exception as error:
             print(f"OpenTalos startup error: {error}", file=sys.stderr)
             supervisor.stop()

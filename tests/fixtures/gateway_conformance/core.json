@@ -1,0 +1,57 @@
+{
+  "schema": "opentalos-gateway-conformance-v1",
+  "cases": [
+    {
+      "name": "text_stream_usage",
+      "canonical_response": {
+        "id": "chatcmpl-case1",
+        "object": "chat.completion",
+        "created": 1,
+        "model": "gpt-4o",
+        "choices": [
+          {
+            "index": 0,
+            "message": {"role": "assistant", "content": "hello world"},
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7}
+      },
+      "expect": {"text": "hello world", "usage": {"prompt_tokens": 5, "completion_tokens": 2}},
+      "inbound_requests": {
+        "openai-chat": {"model": "gpt-4o", "messages": [{"role": "user", "content": "hi"}]},
+        "anthropic-messages": {"model": "claude", "max_tokens": 64, "messages": [{"role": "user", "content": "hi"}]},
+        "openai-responses": {"model": "gpt-4o", "input": [{"role": "user", "content": [{"type": "input_text", "text": "hi"}]}]},
+        "gemini": {"model": "gemini", "contents": [{"role": "user", "parts": [{"text": "hi"}]}]}
+      }
+    },
+    {
+      "name": "tool_and_reasoning",
+      "canonical_response": {
+        "id": "chatcmpl-case2",
+        "object": "chat.completion",
+        "created": 1,
+        "model": "gpt-4o",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "calling tools",
+              "reasoning_content": "thinking carefully",
+              "tool_calls": [
+                {"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": "{\"q\":\"a\"}"}}
+              ]
+            },
+            "finish_reason": "tool_calls"
+          }
+        ],
+        "usage": {"prompt_tokens": 8, "completion_tokens": 4, "total_tokens": 12}
+      },
+      "expect": {"text": "calling tools", "reasoning": "thinking carefully", "tool": {"id": "call_1", "name": "lookup", "arguments": "{\"q\":\"a\"}"}},
+      "canonical_tools": [
+        {"type": "function", "function": {"name": "lookup", "description": "look up", "parameters": {"type": "object", "properties": {"q": {"type": "string"}}}}}
+      ]
+    }
+  ]
+}

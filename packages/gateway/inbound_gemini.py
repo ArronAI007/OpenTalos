@@ -19,16 +19,20 @@ def gemini_request_to_chat(
     for content in payload.get("contents", []):
         role = "assistant" if content.get("role") == "model" else "user"
         text_parts: list[str] = []
+        thinking_parts: list[str] = []
         tool_calls: list[dict[str, Any]] = []
         tool_results: list[dict[str, Any]] = []
         for part in content.get("parts", []):
             if "text" in part:
-                text_parts.append(part["text"])
+                if part.get("thought"):
+                    thinking_parts.append(part["text"])
+                else:
+                    text_parts.append(part["text"])
             if "functionCall" in part:
                 call = part["functionCall"]
                 tool_calls.append(
                     {
-                        "id": f"call_{uuid.uuid4().hex[:10]}",
+                        "id": call.get("id") or f"call_{uuid.uuid4().hex[:10]}",
                         "type": "function",
                         "function": {
                             "name": call.get("name", ""),
@@ -38,18 +42,27 @@ def gemini_request_to_chat(
                 )
             if "functionResponse" in part:
                 result = part["functionResponse"]
+                response = result.get("response", {})
+                content_text = (
+                    response.get("content")
+                    if isinstance(response, dict) and "content" in response
+                    else json.dumps(response)
+                )
                 tool_results.append(
                     {
                         "role": "tool",
                         "tool_call_id": result.get("id", result.get("name", "")),
-                        "content": json.dumps(result.get("response", {})),
+                        "content": str(content_text),
+                        "is_error": bool(isinstance(response, dict) and response.get("error")),
                     }
                 )
-        if text_parts or tool_calls:
+        if text_parts or tool_calls or thinking_parts:
             message: dict[str, Any] = {
                 "role": role,
                 "content": "".join(text_parts) or None,
             }
+            if thinking_parts:
+                message["reasoning_content"] = "".join(thinking_parts)
             if tool_calls:
                 message["tool_calls"] = tool_calls
             messages.append(message)
@@ -96,14 +109,18 @@ def chat_request_to_gemini(payload: dict[str, Any]) -> dict[str, Any]:
             system_parts.append(_content_text(message.get("content")))
             continue
         if role == "tool":
+            response_payload: dict[str, Any] = {"content": message.get("content", "")}
+            if message.get("is_error"):
+                response_payload["error"] = True
             contents.append(
                 {
                     "role": "user",
                     "parts": [
                         {
                             "functionResponse": {
-                                "name": message.get("tool_call_id", ""),
-                                "response": {"content": message.get("content", "")},
+                                "id": message.get("tool_call_id", ""),
+                                "name": message.get("name") or message.get("tool_call_id", ""),
+                                "response": response_payload,
                             }
                         }
                     ],
@@ -111,6 +128,8 @@ def chat_request_to_gemini(payload: dict[str, Any]) -> dict[str, Any]:
             )
             continue
         parts: list[dict[str, Any]] = []
+        if message.get("reasoning_content"):
+            parts.append({"text": message["reasoning_content"], "thought": True})
         text = _content_text(message.get("content"))
         if text:
             parts.append({"text": text})
@@ -122,6 +141,7 @@ def chat_request_to_gemini(payload: dict[str, Any]) -> dict[str, Any]:
             parts.append(
                 {
                     "functionCall": {
+                        "id": call.get("id") or "",
                         "name": call.get("function", {}).get("name", ""),
                         "args": arguments,
                     }
@@ -148,6 +168,15 @@ def chat_request_to_gemini(payload: dict[str, Any]) -> dict[str, Any]:
             generation[target] = payload[source]
     if generation:
         translated["generationConfig"] = generation
+    effort = payload.get("reasoning_effort")
+    if effort:
+        budgets = {"low": 1024, "medium": 4096, "high": 8192}
+        budget = budgets.get(str(effort).lower())
+        if budget is not None:
+            translated["generationConfig"] = {
+                **translated.get("generationConfig", {}),
+                "thinkingConfig": {"thinkingBudget": budget, "includeThoughts": True},
+            }
     if payload.get("tools"):
         translated["tools"] = [
             {
@@ -171,6 +200,8 @@ def chat_response_to_gemini(
     choice = (payload.get("choices") or [{}])[0]
     message = choice.get("message", {})
     parts: list[dict[str, Any]] = []
+    if message.get("reasoning_content"):
+        parts.append({"text": message["reasoning_content"], "thought": True})
     if message.get("content") is not None:
         parts.append({"text": message["content"]})
     for call in message.get("tool_calls", []):
@@ -181,6 +212,7 @@ def chat_response_to_gemini(
         parts.append(
             {
                 "functionCall": {
+                    "id": call.get("id") or "",
                     "name": call.get("function", {}).get("name", ""),
                     "args": arguments,
                 }
@@ -209,38 +241,82 @@ def chat_response_to_gemini(
 class GeminiInboundStreamAdapter:
     def __init__(self, requested_model: str) -> None:
         self.requested_model = requested_model
+        self.usage: dict[str, int] = {}
+        self.finish_reason: str | None = None
+        self.saw_chunk = False
 
     def feed(self, chunk: dict[str, Any]) -> list[dict[str, Any]]:
+        self.saw_chunk = True
         choice = (chunk.get("choices") or [{}])[0]
-        delta = choice.get("delta", {})
+        delta = choice.get("delta", {}) or {}
+        if choice.get("finish_reason"):
+            self.finish_reason = choice.get("finish_reason")
+        usage = chunk.get("usage") or {}
+        if usage:
+            self.usage = {
+                "promptTokenCount": int(
+                    usage.get("prompt_tokens")
+                    or (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+                    or self.usage.get("promptTokenCount", 0)
+                ),
+                "candidatesTokenCount": int(
+                    usage.get("completion_tokens")
+                    or self.usage.get("candidatesTokenCount", 0)
+                ),
+                "totalTokenCount": int(
+                    usage.get("total_tokens") or self.usage.get("totalTokenCount", 0)
+                ),
+            }
         parts: list[dict[str, Any]] = []
+        if delta.get("reasoning_content"):
+            parts.append({"text": delta["reasoning_content"], "thought": True})
         if delta.get("content"):
             parts.append({"text": delta["content"]})
-        return [
-            {
-                "candidates": [
+        for call in delta.get("tool_calls") or []:
+            function = call.get("function") or {}
+            try:
+                arguments = json.loads(function.get("arguments") or "{}") if function.get("arguments") else {}
+            except json.JSONDecodeError:
+                arguments = {}
+            if call.get("id") or function.get("name"):
+                parts.append(
                     {
-                        "content": {"role": "model", "parts": parts},
-                        "index": 0,
+                        "functionCall": {
+                            "id": call.get("id") or "",
+                            "name": function.get("name", ""),
+                            "args": arguments,
+                        }
                     }
-                ],
-                "modelVersion": self.requested_model,
-            }
-        ] if parts else []
+                )
+        if not parts:
+            return []
+        payload: dict[str, Any] = {
+            "candidates": [
+                {
+                    "content": {"role": "model", "parts": parts},
+                    "index": 0,
+                }
+            ],
+            "modelVersion": self.requested_model,
+        }
+        if self.usage:
+            payload["usageMetadata"] = self.usage
+        return [payload]
 
     def finish(self, finish_reason: str | None) -> list[dict[str, Any]]:
-        return [
-            {
-                "candidates": [
-                    {
-                        "content": {"role": "model", "parts": []},
-                        "finishReason": _gemini_finish_reason(finish_reason),
-                        "index": 0,
-                    }
-                ],
-                "modelVersion": self.requested_model,
-            }
-        ]
+        payload: dict[str, Any] = {
+            "candidates": [
+                {
+                    "content": {"role": "model", "parts": []},
+                    "finishReason": _gemini_finish_reason(finish_reason or self.finish_reason),
+                    "index": 0,
+                }
+            ],
+            "modelVersion": self.requested_model,
+        }
+        if self.usage:
+            payload["usageMetadata"] = self.usage
+        return [payload]
 
 
 def _gemini_text(parts: list[dict[str, Any]]) -> str:
@@ -259,15 +335,19 @@ def gemini_response_to_chat(payload: dict[str, Any], requested_model: str) -> di
     candidate = (payload.get("candidates") or [{}])[0]
     parts = candidate.get("content", {}).get("parts", [])
     text_parts: list[str] = []
+    thinking_parts: list[str] = []
     tool_calls: list[dict[str, Any]] = []
     for part in parts:
         if "text" in part:
-            text_parts.append(part["text"])
+            if part.get("thought"):
+                thinking_parts.append(part["text"])
+            else:
+                text_parts.append(part["text"])
         if "functionCall" in part:
             call = part["functionCall"]
             tool_calls.append(
                 {
-                    "id": f"call_{uuid.uuid4().hex[:10]}",
+                    "id": call.get("id") or f"call_{uuid.uuid4().hex[:10]}",
                     "type": "function",
                     "function": {
                         "name": call.get("name", ""),
@@ -279,6 +359,8 @@ def gemini_response_to_chat(payload: dict[str, Any], requested_model: str) -> di
         "role": "assistant",
         "content": "".join(text_parts) or None,
     }
+    if thinking_parts:
+        message["reasoning_content"] = "".join(thinking_parts)
     if tool_calls:
         message["tool_calls"] = tool_calls
     usage = payload.get("usageMetadata", {})
@@ -308,9 +390,16 @@ def gemini_stream_to_chat(payload: dict[str, Any], requested_model: str) -> dict
     candidate = (payload.get("candidates") or [{}])[0]
     parts = candidate.get("content", {}).get("parts", [])
     delta: dict[str, Any] = {}
-    text = "".join(part.get("text", "") for part in parts if "text" in part)
+    text = "".join(
+        part.get("text", "") for part in parts if "text" in part and not part.get("thought")
+    )
     if text:
         delta["content"] = text
+    thinking = "".join(
+        part.get("text", "") for part in parts if "text" in part and part.get("thought")
+    )
+    if thinking:
+        delta["reasoning_content"] = thinking
     tool_calls = []
     for part in parts:
         if "functionCall" in part:
@@ -318,7 +407,7 @@ def gemini_stream_to_chat(payload: dict[str, Any], requested_model: str) -> dict
             tool_calls.append(
                 {
                     "index": len(tool_calls),
-                    "id": f"call_{uuid.uuid4().hex[:10]}",
+                    "id": call.get("id") or f"call_{uuid.uuid4().hex[:10]}",
                     "type": "function",
                     "function": {
                         "name": call.get("name", ""),

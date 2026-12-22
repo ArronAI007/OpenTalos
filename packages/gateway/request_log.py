@@ -53,7 +53,19 @@ CREATE TABLE IF NOT EXISTS gateway_requests (
   cost_usd REAL,
   cost_currency TEXT NOT NULL DEFAULT 'USD',
   error TEXT,
-  routing_trace TEXT
+  routing_trace TEXT,
+  failure_class TEXT,
+  warnings TEXT,
+  excluded TEXT
+);
+
+CREATE TABLE IF NOT EXISTS gateway_candidate_health (
+  account_id TEXT NOT NULL,
+  model_id TEXT NOT NULL,
+  consecutive_failures INTEGER NOT NULL DEFAULT 0,
+  cooldown_until TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (account_id, model_id)
 );
 
 CREATE TABLE IF NOT EXISTS usage_hourly (
@@ -184,6 +196,13 @@ class GatewayRequestLog:
                 connection.execute(
                     "ALTER TABLE gateway_requests ADD COLUMN reasoning_effort TEXT"
                 )
+            for column, statement in (
+                ("failure_class", "ALTER TABLE gateway_requests ADD COLUMN failure_class TEXT"),
+                ("warnings", "ALTER TABLE gateway_requests ADD COLUMN warnings TEXT"),
+                ("excluded", "ALTER TABLE gateway_requests ADD COLUMN excluded TEXT"),
+            ):
+                if column not in columns:
+                    connection.execute(statement)
             rollup_columns = {
                 row["name"]
                 for row in connection.execute("PRAGMA table_info(usage_session_model_daily)")
@@ -242,8 +261,11 @@ class GatewayRequestLog:
         agent_run_id: str | None = None,
         parent_request_id: str | None = None,
         attempt: int = 1,
+        request_id: str | None = None,
     ) -> dict[str, Any]:
-        request_id = uuid.uuid4().hex
+        request_id = request_id or uuid.uuid4().hex
+        if self.get(request_id) is not None:
+            request_id = uuid.uuid4().hex
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO gateway_requests"
@@ -288,7 +310,12 @@ class GatewayRequestLog:
         billable: int = 1,
         ttft_ms: int | None = None,
         reasoning_effort: str | None = None,
+        failure_class: str | None = None,
+        warnings: list[dict[str, Any]] | None = None,
+        excluded: list[dict[str, Any]] | None = None,
     ) -> None:
+        warnings_json = json.dumps(warnings, ensure_ascii=False) if warnings else None
+        excluded_json = json.dumps(excluded, ensure_ascii=False) if excluded else None
         with self._connect() as connection:
             connection.execute(
                 "UPDATE gateway_requests SET finished_at = ?, status = ?,"
@@ -297,7 +324,8 @@ class GatewayRequestLog:
                 " output_tokens = ?, cached_tokens = ?, cache_write_tokens = ?,"
                 " reasoning_tokens = ?, context_window = ?, cost_usd = ?,"
                 " cost_currency = COALESCE(?, cost_currency),"
-                " error = ?, billable = ?, ttft_ms = ?, reasoning_effort = ? WHERE id = ?",
+                " error = ?, billable = ?, ttft_ms = ?, reasoning_effort = ?,"
+                " failure_class = ?, warnings = ?, excluded = ? WHERE id = ?",
                 (
                     _now(),
                     status,
@@ -318,10 +346,102 @@ class GatewayRequestLog:
                     int(billable),
                     ttft_ms,
                     reasoning_effort,
+                    failure_class,
+                    warnings_json,
+                    excluded_json,
                     request_id,
                 ),
             )
             _bump_revision(connection, "ledger_revision")
+
+    def set_routing_context(
+        self,
+        request_id: str,
+        *,
+        warnings: list[dict[str, Any]] | None = None,
+        excluded: list[dict[str, Any]] | None = None,
+    ) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                "UPDATE gateway_requests SET warnings = COALESCE(?, warnings),"
+                " excluded = COALESCE(?, excluded) WHERE id = ?",
+                (
+                    json.dumps(warnings, ensure_ascii=False) if warnings else None,
+                    json.dumps(excluded, ensure_ascii=False) if excluded else None,
+                    request_id,
+                ),
+            )
+
+    # ---- candidate health (016 US4) -----------------------------------
+    def get_candidate_health(
+        self, account_id: str, model_id: str, now: datetime.datetime | None = None
+    ) -> dict[str, Any]:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM gateway_candidate_health WHERE account_id = ? AND model_id = ?",
+                (account_id, model_id),
+            ).fetchone()
+        if row is None:
+            return {"account_id": account_id, "model_id": model_id,
+                    "consecutive_failures": 0, "cooldown_until": None,
+                    "in_cooldown": False}
+        payload = dict(row)
+        current = now or datetime.datetime.now(datetime.timezone.utc)
+        cooldown = payload.get("cooldown_until")
+        in_cooldown = False
+        if cooldown:
+            try:
+                until = datetime.datetime.fromisoformat(cooldown)
+                in_cooldown = until > current
+            except ValueError:
+                in_cooldown = False
+        payload["in_cooldown"] = in_cooldown
+        return payload
+
+    def record_candidate_failure(
+        self,
+        account_id: str,
+        model_id: str,
+        *,
+        threshold: int,
+        cooldown_seconds: int,
+        now: datetime.datetime | None = None,
+    ) -> dict[str, Any]:
+        current = now or datetime.datetime.now(datetime.timezone.utc)
+        existing = self.get_candidate_health(account_id, model_id, current)
+        failures = int(existing.get("consecutive_failures") or 0) + 1
+        cooldown_until = None
+        if failures >= max(1, threshold):
+            cooldown_until = (current + datetime.timedelta(seconds=max(1, cooldown_seconds))).replace(microsecond=0).isoformat()
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO gateway_candidate_health"
+                " (account_id, model_id, consecutive_failures, cooldown_until, updated_at)"
+                " VALUES (?, ?, ?, ?, ?)"
+                " ON CONFLICT(account_id, model_id) DO UPDATE SET"
+                " consecutive_failures = excluded.consecutive_failures,"
+                " cooldown_until = excluded.cooldown_until,"
+                " updated_at = excluded.updated_at",
+                (account_id, model_id, failures, cooldown_until, _now()),
+            )
+        return {"account_id": account_id, "model_id": model_id,
+                "consecutive_failures": failures, "cooldown_until": cooldown_until}
+
+    def record_candidate_success(self, account_id: str, model_id: str) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO gateway_candidate_health"
+                " (account_id, model_id, consecutive_failures, cooldown_until, updated_at)"
+                " VALUES (?, ?, 0, NULL, ?)"
+                " ON CONFLICT(account_id, model_id) DO UPDATE SET"
+                " consecutive_failures = 0, cooldown_until = NULL, updated_at = excluded.updated_at",
+                (account_id, model_id, _now()),
+            )
+
+    def list_candidate_health(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute("SELECT * FROM gateway_candidate_health").fetchall()
+        return [dict(row) for row in rows]
 
     def record_attempt(
         self,
@@ -333,6 +453,7 @@ class GatewayRequestLog:
         account_name: str | None,
         error: str,
         duration_ms: int = 0,
+        failure_class: str | None = None,
     ) -> dict[str, Any]:
         parent = self.get(parent_request_id)
         if parent is None:
@@ -344,8 +465,8 @@ class GatewayRequestLog:
                 " (id, created_at, finished_at, model_requested, model_resolved,"
                 " provider, account_name, stream, client, client_name, session_id,"
                 " turn_id, agent_run_id, parent_request_id, attempt, billable,"
-                " status, duration_ms, error)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'error', ?, ?)",
+                " status, duration_ms, error, failure_class)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'error', ?, ?, ?)",
                 (
                     attempt_id,
                     parent["created_at"],
@@ -364,6 +485,7 @@ class GatewayRequestLog:
                     max(2, int(attempt)),
                     duration_ms,
                     error,
+                    failure_class,
                 ),
             )
         return self.get(attempt_id) or {}
@@ -423,6 +545,26 @@ class GatewayRequestLog:
                 (since, max(1, min(limit, 5000))),
             ).fetchall()
         return [_row(row) for row in rows]
+
+    def latest_error(self) -> str | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT error FROM gateway_requests WHERE status = 'error'"
+                " AND error IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1"
+            ).fetchone()
+        return None if row is None else str(row["error"])[:200]
+
+    def avg_duration_by_model(self) -> dict[str, float]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT provider, account_name, model_resolved, AVG(duration_ms) AS avg_ms"
+                " FROM gateway_requests WHERE status = 'ok' AND duration_ms IS NOT NULL"
+                " AND model_resolved IS NOT NULL GROUP BY provider, account_name, model_resolved"
+            ).fetchall()
+        return {
+            f"{row['provider']}/{row['account_name']}/{row['model_resolved']}": float(row["avg_ms"])
+            for row in rows
+        }
 
     def usage_by_account(self) -> dict[str, int]:
         with self._connect() as connection:

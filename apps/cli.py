@@ -118,6 +118,47 @@ def command_profile(args: argparse.Namespace) -> int:
     return 2
 
 
+def command_service(args: argparse.Namespace) -> int:
+    from release_platform import service_manager
+
+    data_dir = Path(args.data_dir).expanduser() if args.data_dir else user_data_dir()
+    action = args.action
+    try:
+        if action == "install":
+            result = service_manager.install(data_dir=data_dir)
+        elif action == "uninstall":
+            result = service_manager.uninstall()
+        elif action == "start":
+            result = service_manager.start()
+        elif action == "stop":
+            result = service_manager.stop()
+        else:
+            result = service_manager.status()
+            if args.json:
+                print(json.dumps(result, ensure_ascii=False))
+            else:
+                print(
+                    f"service={result.get('service_name')} available={result.get('available')}"
+                    f" installed={result.get('installed')} running={result.get('running')}"
+                )
+            if not result.get("available"):
+                print(result.get("last_error") or "service unavailable", file=sys.stderr)
+                return 1
+            if not result.get("installed"):
+                return 1
+            return 0 if result.get("running") else 3
+    except service_manager.ServiceManagerError as error:
+        print(f"service {action} failed: {error}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False))
+    elif result.get("ok"):
+        print(f"service {action} ok: {result.get('service_name')}")
+    else:
+        print(f"service {action} failed: {result.get('error')}", file=sys.stderr)
+    return 0 if result.get("ok") else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="opentalos", description=__doc__)
     parser.add_argument("--data-dir", help="OpenTalos data directory (default: user data dir)")
@@ -139,6 +180,11 @@ def build_parser() -> argparse.ArgumentParser:
     profile.add_argument("name", nargs="?")
     profile.add_argument("--json", action="store_true")
     profile.set_defaults(func=command_profile)
+
+    service = sub.add_parser("service", help="manage the background gateway service")
+    service.add_argument("action", choices=("install", "uninstall", "start", "stop", "status"))
+    service.add_argument("--json", action="store_true")
+    service.set_defaults(func=command_service)
     return parser
 
 

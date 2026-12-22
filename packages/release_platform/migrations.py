@@ -34,7 +34,8 @@ class ReleaseMetadataStore:
         previous_schema = int(previous.get("schema_version", 0)) if previous else 0
         if previous_schema > schema_version:
             raise DowngradeBlockedError(
-                f"data uses newer data schema {previous_schema}; this app supports {schema_version}"
+                f"data uses newer data schema {previous_schema}; this app supports"
+                f" schema {schema_version} (upgrade OpenTalos to open this data)"
             )
 
         backup_path: str | None = None
@@ -42,9 +43,18 @@ class ReleaseMetadataStore:
         needs_migration = previous is not None and previous_schema < schema_version
         if needs_migration and database.is_file():
             backup_path = str(self._backup_database(database, previous_schema, schema_version))
+            self._verify_backup(Path(backup_path))
             if migrate is not None:
-                with sqlite3.connect(database) as connection:
+                connection = sqlite3.connect(database)
+                try:
+                    connection.execute("BEGIN IMMEDIATE")
                     migrate(connection, previous_schema, schema_version)
+                    connection.commit()
+                except Exception:
+                    connection.rollback()
+                    raise
+                finally:
+                    connection.close()
 
         metadata = {
             "app_version": app_version,
@@ -58,6 +68,17 @@ class ReleaseMetadataStore:
             metadata["backup_path"] = previous["backup_path"]
         _atomic_json(self.metadata_path, metadata)
         return metadata
+
+    def _verify_backup(self, path: Path) -> None:
+        if not path.is_file():
+            raise RuntimeError("migration backup was not created")
+        try:
+            with sqlite3.connect(path) as connection:
+                row = connection.execute("PRAGMA quick_check").fetchone()
+        except sqlite3.Error as error:
+            raise RuntimeError(f"migration backup is unreadable: {error}") from error
+        if not row or str(row[0]).lower() != "ok":
+            raise RuntimeError("migration backup failed integrity check")
 
     def read(self) -> dict[str, Any] | None:
         try:
@@ -102,3 +123,35 @@ def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
 
 def _now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+def ensure_schema_compatible(
+    data_dir: Path, schema_version: int | None = None
+) -> dict[str, Any] | None:
+    """Raise DowngradeBlockedError when data is newer than this build."""
+    if schema_version is None:
+        from release_platform.version import CURRENT_DATA_SCHEMA_VERSION
+
+        schema_version = CURRENT_DATA_SCHEMA_VERSION
+    store = ReleaseMetadataStore(data_dir)
+    metadata = store.read()
+    if metadata is None:
+        return None
+    data_schema = int(metadata.get("schema_version", 0))
+    if data_schema > int(schema_version):
+        raise DowngradeBlockedError(
+            f"data uses newer data schema {data_schema}; this app supports"
+            f" schema {schema_version} (upgrade OpenTalos to open this data)"
+        )
+    return metadata
+
+
+def startup_guard(data_dir: Path, schema_version: int | None = None) -> None:
+    """Exit non-zero with a readable message when data is incompatible."""
+    try:
+        ensure_schema_compatible(data_dir, schema_version)
+    except DowngradeBlockedError as error:
+        import sys
+
+        print(f"OpenTalos data migration error: {error}", file=sys.stderr)
+        raise SystemExit(1) from error

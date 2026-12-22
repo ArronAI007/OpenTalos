@@ -18,21 +18,21 @@ def openai_to_anthropic_request(payload: dict[str, Any], model_id: str) -> dict[
                 system_parts.append(content)
             continue
         if role == "tool":
-            messages.append(
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "tool_result",
-                            "tool_use_id": message.get("tool_call_id", ""),
-                            "content": _text_content(message.get("content")),
-                        }
-                    ],
-                }
-            )
+            result_block: dict[str, Any] = {
+                "type": "tool_result",
+                "tool_use_id": message.get("tool_call_id", ""),
+                "content": _text_content(message.get("content")),
+            }
+            if message.get("is_error"):
+                result_block["is_error"] = True
+            messages.append({"role": "user", "content": [result_block]})
             continue
         if role == "assistant":
             blocks: list[dict[str, Any]] = []
+            if message.get("reasoning_content"):
+                blocks.append(
+                    {"type": "thinking", "thinking": message["reasoning_content"]}
+                )
             text = message.get("content")
             if text:
                 blocks.append({"type": "text", "text": _text_content(text)})
@@ -88,6 +88,13 @@ def openai_to_anthropic_request(payload: dict[str, Any], model_id: str) -> dict[
             "type": "tool",
             "name": tool_choice["function"]["name"],
         }
+    effort = payload.get("reasoning_effort")
+    if effort:
+        budgets = {"low": 1024, "medium": 4096, "high": 8192}
+        budget = budgets.get(str(effort).lower())
+        if budget is not None:
+            translated["thinking"] = {"type": "enabled", "budget_tokens": budget}
+            translated["max_tokens"] = max(int(translated["max_tokens"]), budget + 1)
     return translated
 
 

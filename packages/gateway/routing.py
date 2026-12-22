@@ -15,6 +15,10 @@ from model_platform.control_plane import ControlPlaneStore
 class RoutingError(ValueError):
     """Raised when routing configuration or eligible candidates are invalid."""
 
+    def __init__(self, message: str, *, excluded: list[dict[str, Any]] | None = None) -> None:
+        super().__init__(message)
+        self.excluded = excluded or []
+
 
 @dataclass(frozen=True)
 class WeightedCandidate:
@@ -51,9 +55,14 @@ class RoutingEngine:
         session_key: str | None = None,
         prompt: str | None = None,
         intent: str | None = None,
+        requirements: dict[str, Any] | None = None,
+        health_check: Callable[[Any], bool] | None = None,
+        preference: str | None = None,
     ) -> RoutingDecision:
         group_name: str | None = None
         mode = "order"
+        requirements = requirements or {}
+        excluded: list[dict[str, Any]] = []
         if requested_model.startswith("group/"):
             group_name = requested_model.removeprefix("group/")
             group = self.store.get_routing_group(group_name)
@@ -79,10 +88,43 @@ class RoutingEngine:
             }
             for candidate in weighted
         ]
-        eligible = self._filter_quota(weighted)
+
+        def exclude(candidate: WeightedCandidate, reason: str) -> None:
+            excluded.append(
+                {
+                    "account_id": candidate.model.account_id,
+                    "provider": candidate.model.provider,
+                    "account": candidate.model.account_name,
+                    "model": candidate.model.model_id,
+                    "reason": reason,
+                }
+            )
+
+        quota_ok = {id(c) for c in self._filter_quota(weighted)}
+        eligible: list[WeightedCandidate] = []
+        for candidate in weighted:
+            if id(candidate) not in quota_ok:
+                exclude(candidate, "quota")
+                continue
+            reason = self._constraint_reason(candidate, requirements, health_check)
+            if reason is not None:
+                exclude(candidate, reason)
+                continue
+            eligible.append(candidate)
         if not eligible:
-            raise RoutingError("no eligible account has remaining quota")
+            reasons = sorted({item["reason"] for item in excluded})
+            message = "no eligible candidate"
+            if reasons:
+                message += f": {', '.join(reasons)}"
+            raise RoutingError(message, excluded=excluded)
         ordered = self._order(eligible, mode=mode, group_name=group_name)
+        preference_mode = preference
+        if preference_mode is None and group_name:
+            group = self.store.get_routing_group(group_name)
+            preference_mode = group.get("preference") if group else None
+        preference_mode = preference_mode or "none"
+        if preference_mode != "none":
+            ordered = self._order_preference(ordered, preference_mode)
         intent_used: str | None = None
         if group_name and (prompt or intent):
             group = self.store.get_routing_group(group_name)
@@ -128,8 +170,10 @@ class RoutingEngine:
             "candidates": before,
             "eligible": [candidate.target for candidate in eligible],
             "selected": selected.target,
-            "filtered_quota": max(0, len(weighted) - len(eligible)),
+            "filtered_quota": sum(1 for item in excluded if item["reason"] == "quota"),
             "intent": intent_used,
+            "excluded": excluded,
+            "preference": {"mode": preference_mode},
         }
         return RoutingDecision(
             candidates=[candidate.model for candidate in ordered],
@@ -209,6 +253,68 @@ class RoutingEngine:
                 continue
             eligible.append(candidate)
         return eligible
+
+    def _constraint_reason(
+        self,
+        candidate: WeightedCandidate,
+        requirements: dict[str, Any],
+        health_check: Callable[[Any], bool] | None,
+    ) -> str | None:
+        model = candidate.model
+        estimated = requirements.get("estimated_tokens")
+        if (
+            estimated is not None
+            and model.context_window is not None
+            and int(estimated) > int(model.context_window)
+        ):
+            return "context_too_long"
+        if requirements.get("requires_tools") and not model.supports_tools:
+            return "missing_capability"
+        if requirements.get("requires_vision") and not model.supports_vision:
+            return "missing_capability"
+        max_cost = requirements.get("max_cost_usd")
+        if max_cost is not None:
+            price = self.store.get_model_price(model.model_id)
+            if price is not None:
+                estimate = (
+                    float(price.get("input_per_mtok") or 0)
+                    + float(price.get("output_per_mtok") or 0)
+                )
+                if estimate > float(max_cost):
+                    return "budget_exhausted"
+        if requirements.get("disabled"):
+            return "disabled"
+        if health_check is not None and not health_check(model):
+            return "cooldown"
+        return None
+
+    def _order_preference(
+        self,
+        candidates: list[WeightedCandidate],
+        mode: str,
+    ) -> list[WeightedCandidate]:
+        def price(candidate: WeightedCandidate) -> float:
+            price_row = self.store.get_model_price(candidate.model.model_id)
+            if price_row is None:
+                return float("inf")
+            return float(price_row.get("input_per_mtok") or 0) + float(
+                price_row.get("output_per_mtok") or 0
+            )
+
+        if mode == "cheapest":
+            return sorted(candidates, key=price)
+        if mode == "free":
+            return sorted(candidates, key=lambda item: 0 if price(item) == 0 else 1)
+        if mode == "fastest":
+            latencies = self.request_log.avg_duration_by_model()
+            def latency(candidate: WeightedCandidate) -> float:
+                key = (
+                    f"{candidate.model.provider}/{candidate.model.account_name}/"
+                    f"{candidate.model.model_id}"
+                )
+                return latencies.get(key, float("inf"))
+            return sorted(candidates, key=latency)
+        return candidates
 
     def _order(
         self,

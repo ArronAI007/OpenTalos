@@ -375,6 +375,9 @@ def create_app(
     media_service: MediaGenerationService | None = None,
     local_session_service: LocalSessionService | None = None,
 ) -> FastAPI:
+    from release_platform.migrations import startup_guard
+
+    startup_guard((os.environ.get("OPENTALOS_DB_PATH") and Path(os.environ["OPENTALOS_DB_PATH"]).parent) or _DATA_ROOT)
     resolved_gateway_url = (
         gateway_url
         or os.environ.get("OPENTALOS_GATEWAY_URL")

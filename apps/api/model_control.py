@@ -71,12 +71,16 @@ class RoutingMemberBody(BaseModel):
     weight: float = Field(default=1, gt=0)
 
 
+RoutingPreference = Literal["none", "free", "cheapest", "fastest"]
+
+
 class CreateRoutingGroupBody(BaseModel):
     name: str = Field(min_length=1)
     mode: Literal["order", "rotate", "usage", "smart", "pace", "weight"]
     members: list[RoutingMemberBody] = Field(min_length=1)
     sticky: bool = True
     intent_model: str | None = None
+    preference: RoutingPreference = "none"
 
 
 class UpdateRoutingGroupBody(BaseModel):
@@ -84,6 +88,7 @@ class UpdateRoutingGroupBody(BaseModel):
     members: list[RoutingMemberBody] | None = None
     sticky: bool | None = None
     intent_model: str | None = None
+    preference: RoutingPreference | None = None
 
 
 class RoutingIntentBody(BaseModel):
@@ -309,30 +314,38 @@ def create_model_control_router(
 
     @router.post("/routing-groups", status_code=201)
     async def create_routing_group(body: CreateRoutingGroupBody) -> dict:
-        return store.create_routing_group(
-            name=body.name,
-            mode=body.mode,
-            members=[member.model_dump() for member in body.members],
-            sticky=body.sticky,
-            intent_model=body.intent_model,
-        )
+        try:
+            return store.create_routing_group(
+                name=body.name,
+                mode=body.mode,
+                members=[member.model_dump() for member in body.members],
+                sticky=body.sticky,
+                intent_model=body.intent_model,
+                preference=body.preference,
+            )
+        except ControlPlaneValidationError as error:
+            raise HTTPException(400, str(error)) from error
 
     @router.patch("/routing-groups/{group_id}")
     async def update_routing_group(
         group_id: str,
         body: UpdateRoutingGroupBody,
     ) -> dict:
-        group = store.update_routing_group(
-            group_id,
-            mode=body.mode,
-            members=(
-                [member.model_dump() for member in body.members]
-                if body.members is not None
-                else None
-            ),
-            sticky=body.sticky,
-            intent_model=body.intent_model,
-        )
+        try:
+            group = store.update_routing_group(
+                group_id,
+                mode=body.mode,
+                members=(
+                    [member.model_dump() for member in body.members]
+                    if body.members is not None
+                    else None
+                ),
+                sticky=body.sticky,
+                intent_model=body.intent_model,
+                preference=body.preference,
+            )
+        except ControlPlaneValidationError as error:
+            raise HTTPException(400, str(error)) from error
         if group is None:
             raise HTTPException(404, "routing group not found")
         return group

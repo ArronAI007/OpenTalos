@@ -29,10 +29,13 @@ from model_platform.presets import get_preset
 
 
 class GatewayUpstreamError(RuntimeError):
-    def __init__(self, status_code: int, detail: str) -> None:
+    def __init__(
+        self, status_code: int, detail: str, *, failure_class: str | None = None
+    ) -> None:
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+        self.failure_class = failure_class
 
 
 @dataclass
@@ -246,7 +249,13 @@ class AnthropicUpstream(OpenAICompatibleUpstream):
                     raw = line[5:].strip()
                     if not raw:
                         continue
-                    event = json.loads(raw)
+                    try:
+                        event = json.loads(raw)
+                    except json.JSONDecodeError as error:
+                        raise GatewayUpstreamError(
+                            502, "upstream sent malformed SSE data",
+                            failure_class="upstream_malformed",
+                        ) from error
                     if event_type and not event.get("type"):
                         event["type"] = event_type
                     for chunk in translator.feed(event):
@@ -303,8 +312,15 @@ class GeminiUpstream(OpenAICompatibleUpstream):
                     raw = line[5:].strip()
                     if not raw:
                         continue
+                    try:
+                        data = json.loads(raw)
+                    except json.JSONDecodeError as error:
+                        raise GatewayUpstreamError(
+                            502, "upstream sent malformed SSE data",
+                            failure_class="upstream_malformed",
+                        ) from error
                     chunk = gemini_stream_to_chat(
-                        json.loads(raw),
+                        data,
                         str(payload.get("model")),
                     )
                     yield f"data: {json.dumps(chunk, separators=(',', ':'))}\n\n"
@@ -386,7 +402,13 @@ class OpenAIResponsesUpstream(OpenAICompatibleUpstream):
                     raw = line[5:].strip()
                     if not raw or raw == "[DONE]":
                         continue
-                    event = json.loads(raw)
+                    try:
+                        event = json.loads(raw)
+                    except json.JSONDecodeError as error:
+                        raise GatewayUpstreamError(
+                            502, "upstream sent malformed SSE data",
+                            failure_class="upstream_malformed",
+                        ) from error
                     event_type = event.get("type")
                     delta: dict[str, Any] = {}
                     finish_reason = None
