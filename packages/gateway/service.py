@@ -5,26 +5,26 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-import httpx
-from collections.abc import AsyncIterator
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
 from typing import Any, Protocol
 
-from gateway.middleware import (
-    GatewayMiddlewarePipeline,
-    transform_chat_sse,
+import httpx
+from agent_runtime.sessions import SessionStore
+from core.pricing import estimate_cost
+from model_platform.control_plane import ControlPlaneStore
+from privacy.engine import (
+    PrivacyBlockedError,
+    PrivacyEngine,
+    PrivacyUnavailableError,
 )
+
 from gateway.errors import (
     GatewayError,
     classify_failure,
     is_retryable,
     scrub_error_text,
 )
-from gateway.request_log import GatewayRequestLog
-from gateway.routing import RoutingEngine, RoutingError
-from gateway.usage import StreamUsageTracker
-from core.pricing import estimate_cost
 from gateway.inbound_anthropic import (
     anthropic_request_to_chat,
     chat_response_to_anthropic,
@@ -37,23 +37,23 @@ from gateway.inbound_responses import (
     chat_response_to_responses,
     responses_request_to_chat,
 )
+from gateway.middleware import (
+    GatewayMiddlewarePipeline,
+    transform_chat_sse,
+)
+from gateway.request_log import GatewayRequestLog
+from gateway.routing import RoutingEngine, RoutingError
 from gateway.streaming import convert_chat_sse
 from gateway.upstream import (
     AnthropicUpstream,
-    GeminiUpstream,
     GatewayStream,
     GatewayUpstreamError,
+    GeminiUpstream,
     MockUpstream,
     OpenAICompatibleUpstream,
     OpenAIResponsesUpstream,
 )
-from agent_runtime.sessions import SessionStore
-from model_platform.control_plane import ControlPlaneStore
-from privacy.engine import (
-    PrivacyBlockedError,
-    PrivacyEngine,
-    PrivacyUnavailableError,
-)
+from gateway.usage import StreamUsageTracker
 
 
 class Upstream(Protocol):
@@ -71,6 +71,7 @@ class GatewayService:
         request_log: GatewayRequestLog | None = None,
         privacy: PrivacyEngine | None = None,
         middleware: GatewayMiddlewarePipeline | None = None,
+        guardrail=None,
     ) -> None:
         self.store = store
         self.upstreams = {
@@ -86,6 +87,7 @@ class GatewayService:
         self.routing = RoutingEngine(store, request_log=self.request_log)
         self.privacy = privacy
         self.middleware = middleware or GatewayMiddlewarePipeline()
+        self.guardrail = guardrail
         from model_platform.app_settings import AppSettingsStore
 
         self.settings = AppSettingsStore(store)
@@ -149,7 +151,7 @@ class GatewayService:
                 cost_usd=float(cost or 0.0),
                 cost_currency=currency,
             )
-        except Exception:  # noqa: BLE001 - accounting must not break responses
+        except Exception:  # noqa: BLE001, S110 - accounting must not break responses
             pass
 
     def usage_summary(self) -> dict[str, Any]:
@@ -260,6 +262,83 @@ class GatewayService:
 
     def _record_candidate_success(self, resolved: Any) -> None:
         self.request_log.record_candidate_success(resolved.account_id, resolved.model_id)
+
+    def _guardrail_tenant(self, ctx: dict[str, Any]) -> str | None:
+        return ctx.get("tenant_id") or ctx.get("guardrail_tenant_id")
+
+    @staticmethod
+    def _guardrail_extra(result: dict[str, Any], stage: str) -> dict[str, Any]:
+        hits = result.get("hits") or []
+        blocks = [hit for hit in hits if hit.get("action") == "block"]
+        first = blocks[0] if blocks else (hits[0] if hits else {})
+        info: dict[str, Any] = {
+            "stage": stage,
+            "policy_id": first.get("policy_id"),
+            "rule_id": first.get("rule_id"),
+            "category": first.get("category"),
+            "action": "block",
+        }
+        if result.get("reason"):
+            info["reason"] = result["reason"]
+        return {"guardrail": info}
+
+    async def _guardrail_request_eval(
+        self, payload: dict[str, Any], ctx: dict[str, Any], model: str | None,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        if self.guardrail is None:
+            return payload, []
+        tenant_id = self._guardrail_tenant(ctx)
+        if not tenant_id:
+            return payload, []
+        result = await self.guardrail.evaluate_request(
+            tenant_id, payload, model=model, request_id=str(ctx.get("request_id") or ""),
+            key_id=ctx.get("key_id"),
+        )
+        if not result.get("enabled"):
+            return payload, []
+        if result.get("decision") == "block":
+            raise GatewayError(
+                "guardrail_blocked", "request blocked by guardrail", status_code=451,
+                extra=self._guardrail_extra(result, "request"),
+            )
+        if result.get("decision") == "unavailable":
+            raise GatewayError(
+                "guardrail_unavailable", "guardrail unavailable", status_code=503,
+                extra=self._guardrail_extra(result, "request"),
+            )
+        warnings = [
+            {"code": "guardrail_warning", **warning} for warning in (result.get("warnings") or [])
+        ]
+        return result.get("payload") or payload, warnings
+
+    async def _guardrail_response_eval(
+        self, payload: dict[str, Any], ctx: dict[str, Any], model: str | None,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        if self.guardrail is None:
+            return payload, []
+        tenant_id = self._guardrail_tenant(ctx)
+        if not tenant_id:
+            return payload, []
+        result = await self.guardrail.evaluate_response(
+            tenant_id, payload, model=model, request_id=str(ctx.get("request_id") or ""),
+            key_id=ctx.get("key_id"),
+        )
+        if not result.get("enabled"):
+            return payload, []
+        if result.get("decision") == "block":
+            raise GatewayError(
+                "guardrail_blocked", "response blocked by guardrail", status_code=451,
+                extra=self._guardrail_extra(result, "response"),
+            )
+        if result.get("decision") == "unavailable":
+            raise GatewayError(
+                "guardrail_unavailable", "guardrail unavailable", status_code=503,
+                extra=self._guardrail_extra(result, "response"),
+            )
+        warnings = [
+            {"code": "guardrail_warning", **warning} for warning in (result.get("warnings") or [])
+        ]
+        return result.get("payload") or payload, warnings
 
     def _decide(
         self,
@@ -409,9 +488,11 @@ class GatewayService:
         privacy_scope = session_key or logged["id"]
         settings = self.settings.get()
         max_attempts = int(settings.get("gateway_max_failover_attempts") or 3)
+        guardrail_warnings: list[dict[str, Any]] = []
         try:
             context = _middleware_context(logged, client=client, protocol=protocol)
             canonical = await self.middleware.before_request(canonical, context)
+            canonical, guardrail_warnings = await self._guardrail_request_eval(canonical, ctx, requested_model)
             if self.privacy is not None:
                 canonical = self.privacy.mask_payload(
                     canonical,
@@ -484,6 +565,9 @@ class GatewayService:
                         response,
                         scope=privacy_scope,
                     )
+                response, response_guardrail_warnings = await self._guardrail_response_eval(
+                    response, ctx, requested_model
+                )
                 response = _response_from_chat(response, protocol, requested_model)
                 attempts.append(
                     _attempt(
@@ -492,7 +576,10 @@ class GatewayService:
                     )
                 )
                 self._remember_session(decision, resolved, session_key)
-                warnings = self._warnings_for(resolved, reasoning_effort)
+                warnings = (
+                    self._warnings_for(resolved, reasoning_effort)
+                    + guardrail_warnings + response_guardrail_warnings
+                )
                 ctx["warnings"] = warnings
                 self.request_log.set_routing_trace(
                     logged["id"],
@@ -577,7 +664,7 @@ class GatewayService:
 
                 release_billing_context(ctx)
             raise
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:
             if not _known_upstream_error(error):
                 internal = GatewayError(
                     "all_candidates_failed", str(error), status_code=500
@@ -591,7 +678,7 @@ class GatewayService:
                     from billing_platform.service import release_billing_context
 
                     release_billing_context(ctx)
-                raise error
+                raise
             gateway_error = self._fail(error, attempts)
             gateway_error.request_id = logged["id"]
             ctx["failure_class"] = gateway_error.failure_class
@@ -640,9 +727,11 @@ class GatewayService:
         privacy_scope = session_key or logged["id"]
         settings = self.settings.get()
         max_attempts = int(settings.get("gateway_max_failover_attempts") or 3)
+        guardrail_warnings: list[dict[str, Any]] = []
         try:
             context = _middleware_context(logged, client=client, protocol=protocol)
             canonical = await self.middleware.before_request(canonical, context)
+            canonical, guardrail_warnings = await self._guardrail_request_eval(canonical, ctx, requested_model)
             if self.privacy is not None:
                 canonical = self.privacy.mask_payload(
                     canonical,
@@ -748,7 +837,7 @@ class GatewayService:
                     "no_eligible_candidate", "no routing candidate was available", attempts=attempts
                 )
             self._remember_session(decision, resolved, session_key)
-            warnings = self._warnings_for(resolved, reasoning_effort)
+            warnings = self._warnings_for(resolved, reasoning_effort) + guardrail_warnings
             ctx["warnings"] = warnings
             self.request_log.set_routing_trace(
                 logged["id"],
@@ -792,7 +881,7 @@ class GatewayService:
 
                 release_billing_context(ctx)
             raise
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:
             if not _known_upstream_error(error):
                 internal = GatewayError(
                     "all_candidates_failed", str(error), status_code=500
@@ -806,7 +895,7 @@ class GatewayService:
                     from billing_platform.service import release_billing_context
 
                     release_billing_context(ctx)
-                raise error
+                raise
             gateway_error = self._fail(error, attempts)
             gateway_error.request_id = logged["id"]
             ctx["failure_class"] = gateway_error.failure_class
@@ -840,86 +929,165 @@ class GatewayService:
                 status = "cancelled"
                 failure_class = "client_cancelled"
                 raise
-            except Exception as error:  # noqa: BLE001
+            except Exception as error:
                 status = "error"
                 failure_class = classify_failure(error)
                 error_text = scrub_error_text(str(error))
                 raise
             finally:
-                usage_tracker.finish()
-                usage = usage_tracker.usage()
-                cost, currency = self._cost_for(resolved.model_id, usage)
-                if status == "error" and failure_class in {
-                    "upstream_timeout",
-                    "upstream_malformed",
-                    "all_candidates_failed",
-                }:
-                    self._record_candidate_failure(resolved, settings)
-                self.request_log.finish(
-                    logged["id"],
-                    status=status,
-                    model_resolved=resolved.model_id,
-                    provider=resolved.provider,
-                    account_name=resolved.account_name,
-                    http_status=stream.status_code,
-                    duration_ms=int((time.monotonic() - started) * 1000),
-                    input_tokens=max(
-                        0, usage["prompt_tokens"] - int(usage.get("cached_tokens", 0))
-                    ),
-                    output_tokens=usage["completion_tokens"],
-                    cached_tokens=usage.get("cached_tokens", 0),
-                    reasoning_tokens=usage.get("reasoning_tokens", 0),
-                    context_window=resolved.context_window,
-                    cost_usd=cost,
-                    cost_currency=currency,
-                    error=error_text,
-                    billable=1 if status == "ok" else 0,
-                    ttft_ms=(
-                        int((first_chunk_at - started) * 1000)
-                        if first_chunk_at is not None
-                        else None
-                    ),
-                    reasoning_effort=reasoning_effort,
-                    failure_class=failure_class,
-                    warnings=final_warnings or None,
-                    excluded=final_excluded or None,
-                )
-                if status == "ok":
-                    self._record_candidate_success(resolved)
-                    self._record_session_usage(
-                        correlation, resolved, usage, cost, currency
+                def _finalize_stream_body() -> None:
+                    usage_tracker.finish()
+                    current_usage = usage_tracker.usage()
+                    current_cost, current_currency = self._cost_for(resolved.model_id, current_usage)
+                    state = ctx.get("guardrail_stream")
+                    blocked = bool(state is not None and (getattr(state, "blocked", False) or getattr(state, "unavailable", False)))
+                    final_status = status
+                    final_failure = failure_class
+                    final_error = error_text
+                    billing_usage = current_usage
+                    billing_cost = current_cost
+                    billing_currency = current_currency
+                    if blocked:
+                        final_status = "error"
+                        final_failure = "guardrail_unavailable" if state.unavailable else "guardrail_blocked"
+                        final_error = "guardrail unavailable" if state.unavailable else "response blocked by guardrail"
+                        delivered_chars = int(getattr(state, "delivered_output_chars", 0) or 0)
+                        if delivered_chars > 0:
+                            estimated = max(1, (delivered_chars + 3) // 4)
+                            billing_usage = {"prompt_tokens": 0, "completion_tokens": estimated, "total_tokens": estimated}
+                            billing_cost, billing_currency = self._cost_for(resolved.model_id, billing_usage)
+                        else:
+                            billing_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+                            billing_cost, billing_currency = 0.0, current_currency
+                    if final_status == "error" and final_failure in {
+                        "upstream_timeout",
+                        "upstream_malformed",
+                        "all_candidates_failed",
+                    }:
+                        self._record_candidate_failure(resolved, settings)
+                    self.request_log.finish(
+                        logged["id"],
+                        status=final_status,
+                        model_resolved=resolved.model_id,
+                        provider=resolved.provider,
+                        account_name=resolved.account_name,
+                        http_status=stream.status_code,
+                        duration_ms=int((time.monotonic() - started) * 1000),
+                        input_tokens=max(0, int(billing_usage.get("prompt_tokens") or 0) - int(billing_usage.get("cached_tokens", 0))),
+                        output_tokens=int(billing_usage.get("completion_tokens") or 0),
+                        cached_tokens=billing_usage.get("cached_tokens", 0),
+                        reasoning_tokens=billing_usage.get("reasoning_tokens", 0),
+                        context_window=resolved.context_window,
+                        cost_usd=billing_cost,
+                        cost_currency=billing_currency,
+                        error=final_error,
+                        billable=1 if final_status == "ok" else 0,
+                        ttft_ms=(
+                            int((first_chunk_at - started) * 1000)
+                            if first_chunk_at is not None
+                            else None
+                        ),
+                        reasoning_effort=reasoning_effort,
+                        failure_class=final_failure,
+                        warnings=final_warnings or None,
+                        excluded=final_excluded or None,
                     )
-                    if ctx.get("billing"):
-                        from billing_platform.service import settle_billing_context
+                    if blocked:
+                        from billing_platform.service import (
+                            release_billing_context,
+                            settle_billing_context,
+                        )
 
-                        settle_billing_context(ctx, usage, cost_usd=cost)
-                elif ctx.get("billing"):
-                    from billing_platform.service import (
-                        release_billing_context,
-                        settle_billing_context,
-                    )
+                        if int(billing_usage.get("completion_tokens") or 0) > 0:
+                            settle_billing_context(ctx, billing_usage, cost_usd=billing_cost)
+                        else:
+                            release_billing_context(ctx)
+                    elif final_status == "ok":
+                        self._record_candidate_success(resolved)
+                        self._record_session_usage(
+                            correlation, resolved, current_usage, current_cost, current_currency
+                        )
+                        if ctx.get("billing"):
+                            from billing_platform.service import settle_billing_context
 
-                    partial = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
-                    if status == "cancelled" and partial > 0:
-                        settle_billing_context(ctx, usage, cost_usd=cost)
-                    else:
-                        release_billing_context(ctx)
+                            settle_billing_context(ctx, current_usage, cost_usd=current_cost)
+                    elif ctx.get("billing"):
+                        from billing_platform.service import (
+                            release_billing_context,
+                            settle_billing_context,
+                        )
+
+                        partial = int(current_usage.get("prompt_tokens") or 0) + int(current_usage.get("completion_tokens") or 0)
+                        if final_status == "cancelled" and partial > 0:
+                            settle_billing_context(ctx, current_usage, cost_usd=current_cost)
+                        else:
+                            release_billing_context(ctx)
+                if ctx.get("guardrail_stream") is not None:
+                    ctx["_stream_finalizer"] = _finalize_stream_body
+                else:
+                    _finalize_stream_body()
 
         body = upstream_body()
         if self.middleware.middleware:
             body = transform_chat_sse(body, self.middleware, context)
         if self.privacy is not None:
             body = self.privacy.restore_sse(body, scope=privacy_scope)
-        if protocol != "openai-chat":
-            try:
-                adapter_events = convert_chat_sse(
-                    body,
-                    protocol=protocol,
-                    requested_model=requested_model,
-                )
-            except Exception as error:  # pragma: no cover - generator creation
-                raise GatewayError(classify_failure(error), str(error)) from error
-            body = adapter_events
+        if self.guardrail is not None:
+            tenant_id = self._guardrail_tenant(ctx)
+            if tenant_id:
+                snapshot = self.guardrail.stream_snapshot(tenant_id, model=requested_model)
+                if snapshot is not None:
+                    from guardrail_platform.streaming import (
+                        GuardrailStreamState,
+                        guardrail_stream,
+                    )
+
+                    state = GuardrailStreamState()
+                    ctx["guardrail_stream"] = state
+
+                    async def _evaluate_stream(text: str) -> dict[str, Any]:
+                        return await self.guardrail.evaluate_stream_text(
+                            text, snapshot=snapshot, stage="response", model=requested_model,
+                            request_id=logged["id"],
+                        )
+
+                    def _finalize_stream(st) -> None:
+                        self.guardrail.finalize_stream_events(
+                            st, tenant_id=tenant_id, request_id=logged["id"],
+                            key_id=ctx.get("key_id"), model=requested_model,
+                        )
+
+                    body = guardrail_stream(
+                        body, evaluate=_evaluate_stream, window_chars=snapshot["window_chars"],
+                        state=state, request_id=logged["id"], on_finalize=_finalize_stream,
+                    )
+        try:
+            body = convert_chat_sse(
+                body,
+                protocol=protocol,
+                requested_model=requested_model,
+            )
+        except Exception as error:  # pragma: no cover - generator creation
+            raise GatewayError(classify_failure(error), str(error)) from error
+        if ctx.get("guardrail_stream") is not None:
+            inner = body
+
+            async def _guarded_finalizing_stream(source=inner, context=ctx):
+                try:
+                    async for chunk in source:
+                        yield chunk
+                finally:
+                    finalizer = context.pop("_stream_finalizer", None)
+                    if callable(finalizer):
+                        finalizer()
+                    closer = getattr(source, "aclose", None)
+                    if callable(closer):
+                        try:
+                            await closer()
+                        except Exception:  # noqa: BLE001, S110
+                            pass
+
+            body = _guarded_finalizing_stream()
         return GatewayStream(status_code=stream.status_code, body=body)
 
     def list_requests(self, limit: int = 50) -> list[dict[str, Any]]:

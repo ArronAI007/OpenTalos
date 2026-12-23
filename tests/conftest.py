@@ -363,3 +363,26 @@ def governance_env(tmp_path):
     access = _GatewayAccessStore(db)
     governance = GovernanceService(db, billing=billing, access_store=access)
     return governance, billing, access, db
+
+
+@pytest.fixture
+def guardrail_env(tmp_path):
+    """Isolated guardrail service with shared billing/access/privacy/plugin stores."""
+    from model_platform.control_plane import ControlPlaneStore
+    from privacy.store import PrivacyStore
+    from privacy.engine import PrivacyEngine
+    from plugin_platform.store import PluginStore
+    from guardrail_platform.service import GuardrailService
+
+    db = tmp_path / "guardrail.db"
+    control = ControlPlaneStore(db)
+    billing = _BillingService(db, control_store=control)
+    access = _GatewayAccessStore(db)
+    privacy_store = PrivacyStore(db)
+    privacy_engine = PrivacyEngine(privacy_store, settings_loader=privacy_store.get_settings)
+    plugin_store = PluginStore(tmp_path / "plugins")
+    guardrail = GuardrailService(
+        db, billing=billing, privacy_store=privacy_store, privacy_engine=privacy_engine,
+        plugin_store=plugin_store,
+    )
+    return guardrail, billing, access, privacy_store, plugin_store, db

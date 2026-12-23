@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import re
@@ -149,7 +150,7 @@ class PrivacyEngine:
                 )
                 continue
 
-            def replace(match: re.Match[str]) -> str:
+            def replace(match: re.Match[str], rule: PrivacyRule = rule) -> str:
                 token = self.store.get_or_create_placeholder(
                     scope=scope,
                     rule_id=rule.id,
@@ -280,13 +281,19 @@ class PrivacyEngine:
         scope: str,
     ) -> AsyncIterator[str]:
         buffer = ""
-        async for chunk in source:
-            buffer += chunk
-            while "\n\n" in buffer:
-                block, buffer = buffer.split("\n\n", 1)
-                yield self._restore_sse_block(block, scope=scope) + "\n\n"
-        if buffer:
-            yield self._restore_sse_block(buffer, scope=scope)
+        try:
+            async for chunk in source:
+                buffer += chunk
+                while "\n\n" in buffer:
+                    block, buffer = buffer.split("\n\n", 1)
+                    yield self._restore_sse_block(block, scope=scope) + "\n\n"
+            if buffer:
+                yield self._restore_sse_block(buffer, scope=scope)
+        finally:
+            closer = getattr(source, "aclose", None)
+            if callable(closer):
+                with contextlib.suppress(Exception):
+                    await closer()
 
     def _restore_sse_block(self, block: str, *, scope: str) -> str:
         lines = block.splitlines()

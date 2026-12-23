@@ -28,6 +28,9 @@ FAILURE_CLASSES = (
     "plan_quota_exceeded",
     "rate_limit_exceeded",
     "concurrency_limit_exceeded",
+    # 020 guardrail failure classes
+    "guardrail_blocked",
+    "guardrail_unavailable",
 )
 
 _STATUS_BY_CLASS = {
@@ -41,6 +44,8 @@ _STATUS_BY_CLASS = {
     "plan_quota_exceeded": 429,
     "rate_limit_exceeded": 429,
     "concurrency_limit_exceeded": 429,
+    "guardrail_blocked": 451,
+    "guardrail_unavailable": 503,
     "upstream_timeout": 504,
     "upstream_malformed": 502,
     "all_candidates_failed": 502,
@@ -115,7 +120,8 @@ def is_retryable(error: BaseException) -> bool:
     failure_class = classify_failure(error)
     if failure_class in {"client_cancelled", "invalid_request", "no_eligible_candidate",
                          "upstream_rejected", "model_not_entitled", "plan_quota_exceeded",
-                         "rate_limit_exceeded", "concurrency_limit_exceeded"}:
+                         "rate_limit_exceeded", "concurrency_limit_exceeded", "guardrail_blocked",
+                         "guardrail_unavailable"}:
         return False
     status = getattr(error, "status_code", None)
     if status is not None:

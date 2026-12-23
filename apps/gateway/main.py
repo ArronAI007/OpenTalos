@@ -134,6 +134,7 @@ def create_app(
     access_store: GatewayAccessStore | None = None,
     billing_service=None,
     governance_service=None,
+    guardrail_service=None,
 ) -> FastAPI:
     database = Path(os.environ.get("OPENTALOS_DB_PATH", _DATA_ROOT / "chat.db"))
     from release_platform.migrations import startup_guard
@@ -158,13 +159,14 @@ def create_app(
                 plugin,
                 runner=runner,
             )
+    privacy_engine = PrivacyEngine(
+        privacy_store,
+        settings_loader=privacy_store.get_settings,
+    )
     gateway = service or GatewayService(
         ControlPlaneStore(database),
         upstreams=plugin_upstreams,
-        privacy=PrivacyEngine(
-            privacy_store,
-            settings_loader=privacy_store.get_settings,
-        ),
+        privacy=privacy_engine,
         middleware=GatewayMiddlewarePipeline(
             middleware_plugins,
             timeout_seconds=float(os.environ.get("OPENTALOS_PLUGIN_TIMEOUT", "2")),
@@ -197,12 +199,31 @@ def create_app(
         from governance_platform.service import GovernanceService
 
         governance = GovernanceService(database, billing=billing, access_store=access)
+    guardrail = guardrail_service
+    if guardrail is None and billing is not None:
+        from guardrail_platform.service import GuardrailService
+
+        guardrail = GuardrailService(
+            database, billing=billing, privacy_store=privacy_store,
+            privacy_engine=getattr(gateway, "privacy", None) or privacy_engine,
+            plugin_store=plugin_store,
+        )
+    if guardrail is not None and getattr(gateway, "guardrail", None) is None:
+        gateway.guardrail = guardrail
     app.state.gateway = gateway
     app.state.access_store = access
     app.state.privacy_store = privacy_store
     app.state.plugin_store = plugin_store
     app.state.billing = billing
     app.state.governance = governance
+    app.state.guardrail = guardrail
+
+    def _set_guardrail_context(request: Request, current: dict[str, Any]) -> None:
+        ctx = _gateway_ctx(request)
+        ctx["tenant_id"] = current.get("tenant_id") or (
+            billing.default_tenant_id() if billing is not None else None
+        )
+        ctx["key_id"] = None if current.get("local") else current.get("id")
 
     def _governance_gateway_error(error):
         from gateway.errors import FAILURE_CLASSES
@@ -437,6 +458,7 @@ def create_app(
         settle_status = "error"
         try:
             current = principal(request, "chat.read")
+            _set_guardrail_context(request, current)
             client_name = _request_client_name(request, current)
             governance_result = _prepare_governance(request, current, body.model)
             if governance_result is not None:
@@ -522,6 +544,7 @@ def create_app(
         settle_status = "error"
         try:
             current = principal(request, "chat.read")
+            _set_guardrail_context(request, current)
             client_name = _request_client_name(request, current)
             governance_result = _prepare_governance(request, current, body.model)
             if governance_result is not None:
@@ -593,6 +616,7 @@ def create_app(
         settle_status = "error"
         try:
             current = principal(request, "chat.read")
+            _set_guardrail_context(request, current)
             client_name = _request_client_name(request, current)
             governance_result = _prepare_governance(request, current, body.model)
             if governance_result is not None:
@@ -678,6 +702,7 @@ def create_app(
         settle_status = "error"
         try:
             current = principal(request, "chat.read")
+            _set_guardrail_context(request, current)
             client_name = _request_client_name(request, current)
             governance_result = _prepare_governance(request, current, model)
             if governance_result is not None:

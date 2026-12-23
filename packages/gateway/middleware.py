@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
-from collections.abc import AsyncIterator
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from typing import Any, Protocol
 
 
@@ -101,14 +101,20 @@ async def transform_chat_sse(
     context: dict[str, Any],
 ) -> AsyncIterator[str]:
     buffer = ""
-    async for chunk in source:
-        buffer += chunk
-        while "\n\n" in buffer:
-            block, buffer = buffer.split("\n\n", 1)
-            transformed = await _transform_block(block, pipeline, context)
-            yield transformed + "\n\n"
-    if buffer:
-        yield await _transform_block(buffer, pipeline, context)
+    try:
+        async for chunk in source:
+            buffer += chunk
+            while "\n\n" in buffer:
+                block, buffer = buffer.split("\n\n", 1)
+                transformed = await _transform_block(block, pipeline, context)
+                yield transformed + "\n\n"
+        if buffer:
+            yield await _transform_block(buffer, pipeline, context)
+    finally:
+        closer = getattr(source, "aclose", None)
+        if callable(closer):
+            with contextlib.suppress(Exception):
+                await closer()
 
 
 async def _transform_block(

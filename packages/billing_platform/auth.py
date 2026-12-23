@@ -104,6 +104,7 @@ class AuthService:
         self._login_failures: dict[str, list[float]] = {}
         self.session_rechecker = None
         self.tenant_created_hook = None
+        self.tenant_created_hooks: list = []
 
     def _rate_limited(self, username: str) -> bool:
         cutoff = self._clock() - _LOGIN_WINDOW_SECONDS
@@ -172,6 +173,8 @@ class AuthService:
         self.store.audit(tenant_id, (actor or {}).get("member_id"), "tenant.create", {"name": clean, "currency": currency})
         if self.tenant_created_hook is not None:
             self.tenant_created_hook(tenant_id, actor or {})
+        for hook in list(self.tenant_created_hooks):
+            hook(tenant_id, actor or {})
         return tenant
 
     def update_tenant(self, principal: dict[str, Any], tenant_id: str, **changes: Any) -> dict[str, Any]:
@@ -466,7 +469,7 @@ class AuthService:
         ttl = int(config.get("session_ttl_seconds") or 43200)
         token = secrets.token_urlsafe(32)
         session_id = uuid.uuid4().hex
-        stamp = datetime.datetime.now(datetime.timezone.utc)
+        stamp = datetime.datetime.now(datetime.UTC)
         expires = (stamp + datetime.timedelta(seconds=ttl)).replace(microsecond=0).isoformat()
         with self.store.tx() as connection:
             connection.execute(
@@ -506,7 +509,7 @@ class AuthService:
             ttl = int(self.store.config().get("session_ttl_seconds") or 43200)
         token = secrets.token_urlsafe(32)
         session_id = uuid.uuid4().hex
-        stamp = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+        stamp = datetime.datetime.now(datetime.UTC).replace(microsecond=0)
         expires = (stamp + datetime.timedelta(seconds=max(60, ttl))).isoformat()
         with self.store.tx() as connection:
             connection.execute(
@@ -532,7 +535,7 @@ class AuthService:
         }
 
     def purge_expired_sessions(self, moment: datetime.datetime | None = None) -> int:
-        current = (moment or datetime.datetime.now(datetime.timezone.utc)).replace(microsecond=0).isoformat()
+        current = (moment or datetime.datetime.now(datetime.UTC)).replace(microsecond=0).isoformat()
         stamp = now()
         with self.store.tx() as connection:
             cursor = connection.execute(
@@ -564,7 +567,7 @@ class AuthService:
             expires = datetime.datetime.fromisoformat(row["expires_at"])
         except ValueError as error:
             raise BillingError("invalid session", status_code=401) from error
-        if expires <= datetime.datetime.now(datetime.timezone.utc):
+        if expires <= datetime.datetime.now(datetime.UTC):
             raise BillingError("session expired", status_code=401)
         member = self._get_member_by_id(row["member_id"])
         if member is None or member["status"] != "active":

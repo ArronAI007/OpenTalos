@@ -55,6 +55,7 @@ from sync_routes import create_sync_router
 from billing_routes import create_billing_router
 from identity_routes import create_identity_router
 from governance_routes import create_governance_router
+from guardrail_routes import create_guardrail_router
 from identity_platform.service import IdentityService
 from billing_platform.service import BillingService
 from sync_platform.scopes import apply_backup, collect_backup, save_pre_restore
@@ -352,8 +353,8 @@ def _sse(event: dict) -> str:
 _billing_logger = logging.getLogger("opentalos.billing")
 
 
-async def _billing_loop(billing: BillingService, identity=None, governance=None) -> None:
-    """Periodic billing/identity/governance maintenance (017/018/019)."""
+async def _billing_loop(billing: BillingService, identity=None, governance=None, guardrail=None) -> None:
+    """Periodic billing/identity/governance/guardrail maintenance (017/018/019/020)."""
     while True:
         try:
             billing.last_schedule = await asyncio.to_thread(billing.check_schedule)
@@ -361,6 +362,8 @@ async def _billing_loop(billing: BillingService, identity=None, governance=None)
                 await asyncio.to_thread(identity.check_schedule)
             if governance is not None:
                 await asyncio.to_thread(governance.check_schedule)
+            if guardrail is not None:
+                await asyncio.to_thread(guardrail.check_schedule)
         except Exception:  # noqa: BLE001 - maintenance must not crash API
             _billing_logger.exception("billing schedule check failed")
         await asyncio.sleep(3600)
@@ -455,7 +458,9 @@ def create_app(
         if os.environ.get("OPENTALOS_SYNC_SCHEDULER", "1") == "1":
             sync_task = asyncio.create_task(_sync_loop(sync_service))
         if os.environ.get("OPENTALOS_BILLING_SCHEDULER", "1") == "1":
-            billing_task = asyncio.create_task(_billing_loop(billing_service, identity_service, governance_service))
+            billing_task = asyncio.create_task(
+                _billing_loop(billing_service, identity_service, governance_service, guardrail_service)
+            )
         try:
             yield
         finally:
@@ -576,6 +581,18 @@ def create_app(
     subscriptions = SubscriptionInventory(subscription_store)
     search_key_store = search_key_store or SearchKeyStore(runtime.store.path)
     plugin_store = plugin_store or PluginStore(_DATA_ROOT / "plugins")
+    from guardrail_platform.service import GuardrailService
+
+    guardrail_service = GuardrailService(
+        control_store.path, billing=billing_service, privacy_store=privacy_store,
+        privacy_engine=privacy_engine, plugin_store=plugin_store,
+    )
+    app.state.guardrail = guardrail_service
+    app.include_router(
+        create_guardrail_router(
+            guardrail_service, billing=billing_service, access_store=gateway_access_store
+        )
+    )
     media_service = media_service or MediaGenerationService(
         MediaStore(runtime.store.path, _DATA_ROOT / "media"),
         image_backend=(
