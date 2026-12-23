@@ -70,12 +70,17 @@ jobs:
           if [ "$code" -ne 0 ]; then
             python3 - <<'PY'
           import re
+          import sys
           from pathlib import Path
 
           log = Path("/tmp/pytest.log").read_text(encoding="utf-8", errors="replace")
-          match = re.search(r"=+ ERRORS =+\n(.*?)(?=\n=+ (?:warnings|short test summary|FAILURES)|\Z)", log, re.S)
-          message = (match.group(1) if match else log[-3000:]).strip()
-          message = " | ".join(line.strip() for line in message.splitlines() if line.strip())
+          summary = [line for line in log.splitlines() if line.startswith(("FAILED ", "ERROR "))]
+          if summary:
+              message = " | ".join(summary[:20])
+          else:
+              match = re.search(r"=+ (?:ERRORS|FAILURES) =+\n(.*?)(?=\n=+ (?:warnings|short test summary|ERRORS|FAILURES)|\Z)", log, re.S)
+              message = (match.group(1) if match else log[-3000:]).strip()
+              message = " | ".join(line.strip() for line in message.splitlines() if line.strip())
           print("::error title=Pytest failure::" + message[:1000])
           PY
           fi
