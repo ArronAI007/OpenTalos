@@ -48,7 +48,6 @@ jobs:
 
   build:
     needs: validate
-    if: "!contains(github.ref_name, '-unsigned.') || (matrix.platform == 'darwin' && matrix.arch == 'x86_64')"
     strategy:
       fail-fast: false
       matrix:
