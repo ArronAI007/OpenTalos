@@ -12,7 +12,10 @@ import pytest
 # 没有用 pytest 的 `pythonpath` ini 选项——在这个仓库实际安装的 pytest 9.1.1 上实测不生效
 # （sys.path 里始终没有 packages/），改用最直接可靠、不依赖 pytest 具体版本行为的 conftest.py
 # 手动插入方式。
-_PACKAGES_DIR = Path(__file__).resolve().parent.parent / "packages"
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+_PACKAGES_DIR = _REPO_ROOT / "packages"
 if str(_PACKAGES_DIR) not in sys.path:
     sys.path.insert(0, str(_PACKAGES_DIR))
 
