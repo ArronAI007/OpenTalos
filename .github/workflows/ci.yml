@@ -66,10 +66,16 @@ jobs:
           .venv/bin/pytest tests -q > /tmp/pytest.log 2>&1
           code=$?
           if [ "$code" -ne 0 ]; then
-            awk '/=+ ERRORS =+/{flag=1} flag{print; c++} c>=25{exit}' /tmp/pytest.log | while IFS= read -r line; do
-              [ -n "$line" ] && echo "::error title=Pytest failure::${line}" | cut -c1-1000
-            done
-            tail -n 20 /tmp/pytest.log
+            python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          log = Path("/tmp/pytest.log").read_text(encoding="utf-8", errors="replace")
+          match = re.search(r"=+ ERRORS =+\n(.*?)(?=\n=+ (?:warnings|short test summary|FAILURES)|\Z)", log, re.S)
+          message = (match.group(1) if match else log[-3000:]).strip()
+          message = " | ".join(line.strip() for line in message.splitlines() if line.strip())
+          print("::error title=Pytest failure::" + message[:1000])
+          PY
           fi
           exit "$code"
 
