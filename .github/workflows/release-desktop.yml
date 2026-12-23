@@ -107,7 +107,7 @@ jobs:
         shell: bash
         run: |
           log_file="$RUNNER_TEMP/uv-sync.log"
-          if ! uv sync --group dev 2>&1 | tee "$log_file"; then
+          if ! uv sync --group dev --extra eval 2>&1 | tee "$log_file"; then
             while IFS= read -r line; do
               echo "::error::$line"
             done < <(tail -n 12 "$log_file")

@@ -4,7 +4,7 @@ All notable changes to OpenTalos are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and versions follow Semantic Versioning.
 
-## [Unreleased]
+## [1.0.0] - 2026-12-23
 
 ### Added
 - Local-first AI Control Plane positioning and bilingual README first screen (`README.md`, `README.en.md`).

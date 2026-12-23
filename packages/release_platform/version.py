@@ -27,7 +27,7 @@ def app_version() -> str:
     try:
         return version("opentalos")
     except PackageNotFoundError:
-        return "0.1.1"
+        return "1.0.0"
 
 
 def _version_roots() -> tuple[Path, ...]:
