@@ -60,14 +60,7 @@ jobs:
             platform: darwin
             arch: arm64
             signing: apple
-          - runner: windows-2022
-            platform: win32
-            arch: x86_64
-            signing: windows
-          - runner: ubuntu-24.04
-            platform: linux
-            arch: x86_64
-            signing: none
+          # Linux and Windows desktop packaging are deferred; v1 release targets macOS only.
     runs-on: ${{ matrix.runner }}
     env:
       RELEASE_VERSION: ${{ needs.validate.outputs.release_version }}

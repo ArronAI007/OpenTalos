@@ -20,5 +20,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and 
 - Subscription account pool messaging uses a conditional compliance stance: API keys/custom endpoints are the primary narrative until ToS review permits otherwise.
 
 ### Known Issues
+- v1 desktop releases currently target macOS only (`x86_64`/`arm64`); Linux and Windows desktop packaging are deferred. Without a paid Apple Developer Program account, macOS builds are published as clearly marked `unsigned-preview` artifacts (right-click Open / System Settings approval required).
 - Demo GIF/video and full release binaries/signing depend on the release workflow and credentials; see `release/README.md` and `docs/quickstart.md`.
 - Team Edition (017–021 enterprise capabilities) is optional and not expanded in this release; see `docs/team-edition.md`.

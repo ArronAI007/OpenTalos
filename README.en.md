@@ -26,7 +26,7 @@
 
 ### Desktop (recommended)
 
-1. Download the installer for your platform from [Releases](https://github.com/ArronAI007/OpenTalos/releases) (if no release is published yet, build locally per [release/README.md](release/README.md)).
+1. Download the **macOS** installer (`.dmg`) from [Releases](https://github.com/ArronAI007/OpenTalos/releases) — v1 desktop releases currently target macOS only (Intel/Apple Silicon). Unsigned previews require right-click **Open** or System Settings approval. If no release is published yet, build locally per [release/README.md](release/README.md).
 2. Launch OpenTalos and follow the first-run guide to pick a provider and model — or click **Try Mock mode** if you have no API key yet.
 3. Start your first task.
 

@@ -26,7 +26,7 @@
 
 ### 桌面版（推荐）
 
-1. 从 [Releases](https://github.com/ArronAI007/OpenTalos/releases) 下载对应平台安装包并安装（若暂无 Release，可按 [release/README.md](release/README.md) 本地构建）。
+1. 从 [Releases](https://github.com/ArronAI007/OpenTalos/releases) 下载 **macOS** 安装包（当前 v1 支持 macOS Intel/Apple Silicon；未签名预览需右键“打开”或在系统设置中放行；若暂无 Release，可按 [release/README.md](release/README.md) 本地构建）。
 2. 启动 OpenTalos，按首次启动引导选择 Provider 与模型；没有 API Key 可点击 **Mock 模式立即体验**。
 3. 新建任务，开始第一次对话。
 
