@@ -7,6 +7,7 @@ import { tabFromSearch, type ChatTab } from "@/lib/chat-tab";
 import { HomeComposer } from "@/components/chat/HomeComposer";
 import { HomeRecent } from "@/components/chat/HomeRecent";
 import { HomeTrace } from "@/components/chat/HomeTrace";
+import { OnboardingWizard } from "@/components/onboarding/OnboardingWizard";
 
 export default function Home() {
   const [view, setView] = useState<ChatTab>("chat");
@@ -36,6 +37,7 @@ export default function Home() {
 
   return (
     <section className="flex h-full min-h-0 flex-col">
+      <OnboardingWizard />
       <div className="flex flex-1 flex-col items-center justify-center gap-4 overflow-y-auto py-6">
         <h1 className="text-2xl font-semibold">给 OpenTalos 一个任务</h1>
         <p className="text-sm text-text-secondary">直接在下方输入，发送即开始</p>

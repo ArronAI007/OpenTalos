@@ -1,0 +1,52 @@
+name: Bug report
+description: Report a reproducible problem in OpenTalos
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please remove API keys, subscription tokens, private keys, and private paths before posting.
+  - type: input
+    id: version
+    attributes:
+      label: OpenTalos version / commit
+      placeholder: "e.g. 0.1.1 or commit SHA"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - macOS (arm64)
+        - macOS (x86_64)
+        - Windows (x86_64)
+        - Linux (x86_64)
+        - Source / dev mode
+        - Docker Compose self-host
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      description: Minimal steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior / logs (redacted)
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment details
+      description: OS version, Python/Node versions, provider/model, whether Docker is used

@@ -170,6 +170,13 @@ Windows:
 The workflow imports the Windows certificate and supplies its thumbprint to
 the signing script automatically.
 
+## v1.0 Release Gate (minimum)
+
+- At least **one** target platform must publish a downloadable installer that has passed the smoke flow above (install/upgrade/rollback verification).
+- Other platforms may publish signed installers or clearly marked `unsigned-preview` artifacts; unsigned previews MUST include `UNSIGNED_NOTICE` and `.sha256` checksums and MUST NOT be described as signed/notarized.
+- Platforms not covered in a release must be documented as source-run/coming later rather than linked to a missing signed installer.
+- Keep `runtime/version.json`, artifact names, `.sha256`, update manifests, Release notes, and `README.md`/`docs/quickstart.md` consistent.
+
 ## User Data and Uninstall
 
 Installed builds store writable data in:

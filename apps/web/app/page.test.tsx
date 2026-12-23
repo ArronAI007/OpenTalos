@@ -12,6 +12,9 @@ vi.mock("@/components/chat/HomeRecent", () => ({
 vi.mock("@/components/chat/HomeTrace", () => ({
   HomeTrace: () => <div data-testid="trace" />,
 }));
+vi.mock("@/components/onboarding/OnboardingWizard", () => ({
+  OnboardingWizard: () => null,
+}));
 
 import Home from "./page";
 

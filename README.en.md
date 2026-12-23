@@ -1,0 +1,85 @@
+<div align="center">
+
+# OpenTalos
+
+**Local-first AI Control Plane — manage your models, subscriptions, agents, and evals in one private workspace**
+
+[中文文档](README.md) · [Quickstart](#quickstart) · [Features](#features) · [Community](#community)
+
+</div>
+
+> A desktop app and local console that unifies model providers, API keys, subscription accounts, a local OpenAI-compatible gateway, and external coding agents — while keeping data, keys, sessions, and usage on your machine.
+> This is not a hosted SaaS; optional self-hosted Team Edition modules (tenants, billing, quotas, guardrails) can be enabled when a team needs governance.
+
+> **Demo GIF placeholder**: replace with a real 10-second recording (provider switch + streaming chat + external agent sessions) before release.
+
+## Why OpenTalos
+
+- **One entry for every model**: provider presets, custom OpenAI/Anthropic-compatible endpoints, model discovery, and local routing.
+- **Bring your subscriptions**: manage Claude / ChatGPT / Copilot / Gemini accounts in one pool (subject to each provider's terms; see [docs/subscription-compliance.md](docs/subscription-compliance.md)).
+- **One workspace for local agents**: browse and search sessions from Codex, Claude Code, Pi, and others, with one-click native resume commands.
+- **Local gateway**: expose OpenAI-compatible endpoints (`/v1/chat/completions`, `/v1/models`, ...) so IDEs and external agents reuse your models, routing, and usage accounting.
+- **Extensible toolchain**: Skills marketplace, MCP connections, A2A, DeepResearch, agent evals, and LLM benchmarks.
+- **Local-first privacy**: data, keys, and logs stay local; telemetry is off by default.
+
+## Quickstart
+
+### Desktop (recommended)
+
+1. Download the installer for your platform from [Releases](https://github.com/ArronAI007/OpenTalos/releases) (if no release is published yet, build locally per [release/README.md](release/README.md)).
+2. Launch OpenTalos and follow the first-run guide to pick a provider and model — or click **Try Mock mode** if you have no API key yet.
+3. Start your first task.
+
+### From source
+
+```bash
+uv sync
+cp .env.example .env
+./scripts/start.sh
+# open http://localhost:3010
+```
+
+### Self-host with one command
+
+```bash
+docker compose up -d --build
+# API: http://127.0.0.1:8400/health  Gateway: http://127.0.0.1:3421/healthz  Web: http://127.0.0.1:3010
+```
+
+See [docs/quickstart.md](docs/quickstart.md) for detailed steps, Mock mode, and troubleshooting.
+
+## Features
+
+| Capability | What you can do |
+|---|---|
+| Chat & tools | Streaming multi-model chat, reasoning, tool approvals, MCP / Skills / web search |
+| Providers & subscriptions | Keep provider presets, API keys, subscription accounts, and model catalog in one place |
+| Local gateway | OpenAI-compatible endpoint for external IDEs/agents with routing and failover |
+| Multi-agent sessions | Aggregate local Codex / Claude Code / Pi sessions with history and resume commands |
+| Eval & observability | Agent evals, LLM benchmarks, request ledger, usage, cost, and traces |
+| Research & collaboration | DeepResearch, Skills, A2A, long-running tasks, and session recovery |
+| Optional Team Edition | Self-hosted tenants, billing, plans, OIDC, guardrails, and Embeddings (advanced modules) |
+
+See [docs/comparison.md](docs/comparison.md) for positioning against cloud MaaS, single-purpose clients, office assistants, and self-hosting.
+
+## Privacy & data boundary
+
+- Local data directories, key storage, logs, and traces are documented in [docs/privacy.md](docs/privacy.md); data and keys stay local by default.
+- Telemetry is off by default; any external reporting requires explicit opt-in and can be disabled.
+- Subscription account pooling never bypasses provider authentication or quota terms; see [docs/subscription-compliance.md](docs/subscription-compliance.md).
+
+## Community
+
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) for local checks and the PR flow.
+- Provider preset / Skill / MCP examples live in [docs/extensions.md](docs/extensions.md).
+- Report issues at [Issues](https://github.com/ArronAI007/OpenTalos/issues) and share workflows.
+
+## Detailed docs
+
+- [Quickstart](docs/quickstart.md) · [Privacy & data boundary](docs/privacy.md) · [Comparison](docs/comparison.md)
+- [Extensions](docs/extensions.md) · [Team Edition & 022 backlog disposition](docs/team-edition.md)
+- [Workflows](docs/workflows/) (multi-provider, local gateway, external agents, eval/observability)
+
+## License
+
+Apache License 2.0 (see [LICENSE](LICENSE)).

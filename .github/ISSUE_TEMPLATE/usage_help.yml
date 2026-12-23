@@ -1,0 +1,26 @@
+name: Usage help
+description: Ask for help configuring or using OpenTalos
+labels: [question]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried?
+      description: Commands, pages visited, error messages (redacted)
+    validations:
+      required: true
+  - type: input
+    id: mode
+    attributes:
+      label: How are you running OpenTalos?
+      placeholder: Desktop app / source (scripts/start.sh) / Docker Compose
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted logs or screenshots
