@@ -64,11 +64,11 @@ jobs:
           set +e
           .venv/bin/pytest tests -q > /tmp/pytest.log 2>&1
           code=$?
-          tail -n 60 /tmp/pytest.log
           if [ "$code" -ne 0 ]; then
-            tail -n 30 /tmp/pytest.log | while IFS= read -r line; do
-              echo "::error title=Pytest failure::${line}" | cut -c1-1000
+            awk '/=+ ERRORS =+/{flag=1} flag{print; c++} c>=25{exit}' /tmp/pytest.log | while IFS= read -r line; do
+              [ -n "$line" ] && echo "::error title=Pytest failure::${line}" | cut -c1-1000
             done
+            tail -n 20 /tmp/pytest.log
           fi
           exit "$code"
 
