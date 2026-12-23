@@ -151,10 +151,6 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
         config = DesktopConfig.from_env()
-        # Services this app started can outlive a force quit; stop them before
-        # probing ports, otherwise the next start reuses an old build.
-        reap_stale_services(config)
-        config = resolve_web_config(config)
     except (DesktopConfigError, ServiceStartError) as error:
         print(f"OpenTalos configuration error: {error}", file=sys.stderr)
         return 1
@@ -167,6 +163,15 @@ def main(argv: list[str] | None = None) -> int:
         )
     except (DowngradeBlockedError, RuntimeError) as error:
         print(f"OpenTalos data migration error: {error}", file=sys.stderr)
+        return 1
+
+    try:
+        # Services this app started can outlive a force quit; stop them before
+        # probing ports, otherwise the next start reuses an old build.
+        reap_stale_services(config)
+        config = resolve_web_config(config)
+    except (DesktopConfigError, ServiceStartError) as error:
+        print(f"OpenTalos configuration error: {error}", file=sys.stderr)
         return 1
 
     if send_activation(config.root, data_dir=config.data_dir):
