@@ -80,6 +80,7 @@ docker compose up -d --build
 - [Quickstart](docs/quickstart.md) · [隐私与数据边界](docs/privacy.md) · [定位对比](docs/comparison.md)
 - [扩展示例与贡献](docs/extensions.md) · [Team Edition 与 022 缺口处置](docs/team-edition.md)
 - [使用工作流](docs/workflows/)（多 Provider、本地 Gateway、外部 Agent、评估观测）
+- [使用案例](docs/cases/) · [Demo 录制脚本](docs/demo-script.md)
 
 ## License
 

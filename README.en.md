@@ -80,6 +80,7 @@ See [docs/comparison.md](docs/comparison.md) for positioning against cloud MaaS,
 - [Quickstart](docs/quickstart.md) · [Privacy & data boundary](docs/privacy.md) · [Comparison](docs/comparison.md)
 - [Extensions](docs/extensions.md) · [Team Edition & 022 backlog disposition](docs/team-edition.md)
 - [Workflows](docs/workflows/) (multi-provider, local gateway, external agents, eval/observability)
+- [Use cases](docs/cases/) · [Demo recording script](docs/demo-script.md)
 
 ## License
 

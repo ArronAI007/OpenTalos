@@ -79,6 +79,8 @@ jobs:
           assert "English" in Path("CONTRIBUTING.md").read_text(encoding="utf-8")
           assert re.search(r"pass|conditional|fail", Path("docs/subscription-compliance.md").read_text(encoding="utf-8"))
           assert len(list(Path("docs/workflows").glob("*.md"))) >= 3
+          assert len(list(Path("docs/cases").glob("*.md"))) >= 3
+          assert Path("docs/demo-script.md").is_file()
           team = Path("docs/team-edition.md").read_text(encoding="utf-8")
           missing = [f"G-{i:02d}" for i in range(1, 38) if f"G-{i:02d}" not in team]
           assert not missing, f"docs/team-edition.md missing: {missing}"

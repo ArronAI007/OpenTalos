@@ -69,4 +69,5 @@ curl -sf -o /dev/null http://127.0.0.1:3010/
 - 本地 Gateway 接入外部 Agent：见 [workflows/local-gateway.md](workflows/local-gateway.md)。
 - 外部 Agent 会话聚合：见 [workflows/external-agent.md](workflows/external-agent.md)。
 - 评估与观测演示：见 [workflows/eval-observability.md](workflows/eval-observability.md)。
+- 使用案例：见 [cases/](cases/) 与 [demo-script.md](demo-script.md)。
 - 扩展贡献：见 [extensions.md](extensions.md) 与 [CONTRIBUTING.md](../CONTRIBUTING.md)。
