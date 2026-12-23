@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import base64
 import json
+import struct
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
+from model_platform.presets import get_preset
 
-from gateway.resolver import ResolvedModel
 from gateway.inbound_gemini import (
     chat_request_to_gemini,
     gemini_response_to_chat,
@@ -20,12 +22,12 @@ from gateway.inbound_responses import (
     chat_request_to_responses,
     responses_response_to_chat,
 )
+from gateway.resolver import ResolvedModel
 from gateway.translation import (
     AnthropicStreamTranslator,
     anthropic_to_openai_response,
     openai_to_anthropic_request,
 )
-from model_platform.presets import get_preset
 
 
 class GatewayUpstreamError(RuntimeError):
@@ -70,6 +72,34 @@ class MockUpstream:
                 "completion_tokens": 1,
                 "total_tokens": 2,
             },
+        }
+
+    async def embed(
+        self,
+        resolved: ResolvedModel,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        from gateway.embeddings import estimate_embedding_tokens, input_texts
+
+        texts = input_texts(payload.get("input") or "")
+        encoding = payload.get("encoding_format") or "float"
+        data = []
+        for index, _text in enumerate(texts):
+            vector = [float((index + offset) % 7) / 10.0 + 0.01 for offset in range(4)]
+            if encoding == "base64":
+                encoded = base64.b64encode(
+                    b"".join(struct.pack("<f", item) for item in vector)
+                ).decode("ascii")
+                embedding: Any = encoded
+            else:
+                embedding = vector
+            data.append({"object": "embedding", "index": index, "embedding": embedding})
+        tokens = estimate_embedding_tokens(texts)
+        return {
+            "object": "list",
+            "data": data,
+            "model": resolved.model_id,
+            "usage": {"prompt_tokens": tokens, "total_tokens": tokens},
         }
 
     async def stream(
@@ -119,6 +149,65 @@ class OpenAICompatibleUpstream:
             )
         self._raise_for_status(response)
         return response.json()
+
+    async def embed(
+        self,
+        resolved: ResolvedModel,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        from gateway.embeddings import MAX_EMBEDDING_RESPONSE_BYTES
+
+        body: dict[str, Any] = {
+            "model": resolved.model_id,
+            "input": payload.get("input"),
+            "encoding_format": payload.get("encoding_format") or "float",
+        }
+        if payload.get("dimensions") is not None:
+            body["dimensions"] = payload["dimensions"]
+        endpoint = self._embedding_endpoint(resolved)
+        async with self._client(resolved) as client, client.stream(
+            "POST",
+            endpoint,
+            json=body,
+            headers={"Authorization": f"Bearer {resolved.api_key}"},
+        ) as response:
+            if response.status_code >= 400:
+                detail = await _response_detail(response)
+                raise GatewayUpstreamError(response.status_code, detail)
+            chunks: list[bytes] = []
+            total = 0
+            async for chunk in response.aiter_bytes():
+                total += len(chunk)
+                if total > MAX_EMBEDDING_RESPONSE_BYTES:
+                    raise GatewayUpstreamError(
+                        502,
+                        "upstream embedding response too large",
+                        failure_class="upstream_malformed",
+                    )
+                chunks.append(chunk)
+        try:
+            data = json.loads(b"".join(chunks).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise GatewayUpstreamError(
+                502,
+                "upstream sent malformed embedding response",
+                failure_class="upstream_malformed",
+            ) from error
+        if not isinstance(data, dict):
+            raise GatewayUpstreamError(
+                502,
+                "upstream sent malformed embedding response",
+                failure_class="upstream_malformed",
+            )
+        return data
+
+    @staticmethod
+    def _embedding_endpoint(resolved: ResolvedModel) -> str:
+        preset = get_preset(resolved.provider)
+        base = resolved.base_url or (preset.default_base_url if preset else None)
+        if not base:
+            raise GatewayUpstreamError(400, f"provider {resolved.provider!r} requires a base_url")
+        return f"{base.rstrip('/')}/embeddings"
 
     async def stream(
         self,

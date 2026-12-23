@@ -29,7 +29,7 @@ def test_fixed_sample_totals_and_cache_hit_rate(tmp_path: Path) -> None:
     assert report["cache_write_tokens"] == 20
     assert report["total_tokens"] == FIXED_TOTAL
     assert report["cache_hit_rate"] == pytest.approx(1000 / 1100 * 100)
-    assert csv_line[-4] == "1170"  # total_tokens column
+    assert csv_line[-8] == "1170"  # total_tokens column (4 embedding columns appended in 021)
 
 
 def test_zero_cache_reads_report_zero_hit_rate(tmp_path: Path) -> None:

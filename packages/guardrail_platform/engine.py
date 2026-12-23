@@ -260,6 +260,15 @@ def transform_payload(
 ) -> dict[str, Any]:
     result = copy.deepcopy(payload)
     if stage == "request":
+        if "messages" not in result and "input" in result:
+            value = result.get("input")
+            if isinstance(value, str):
+                result["input"] = callback(value)
+            elif isinstance(value, list):
+                result["input"] = [
+                    callback(item) if isinstance(item, str) else item for item in value
+                ]
+            return result
         for message in result.get("messages") or []:
             if not isinstance(message, dict):
                 continue

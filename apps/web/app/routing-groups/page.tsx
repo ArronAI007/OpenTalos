@@ -46,6 +46,7 @@ export default function RoutingGroupsPage() {
   const [models, setModels] = useState<ModelDescriptor[]>([]);
   const [name, setName] = useState("");
   const [mode, setMode] = useState<RoutingMode>("order");
+  const [purpose, setPurpose] = useState<"chat" | "embedding">("chat");
   const [preference, setPreference] = useState<RoutingPreference>("none");
   const [targets, setTargets] = useState("");
   const [sticky, setSticky] = useState(true);
@@ -65,17 +66,21 @@ export default function RoutingGroupsPage() {
       });
   }, []);
 
+  const modelPurpose = (model: ModelDescriptor): "chat" | "embedding" =>
+    model.purpose ?? (model.protocol === "openai-embedding" ? "embedding" : "chat");
   const suggestions = useMemo(
     () =>
       Array.from(
         new Set(
-          models.map(
-            (model) =>
-              `${model.provider}/${model.account_name}/${model.model_id}`
-          )
+          models
+            .filter((model) => modelPurpose(model) === purpose)
+            .map(
+              (model) =>
+                `${model.provider}/${model.account_name}/${model.model_id}`
+            )
         )
       ).slice(0, 8),
-    [models]
+    [models, purpose]
   );
 
   if (groups === null) return <PageSkeleton />;
@@ -92,6 +97,7 @@ export default function RoutingGroupsPage() {
         members,
         sticky,
         preference,
+        purpose,
       });
       setGroups((current) => [created, ...(current ?? [])]);
       setName("");
@@ -201,6 +207,15 @@ export default function RoutingGroupsPage() {
             会话粘性
           </label>
           <select
+            value={purpose}
+            onChange={(event) => setPurpose(event.target.value as "chat" | "embedding")}
+            className="rounded-lg border border-border px-3 py-1.5 text-sm"
+            aria-label="路由组用途"
+          >
+            <option value="chat">对话 Chat</option>
+            <option value="embedding">向量 Embedding</option>
+          </select>
+          <select
             value={preference}
             onChange={(event) => setPreference(event.target.value as RoutingPreference)}
             className="rounded-lg border border-border px-3 py-1.5 text-sm"
@@ -267,6 +282,9 @@ export default function RoutingGroupsPage() {
                 <code className="rounded bg-sidebar px-1.5 py-0.5 text-xs text-text-secondary">
                   group/{group.name}
                 </code>
+                <span className="rounded-full bg-sidebar px-2 py-0.5 text-[10px] text-text-secondary">
+                  {group.purpose === "embedding" ? "Embedding" : "Chat"}
+                </span>
                 <span className="flex-1" />
                 <select
                   aria-label="候选偏好"

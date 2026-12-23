@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -58,7 +59,7 @@ class BillingService:
 
     def check_schedule(self, moment: datetime.datetime | None = None) -> dict[str, Any]:
         """Auto-grant periodic allowances, close due past periods and purge sessions."""
-        current = moment or datetime.datetime.now(datetime.timezone.utc)
+        current = moment or datetime.datetime.now(datetime.UTC)
         purged_sessions = self.auth.purge_expired_sessions(current)
         tz = str(self.store.config().get("billing_timezone") or "")
         period_id = period_id_for(current, tz)
@@ -73,7 +74,7 @@ class BillingService:
             rows = connection.execute(
                 "SELECT id, period_end FROM billing_periods WHERE status = 'open'"
             ).fetchall()
-        stamp = current.astimezone(datetime.timezone.utc).isoformat()
+        stamp = current.astimezone(datetime.UTC).isoformat()
         for row in rows:
             if row["period_end"] <= stamp:
                 self.invoices.close_period(row["id"], moment=current)
@@ -99,7 +100,7 @@ class BillingService:
         total = 0
         import datetime as _dt
 
-        current = _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat()
+        current = _dt.datetime.now(_dt.UTC).replace(microsecond=0).isoformat()
         with self.store._connect() as connection:
             rows = connection.execute(
                 "SELECT * FROM free_allowance_grants WHERE tenant_id = ? AND status = 'active'"
@@ -119,6 +120,7 @@ class BillingService:
         *,
         request_id: str,
         key_id: str | None = None,
+        embedding: bool = False,
     ) -> dict[str, Any]:
         enriched = self.enrich_principal(principal)
         tenant = self.auth.get_tenant(enriched["tenant_id"])
@@ -126,9 +128,16 @@ class BillingService:
             raise BillingError("tenant suspended", status_code=403, code="tenant_suspended")
         snapshot = self._model_price_snapshot(model)
         config = self.store.config()
-        serialized = json.dumps(payload.get("messages") or payload.get("input") or payload.get("contents") or "", ensure_ascii=False)
-        estimated_input = max(1, len(serialized) // 4)
-        max_tokens = int(payload.get("max_tokens") or payload.get("max_output_tokens") or 4096)
+        if embedding:
+            raw_input = payload.get("input") or ""
+            texts = raw_input if isinstance(raw_input, list) else [raw_input]
+            total_bytes = sum(len(str(item).encode("utf-8")) for item in texts)
+            estimated_input = max(1, math.ceil(total_bytes / 3))
+            max_tokens = 0
+        else:
+            serialized = json.dumps(payload.get("messages") or payload.get("input") or payload.get("contents") or "", ensure_ascii=False)
+            estimated_input = max(1, len(serialized) // 4)
+            max_tokens = int(payload.get("max_tokens") or payload.get("max_output_tokens") or 4096)
         estimated = estimate_charge_micros(
             estimated_input_tokens=estimated_input,
             max_tokens=max_tokens,
@@ -220,7 +229,7 @@ def settle_billing_context(req_ctx: dict[str, Any] | None, usage: dict[str, Any]
     service: BillingService = info["service"]
     try:
         service.settle(info["charge_id"], usage, cost_usd=cost_usd)
-    except Exception:  # noqa: BLE001 - billing must not crash responses after serving
+    except Exception:  # noqa: BLE001, S110 - billing must not crash responses after serving
         pass
     req_ctx.pop("billing", None)
 
@@ -234,6 +243,6 @@ def release_billing_context(req_ctx: dict[str, Any] | None) -> None:
     service: BillingService = info["service"]
     try:
         service.release(info["charge_id"])
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
     req_ctx.pop("billing", None)

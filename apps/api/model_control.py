@@ -4,27 +4,29 @@ from __future__ import annotations
 
 import asyncio
 import datetime
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, HTTPException, Query
+from admin_auth import is_platform_principal, resolve_admin_principal
+from agent_platform.session_metadata import cached_session_metadata
+from agent_platform.session_usage import SessionUsageScanner
+from billing_platform.auth import BillingError
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-
+from gateway.request_log import GatewayRequestLog
 from model_platform.app_settings import AppSettingsStore
 from model_platform.control_plane import (
+    ControlPlaneConflictError,
     ControlPlaneStore,
     ControlPlaneValidationError,
 )
 from model_platform.discovery import ModelDiscovery
 from model_platform.importers import preview_import
+from model_platform.otlp import export_usage_otlp
 from model_platform.presets import list_presets
 from model_platform.quota_readers import ProviderQuotaReader
-from model_platform.otlp import export_usage_otlp
 from model_platform.usage_alerts import check_usage_alerts
-from gateway.request_log import GatewayRequestLog
-from agent_platform.session_metadata import cached_session_metadata
-from agent_platform.session_usage import SessionUsageScanner
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ImportPreviewBody(BaseModel):
@@ -81,6 +83,7 @@ class CreateRoutingGroupBody(BaseModel):
     sticky: bool = True
     intent_model: str | None = None
     preference: RoutingPreference = "none"
+    purpose: Literal["chat", "embedding"] = "chat"
 
 
 class UpdateRoutingGroupBody(BaseModel):
@@ -89,6 +92,36 @@ class UpdateRoutingGroupBody(BaseModel):
     sticky: bool | None = None
     intent_model: str | None = None
     preference: RoutingPreference | None = None
+    purpose: Literal["chat", "embedding"] | None = None
+
+
+class CreateModelBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model_id: str = Field(min_length=1, max_length=200)
+    display_name: str | None = Field(default=None, min_length=1, max_length=200)
+    purpose: Literal["chat", "embedding"] = "chat"
+
+
+class UpdateModelBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    purpose: Literal["chat", "embedding"] | None = None
+    display_name: str | None = Field(default=None, min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def require_change(self):
+        if not self.model_fields_set:
+            raise ValueError("at least one field is required")
+        return self
+
+
+class EmbeddingConfigBody(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    max_inputs: Any = None
+    max_chars_per_input: Any = None
+    max_total_chars: Any = None
 
 
 class RoutingIntentBody(BaseModel):
@@ -159,10 +192,49 @@ class SetDefaultModelBody(BaseModel):
 def create_model_control_router(
     store: ControlPlaneStore,
     discovery: ModelDiscovery | None = None,
+    *,
+    billing=None,
+    access_store=None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/model-control", tags=["model-control"])
     model_discovery = discovery or ModelDiscovery()
     usage_log = GatewayRequestLog(store.path)
+
+    def _audit(action: str, details: dict[str, Any], principal: dict[str, Any] | None = None,
+               *, target_type: str | None = None, target_id: str | None = None) -> None:
+        if billing is None:
+            return
+        principal = principal or {}
+        try:
+            billing.store.audit(
+                None,
+                principal.get("member_id"),
+                action,
+                details,
+                actor_type=principal.get("actor_type") or "admin",
+                actor_label=principal.get("actor_label") or principal.get("username"),
+                target_type=target_type,
+                target_id=target_id,
+            )
+        except Exception:  # noqa: BLE001, S110
+            pass
+
+    def _platform(request: Request) -> dict[str, Any]:
+        if billing is None:
+            return {"local": True, "actor_type": "local", "actor_label": "local"}
+        try:
+            principal = resolve_admin_principal(
+                billing, access_store, request, force_recheck=False
+            )
+        except BillingError as error:
+            raise HTTPException(error.status_code, error.detail) from error
+        if not is_platform_principal(principal, billing):
+            _audit(
+                "admin.denied", {"reason": "forbidden_scope"},
+                principal, target_type="model_control",
+            )
+            raise HTTPException(403, "forbidden")
+        return principal
 
     @router.get("/presets")
     async def presets() -> dict:
@@ -259,6 +331,45 @@ def create_model_control_router(
     async def list_models(account_id: str | None = None, q: str | None = None) -> dict:
         return {"models": store.list_models(account_id=account_id, query=q)}
 
+    @router.post("/accounts/{account_id}/models", status_code=201)
+    async def create_model(account_id: str, body: CreateModelBody, request: Request) -> dict:
+        principal = _platform(request)
+        try:
+            model = store.add_model(
+                account_id,
+                model_id=body.model_id,
+                purpose=body.purpose,
+                display_name=body.display_name,
+            )
+        except ControlPlaneConflictError as error:
+            raise HTTPException(409, str(error)) from error
+        except ControlPlaneValidationError as error:
+            raise HTTPException(400, str(error)) from error
+        _audit("embedding.model.added", {
+            "account_id": account_id, "model_id": model["model_id"],
+            "purpose": model["purpose"], "protocol": model["protocol"],
+        }, principal, target_type="model", target_id=model["id"])
+        return model
+
+    @router.patch("/models/{model_row_id}")
+    async def update_model(model_row_id: str, body: UpdateModelBody, request: Request) -> dict:
+        principal = _platform(request)
+        try:
+            model = store.update_model(
+                model_row_id,
+                purpose=body.purpose,
+                display_name=body.display_name,
+            )
+        except ControlPlaneValidationError as error:
+            raise HTTPException(400, str(error)) from error
+        if model is None:
+            raise HTTPException(404, "model not found")
+        _audit("embedding.model.updated", {
+            "model_id": model["model_id"], "account_id": model["account_id"],
+            "purpose": model["purpose"], "protocol": model["protocol"],
+        }, principal, target_type="model", target_id=model["id"])
+        return model
+
     @router.get("/default-models")
     async def list_default_models() -> dict:
         return {"defaults": store.list_default_models()}
@@ -267,7 +378,9 @@ def create_model_control_router(
     async def set_default_model(
         purpose: Literal["chat", "embedding"],
         body: SetDefaultModelBody,
+        request: Request,
     ) -> dict:
+        principal = _platform(request)
         try:
             store.set_default_model(
                 purpose,
@@ -276,17 +389,44 @@ def create_model_control_router(
             )
         except ControlPlaneValidationError as error:
             raise HTTPException(400, str(error)) from error
+        if purpose == "embedding":
+            _audit("embedding.default.updated", {
+                "action": "set", "account_id": body.account_id, "model_id": body.model_id,
+            }, principal, target_type="default_model", target_id="embedding")
         return {"defaults": store.list_default_models()}
 
     @router.delete("/default-models/{purpose}")
     async def clear_default_model(
         purpose: Literal["chat", "embedding"],
+        request: Request,
     ) -> dict:
+        principal = _platform(request)
         try:
             store.clear_default_model(purpose)
         except ControlPlaneValidationError as error:
             raise HTTPException(400, str(error)) from error
+        if purpose == "embedding":
+            _audit("embedding.default.updated", {"action": "clear"}, principal,
+                   target_type="default_model", target_id="embedding")
         return {"defaults": store.list_default_models()}
+
+    @router.get("/embedding-config")
+    async def get_embedding_config(request: Request) -> dict:
+        _platform(request)
+        return store.get_embedding_config()
+
+    @router.put("/embedding-config")
+    async def update_embedding_config(body: EmbeddingConfigBody, request: Request) -> dict:
+        principal = _platform(request)
+        try:
+            updated = store.update_embedding_config(
+                body.model_dump(exclude_unset=True)
+            )
+        except ControlPlaneValidationError as error:
+            raise HTTPException(400, str(error)) from error
+        _audit("embedding.config.updated", {"config": updated}, principal,
+               target_type="embedding_config")
+        return updated
 
     @router.post("/imports/legacy")
     async def import_legacy() -> dict:
@@ -313,24 +453,33 @@ def create_model_control_router(
         return {"groups": store.list_routing_groups()}
 
     @router.post("/routing-groups", status_code=201)
-    async def create_routing_group(body: CreateRoutingGroupBody) -> dict:
+    async def create_routing_group(body: CreateRoutingGroupBody, request: Request) -> dict:
+        principal = _platform(request)
         try:
-            return store.create_routing_group(
+            group = store.create_routing_group(
                 name=body.name,
                 mode=body.mode,
                 members=[member.model_dump() for member in body.members],
                 sticky=body.sticky,
                 intent_model=body.intent_model,
                 preference=body.preference,
+                purpose=body.purpose,
             )
         except ControlPlaneValidationError as error:
             raise HTTPException(400, str(error)) from error
+        _audit("embedding.routing_group.created", {
+            "name": group["name"], "purpose": group["purpose"],
+            "mode": group["mode"], "members": len(group["members"]),
+        }, principal, target_type="routing_group", target_id=group["id"])
+        return group
 
     @router.patch("/routing-groups/{group_id}")
     async def update_routing_group(
         group_id: str,
         body: UpdateRoutingGroupBody,
+        request: Request,
     ) -> dict:
+        principal = _platform(request)
         try:
             group = store.update_routing_group(
                 group_id,
@@ -343,6 +492,24 @@ def create_model_control_router(
                 sticky=body.sticky,
                 intent_model=body.intent_model,
                 preference=body.preference,
+                purpose=body.purpose,
+            )
+        except ControlPlaneValidationError as error:
+            raise HTTPException(400, str(error)) from error
+        if group is None:
+            raise HTTPException(404, "routing group not found")
+        _audit("embedding.routing_group.updated", {
+            "name": group["name"], "purpose": group["purpose"],
+            "mode": group["mode"], "members": len(group["members"]),
+        }, principal, target_type="routing_group", target_id=group["id"])
+        return group
+
+    @router.post("/routing-groups/{group_id}/intents")
+    async def add_routing_intent(group_id: str, body: RoutingIntentBody, request: Request) -> dict:
+        _platform(request)
+        try:
+            group = store.add_routing_intent(
+                group_id, name=body.name, keywords=body.keywords, target=body.target
             )
         except ControlPlaneValidationError as error:
             raise HTTPException(400, str(error)) from error
@@ -350,26 +517,21 @@ def create_model_control_router(
             raise HTTPException(404, "routing group not found")
         return group
 
-    @router.post("/routing-groups/{group_id}/intents")
-    async def add_routing_intent(group_id: str, body: RoutingIntentBody) -> dict:
-        group = store.add_routing_intent(
-            group_id, name=body.name, keywords=body.keywords, target=body.target
-        )
-        if group is None:
-            raise HTTPException(404, "routing group not found")
-        return group
-
     @router.delete("/routing-groups/{group_id}/intents/{intent_id}")
-    async def delete_routing_intent(group_id: str, intent_id: str) -> dict:
+    async def delete_routing_intent(group_id: str, intent_id: str, request: Request) -> dict:
+        _platform(request)
         group = store.delete_routing_intent(group_id, intent_id)
         if group is None:
             raise HTTPException(404, "routing group not found")
         return group
 
     @router.delete("/routing-groups/{group_id}", status_code=204)
-    async def delete_routing_group(group_id: str) -> None:
+    async def delete_routing_group(group_id: str, request: Request) -> None:
+        principal = _platform(request)
         if not store.delete_routing_group(group_id):
             raise HTTPException(404, "routing group not found")
+        _audit("embedding.routing_group.deleted", {"group_id": group_id}, principal,
+               target_type="routing_group", target_id=group_id)
 
     @router.get("/quotas")
     async def list_quotas(account_id: str | None = None) -> dict:
@@ -407,7 +569,7 @@ def create_model_control_router(
                         reset_at=reading.reset_at,
                     )
                 item["readings"] = len(readings)
-            except Exception as error:  # provider errors must not break the page
+            except Exception as error:  # noqa: BLE001 - provider errors must not break the page
                 item["error"] = str(error)
             results.append(item)
         return {"results": results}
@@ -490,8 +652,8 @@ def create_model_control_router(
 
                 channels = json.loads(body.channels_json)
                 if not isinstance(channels, dict):
-                    raise ValueError
-            except ValueError as error:
+                    raise TypeError("channels_json must be an object")
+            except (ValueError, TypeError) as error:
                 raise HTTPException(400, "channels_json must be a JSON object") from error
         return {
             "settings": store.update_alert_settings(
@@ -647,9 +809,10 @@ def create_model_control_router(
                 return False
             if project and proj != project:
                 return False
-            if needle and needle not in f"{title} {item['session_id']} {proj} {' '.join(item['models'])}".lower():
-                return False
-            return True
+            return not (
+                needle
+                and needle not in f"{title} {item['session_id']} {proj} {' '.join(item['models'])}".lower()
+            )
 
         active_map = {
             (row["session_id"], row["client_name"]): float(row["active_seconds"] or 0)
@@ -675,12 +838,10 @@ def create_model_control_router(
             item["tokens_missing"] = item["tokens"] == 0
             if item["tokens_missing"]:
                 item["tokens"] = None
-            item["active_seconds"] = int(
-                round(
-                    active_map.get(
-                        (item["session_id"], item["agent"]),
-                        item["duration_ms"] / 1000,
-                    )
+            item["active_seconds"] = round(
+                active_map.get(
+                    (item["session_id"], item["agent"]),
+                    item["duration_ms"] / 1000,
                 )
             )
 
@@ -819,6 +980,7 @@ def create_model_control_router(
 
     @router.get("/usage/report")
     async def usage_report(
+        request: Request,
         start: str | None = None,
         end: str | None = None,
         status: str | None = None,
@@ -826,8 +988,12 @@ def create_model_control_router(
         agent: str | None = None,
         model: str | None = None,
         provider: str | None = None,
+        protocol: str | None = None,
+        tenant_id: str | None = None,
+        key_id: str | None = None,
         timezone: str | None = None,
     ) -> dict:
+        _platform(request)
         selected = timezone
         if selected is None:
             selected = str(AppSettingsStore(store).get().get("timezone") or "") or None
@@ -840,11 +1006,13 @@ def create_model_control_router(
                 raise HTTPException(400, "timezone must be an IANA zone") from error
         return usage_log.usage_report(
             start=start, end=end, status=status, search=search, agent=agent,
-            model=model, provider=provider, timezone=selected,
+            model=model, provider=provider, protocol=protocol, tenant_id=tenant_id,
+            key_id=key_id, timezone=selected,
         )
 
     @router.get("/usage/requests")
     async def usage_requests(
+        request: Request,
         start: str | None = None,
         end: str | None = None,
         status: str | None = None,
@@ -852,11 +1020,15 @@ def create_model_control_router(
         agent: str | None = None,
         model: str | None = None,
         provider: str | None = None,
+        protocol: str | None = None,
+        tenant_id: str | None = None,
+        key_id: str | None = None,
         sort: str | None = None,
         order: str = "desc",
         limit: int = Query(100, ge=1, le=500),
         offset: int = Query(0, ge=0),
     ) -> dict:
+        _platform(request)
         return usage_log.query_requests(
             start=start,
             end=end,
@@ -865,6 +1037,9 @@ def create_model_control_router(
             agent=agent,
             model=model,
             provider=provider,
+            protocol=protocol,
+            tenant_id=tenant_id,
+            key_id=key_id,
             sort=sort,
             order=order,
             limit=limit,
@@ -873,6 +1048,7 @@ def create_model_control_router(
 
     @router.get("/usage.csv")
     async def usage_csv(
+        request: Request,
         start: str | None = None,
         end: str | None = None,
         status: str | None = None,
@@ -882,7 +1058,11 @@ def create_model_control_router(
         provider: str | None = None,
         account_name: str | None = None,
         client_name: str | None = None,
+        protocol: str | None = None,
+        tenant_id: str | None = None,
+        key_id: str | None = None,
     ) -> StreamingResponse:
+        _platform(request)
         filters = {
             "start": start,
             "end": end,
@@ -893,6 +1073,9 @@ def create_model_control_router(
             "provider": provider,
             "account_name": account_name,
             "client_name": client_name,
+            "protocol": protocol,
+            "tenant_id": tenant_id,
+            "key_id": key_id,
         }
         headers = {"Content-Disposition": 'attachment; filename="opentalos-usage.csv"'}
         if await asyncio.to_thread(usage_log.count_export_rows, **filters) >= 500_000:

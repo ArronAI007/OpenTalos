@@ -64,9 +64,11 @@ export interface ModelDescriptor {
   model_id: string;
   display_name: string;
   protocol: string;
+  purpose?: "chat" | "embedding";
   context_window: number | null;
   supports_tools: boolean;
   supports_thinking: boolean;
+  supports_vision?: boolean;
   source: string;
   fetched_at: string;
 }
@@ -81,6 +83,7 @@ export interface DefaultModel {
   model_id: string;
   display_name: string;
   protocol: string;
+  purpose?: "chat" | "embedding";
   selection: "manual" | "automatic";
 }
 
@@ -112,6 +115,7 @@ export interface RoutingGroup {
   mode: RoutingMode;
   sticky: boolean;
   preference?: RoutingPreference;
+  purpose?: "chat" | "embedding";
   intent_model: string | null;
   created_at: string;
   updated_at: string;
@@ -316,6 +320,58 @@ export async function listControlPlaneModels(
   ).then((data) => data.models);
 }
 
+export async function addControlPlaneModel(
+  accountId: string,
+  input: {
+    model_id: string;
+    display_name?: string;
+    purpose: "chat" | "embedding";
+  }
+): Promise<ModelDescriptor> {
+  return fetchJson<ModelDescriptor>(
+    `${API_URL}/api/model-control/accounts/${accountId}/models`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }
+  );
+}
+
+export async function updateControlPlaneModel(
+  modelRowId: string,
+  input: { purpose?: "chat" | "embedding"; display_name?: string }
+): Promise<ModelDescriptor> {
+  return fetchJson<ModelDescriptor>(
+    `${API_URL}/api/model-control/models/${modelRowId}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }
+  );
+}
+
+export async function getEmbeddingConfig(): Promise<EmbeddingConfig> {
+  return fetchJson<EmbeddingConfig>(
+    `${API_URL}/api/model-control/embedding-config`,
+    { cache: "no-store" }
+  );
+}
+
+export async function saveEmbeddingConfig(
+  input: Partial<EmbeddingConfig>
+): Promise<EmbeddingConfig> {
+  return fetchJson<EmbeddingConfig>(
+    `${API_URL}/api/model-control/embedding-config`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }
+  );
+}
+
 export async function listDefaultModels(): Promise<DefaultModels> {
   return fetchJson<{ defaults: DefaultModels }>(
     `${API_URL}/api/model-control/default-models`,
@@ -386,12 +442,19 @@ export async function listRoutingGroups(): Promise<RoutingGroup[]> {
   ).then((data) => data.groups);
 }
 
+export interface EmbeddingConfig {
+  max_inputs: number;
+  max_chars_per_input: number;
+  max_total_chars: number;
+}
+
 export async function createRoutingGroup(input: {
   name: string;
   mode: RoutingMode;
   members: Array<{ target: string; weight: number }>;
   sticky: boolean;
   preference?: RoutingPreference;
+  purpose?: "chat" | "embedding";
 }): Promise<RoutingGroup> {
   return fetchJson<RoutingGroup>(`${API_URL}/api/model-control/routing-groups`, {
     method: "POST",
@@ -408,6 +471,7 @@ export async function updateRoutingGroup(
     sticky?: boolean;
     intent_model?: string | null;
     preference?: RoutingPreference;
+    purpose?: "chat" | "embedding";
   }
 ): Promise<RoutingGroup> {
   return fetchJson<RoutingGroup>(
@@ -533,6 +597,9 @@ export function usageCsvUrl(options?: {
   provider?: string;
   account_name?: string;
   client_name?: string;
+  protocol?: string;
+  tenant_id?: string;
+  key_id?: string;
 }): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(options ?? {})) {
@@ -551,6 +618,9 @@ export async function downloadUsageCsv(options?: {
   provider?: string;
   account_name?: string;
   client_name?: string;
+  protocol?: string;
+  tenant_id?: string;
+  key_id?: string;
 }): Promise<void> {
   const url = usageCsvUrl(options);
   if (window.pywebview) {
@@ -740,6 +810,9 @@ export async function listUsageRequests(options?: {
   agent?: string;
   model?: string;
   provider?: string;
+  protocol?: string;
+  tenant_id?: string;
+  key_id?: string;
   sort?: string;
   order?: "asc" | "desc";
   limit?: number;
@@ -810,6 +883,9 @@ export async function fetchUsageReport(options?: {
   agent?: string;
   model?: string;
   provider?: string;
+  protocol?: string;
+  tenant_id?: string;
+  key_id?: string;
 }): Promise<UsageReport> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(options ?? {})) {
