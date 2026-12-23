@@ -1,5 +1,8 @@
 # OpenTalos Release Builds
 
+Current v1 release target: **macOS** (`x86_64` and `arm64`). Linux and Windows
+desktop packaging are deferred for now.
+
 The M8 release pipeline builds one self-contained desktop application per
 platform. PyInstaller runs the Python API, Gateway, and desktop shell from one
 executable. Next.js runs from its standalone output with the bundled Node.js
@@ -19,8 +22,10 @@ The default output is `dist/releases/OpenTalos-0.1.1-macos-<arch>.dmg`.
 Each build also writes a version-independent `latest/download` alias, such as
 `OpenTalos-macos-<arch>.dmg`, with its own `.sha256` file.
 
-Linux and Windows use the same command on their native build hosts. Packaging
-requires `dpkg-deb` on Linux and Inno Setup 6 on Windows.
+Linux and Windows use the same command on their native build hosts (currently
+deferred for v1; packaging requires `dpkg-deb` on Linux and Inno Setup 6 on
+Windows). Without a paid Apple Developer Program account, build with
+`ALLOW_UNSIGNED`/`-unsigned.` tag as an unsigned preview; see `UNSIGNED_NOTICE`.
 
 Useful options:
 

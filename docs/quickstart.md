@@ -2,14 +2,20 @@
 
 **English quickstart summary:** Install from [Releases](https://github.com/ArronAI007/OpenTalos/releases) (or build with `release/README.md`), or run from source with `uv sync && cp .env.example .env && ./scripts/start.sh` (open `http://localhost:3010`). Without an API key, choose **Mock mode** in the first-run guide. Self-host with `docker compose up -d --build` (API `:8400`, Gateway `:3421`, Web `:3010`).
 
-## 1. 桌面版（推荐）
+## 1. 桌面版（推荐，当前支持 macOS）
 
-1. 从 [Releases](https://github.com/ArronAI007/OpenTalos/releases) 下载对应平台安装包并安装。若 Releases 暂无二进制资产，可按 [`release/README.md`](../release/README.md) 在本机构建。
-2. 启动应用，按首次启动引导选择 Provider：
+> 当前 v1 桌面发布目标为 **macOS**（Intel `x86_64` / Apple Silicon `arm64`）。Linux 与 Windows 桌面安装包暂不支持，可先用源码启动或 Docker Compose 自托管。
+
+1. 从 [Releases](https://github.com/ArronAI007/OpenTalos/releases) 下载 macOS 安装包（`.dmg`）与 `.sha256`。若 Releases 暂无二进制资产，可按 [`release/README.md`](../release/README.md) 在本机构建。
+2. 打开 `.dmg` 将 OpenTalos 拖入 Applications。当前预览版**未做 Apple Developer ID 签名与公证**：首次启动若被 Gatekeeper 拦截，请右键应用选择“打开”，或到“系统设置 → 隐私与安全性”点击“仍要打开”；也可先执行：
+   ```bash
+   shasum -a 256 -c OpenTalos-macos-<arch>.dmg.sha256
+   ```
+3. 启动应用，按首次启动引导选择 Provider：
    - **有 API Key**：选择预设（OpenAI/Anthropic/DeepSeek/Qwen/OpenRouter/Ollama 等）→ 填账号名与 API Key → 保存并开始；
    - **没有 API Key**：点击 **Mock 模式立即体验**，无需外部网络即可体验对话与 UI 主链路；
    - 也可以点 **稍后配置** 进入 `/providers` 手工管理。
-3. 回到首页输入任务，开始第一次对话。
+4. 回到首页输入任务，开始第一次对话。
 
 安装/升级说明见 [`release/README.md`](../release/README.md)；未签名预览会带 `UNSIGNED_NOTICE` 与 `.sha256` 校验和，不会冒充正式签名。
 
