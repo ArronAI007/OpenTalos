@@ -9,7 +9,7 @@ def _definition(tmp_path: Path) -> AgentDefinition:
         id="demo",
         name="Demo Agent",
         commands=("demo-agent",),
-        config_paths={"darwin": (str(tmp_path / "demo.json"),)},
+        config_paths={p: (str(tmp_path / "demo.json"),) for p in ("darwin", "linux", "win32")},
         config_format="json-env",
         compatibility="native",
         compatibility_path="Native JSON adapter",
