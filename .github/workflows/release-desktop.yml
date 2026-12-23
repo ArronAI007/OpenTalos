@@ -89,6 +89,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.9.2"
+          python-version: "3.12"
 
       - name: Install Linux WebView build dependencies
         if: matrix.platform == 'linux'
