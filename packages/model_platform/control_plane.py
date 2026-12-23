@@ -12,7 +12,6 @@ from typing import Any
 from urllib.parse import urlparse
 
 from model_platform.discovery import ModelDescriptor
-from storage.sqlite import connect as open_sqlite
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS control_provider_accounts (
@@ -147,10 +146,25 @@ _DEFAULT_MODEL_KEYS = {
     "chat": "default_chat_model",
     "embedding": "default_embedding_model",
 }
+_EMBEDDING_CONFIG_KEY = "embedding_config"
+_DEFAULT_EMBEDDING_CONFIG = {
+    "max_inputs": 128,
+    "max_chars_per_input": 32000,
+    "max_total_chars": 256000,
+}
+_EMBEDDING_CONFIG_BOUNDS = {
+    "max_inputs": (1, 1024),
+    "max_chars_per_input": (1, 1_000_000),
+    "max_total_chars": (1, 4_000_000),
+}
 
 
 class ControlPlaneValidationError(ValueError):
     """Raised when a control-plane value violates its persistence contract."""
+
+
+class ControlPlaneConflictError(ControlPlaneValidationError):
+    """Raised when a control-plane resource already exists."""
 
 
 class ControlPlaneStore:
@@ -166,6 +180,14 @@ class ControlPlaneStore:
                 connection.execute(
                     "ALTER TABLE control_models ADD COLUMN supports_vision INTEGER NOT NULL DEFAULT 0"
                 )
+            if "purpose" not in model_columns:
+                connection.execute(
+                    "ALTER TABLE control_models ADD COLUMN purpose TEXT NOT NULL DEFAULT 'chat'"
+                )
+            connection.execute(
+                "UPDATE control_models SET purpose = 'embedding'"
+                " WHERE protocol = 'openai-embedding' AND purpose != 'embedding'"
+            )
             group_columns = {
                 row["name"] for row in connection.execute("PRAGMA table_info(routing_groups)")
             }
@@ -173,6 +195,14 @@ class ControlPlaneStore:
                 connection.execute(
                     "ALTER TABLE routing_groups ADD COLUMN preference TEXT NOT NULL DEFAULT 'none'"
                 )
+            if "purpose" not in group_columns:
+                connection.execute(
+                    "ALTER TABLE routing_groups ADD COLUMN purpose TEXT NOT NULL DEFAULT 'chat'"
+                )
+            connection.execute(
+                "INSERT OR IGNORE INTO control_settings (key, value) VALUES (?, ?)",
+                (_EMBEDDING_CONFIG_KEY, json.dumps(_DEFAULT_EMBEDDING_CONFIG)),
+            )
             alert_columns = {
                 row["name"]
                 for row in connection.execute("PRAGMA table_info(usage_alert_settings)")
@@ -441,31 +471,188 @@ class ControlPlaneStore:
         account_id: str,
         models: list[ModelDescriptor],
     ) -> list[dict[str, Any]]:
-        if self.get_account(account_id) is None:
+        account = self.get_account_secret(account_id)
+        if account is None:
             raise ControlPlaneValidationError("account not found")
         now = _now()
         with self._connect() as connection:
-            connection.execute("DELETE FROM control_models WHERE account_id = ?", (account_id,))
+            existing = connection.execute(
+                "SELECT * FROM control_models WHERE account_id = ?", (account_id,)
+            ).fetchall()
+            manual = {row["model_id"] for row in existing if row["source"] == "manual"}
+            connection.execute(
+                "DELETE FROM control_models WHERE account_id = ? AND source != 'manual'",
+                (account_id,),
+            )
             for model in models:
+                if model.model_id in manual:
+                    continue
+                purpose = _model_purpose(model.purpose, model.protocol)
+                protocol = "openai-embedding" if purpose == "embedding" else model.protocol
+                if purpose == "embedding" and account["backend"] != "openai-compatible":
+                    raise ControlPlaneValidationError(
+                        "embedding models require an openai-compatible account"
+                    )
+                if purpose == "embedding":
+                    protocol = "openai-embedding"
                 connection.execute(
                     "INSERT INTO control_models"
                     " (id, account_id, model_id, display_name, protocol, context_window,"
-                    " supports_tools, supports_thinking, source, fetched_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " supports_tools, supports_thinking, supports_vision, source, fetched_at, purpose)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         uuid.uuid4().hex,
                         account_id,
                         model.model_id,
                         model.display_name,
-                        model.protocol,
+                        protocol,
                         model.context_window,
-                        int(model.supports_tools),
-                        int(model.supports_thinking),
+                        int(model.supports_tools) if purpose != "embedding" else 0,
+                        int(model.supports_thinking) if purpose != "embedding" else 0,
+                        int(getattr(model, "supports_vision", False)) if purpose != "embedding" else 0,
                         model.source,
                         now,
+                        purpose,
                     ),
                 )
         return self.list_models(account_id=account_id)
+
+    def add_model(
+        self,
+        account_id: str,
+        *,
+        model_id: str,
+        purpose: str = "chat",
+        display_name: str | None = None,
+    ) -> dict[str, Any]:
+        account = self.get_account_secret(account_id)
+        if account is None:
+            raise ControlPlaneValidationError("account not found")
+        clean_id = str(model_id or "").strip()
+        if not clean_id or len(clean_id) > 200:
+            raise ControlPlaneValidationError("model_id must be 1-200 characters")
+        clean_name = str(display_name or clean_id).strip()
+        if not clean_name or len(clean_name) > 200:
+            raise ControlPlaneValidationError("display_name must be 1-200 characters")
+        clean_purpose = _model_purpose(purpose, "openai-chat")
+        protocol = "openai-embedding" if clean_purpose == "embedding" else "openai-chat"
+        if clean_purpose == "embedding" and account["backend"] != "openai-compatible":
+            raise ControlPlaneValidationError(
+                "embedding models require an openai-compatible account"
+            )
+        now = _now()
+        try:
+            with self._connect() as connection:
+                connection.execute(
+                    "INSERT INTO control_models"
+                    " (id, account_id, model_id, display_name, protocol, context_window,"
+                    " supports_tools, supports_thinking, supports_vision, source, fetched_at, purpose)"
+                    " VALUES (?, ?, ?, ?, ?, NULL, ?, 0, 0, 'manual', ?, ?)",
+                    (
+                        uuid.uuid4().hex,
+                        account_id,
+                        clean_id,
+                        clean_name,
+                        protocol,
+                        int(clean_purpose != "embedding"),
+                        now,
+                        clean_purpose,
+                    ),
+                )
+        except sqlite3.IntegrityError as error:
+            raise ControlPlaneConflictError("model already exists for this account") from error
+        for model in self.list_models(account_id=account_id):
+            if model["model_id"] == clean_id:
+                return model
+        raise RuntimeError("created model could not be read")
+
+    def update_model(
+        self,
+        model_row_id: str,
+        *,
+        purpose: str | None = None,
+        display_name: str | None = None,
+    ) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT m.*, a.backend FROM control_models m"
+                " JOIN control_provider_accounts a ON a.id = m.account_id WHERE m.id = ?",
+                (model_row_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            next_purpose = str(purpose).strip() if purpose is not None else _model_purpose(row["purpose"], row["protocol"])
+            if next_purpose not in {"chat", "embedding"}:
+                raise ControlPlaneValidationError("unsupported model purpose")
+            if next_purpose == "embedding" and row["backend"] != "openai-compatible":
+                raise ControlPlaneValidationError(
+                    "embedding models require an openai-compatible account"
+                )
+            clean_name = row["display_name"]
+            if display_name is not None:
+                clean_name = str(display_name).strip()
+                if not clean_name or len(clean_name) > 200:
+                    raise ControlPlaneValidationError("display_name must be 1-200 characters")
+            protocol = row["protocol"]
+            supports_tools = int(row["supports_tools"])
+            supports_thinking = int(row["supports_thinking"])
+            supports_vision = int(row["supports_vision"]) if "supports_vision" in row else 0
+            if next_purpose == "embedding":
+                protocol = "openai-embedding"
+                supports_tools = supports_thinking = supports_vision = 0
+            elif protocol == "openai-embedding":
+                protocol = "openai-chat"
+                supports_tools = 1
+            connection.execute(
+                "UPDATE control_models SET display_name = ?, protocol = ?, purpose = ?,"
+                " supports_tools = ?, supports_thinking = ?, supports_vision = ?, source = 'manual'"
+                " WHERE id = ?",
+                (
+                    clean_name, protocol, next_purpose, supports_tools,
+                    supports_thinking, supports_vision, model_row_id,
+                ),
+            )
+        for model in self.list_models(account_id=row["account_id"]):
+            if model["id"] == model_row_id:
+                return model
+        return None
+
+    def get_embedding_config(self) -> dict[str, int]:
+        raw = self.get_setting(_EMBEDDING_CONFIG_KEY)
+        result = dict(_DEFAULT_EMBEDDING_CONFIG)
+        if raw:
+            try:
+                stored = json.loads(raw)
+                if isinstance(stored, dict):
+                    for key in result:
+                        if key in stored and isinstance(stored[key], int) and not isinstance(stored[key], bool):
+                            result[key] = stored[key]
+            except (json.JSONDecodeError, TypeError, ValueError):
+                pass
+        return result
+
+    def update_embedding_config(self, data: dict[str, Any]) -> dict[str, int]:
+        if not isinstance(data, dict) or not data:
+            raise ControlPlaneValidationError("embedding config update must not be empty")
+        unknown = set(data) - set(_EMBEDDING_CONFIG_BOUNDS)
+        if unknown:
+            raise ControlPlaneValidationError(
+                f"unknown embedding config keys: {', '.join(sorted(unknown))}"
+            )
+        merged = self.get_embedding_config()
+        for key, value in data.items():
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ControlPlaneValidationError(f"{key} must be an integer")
+            low, high = _EMBEDDING_CONFIG_BOUNDS[key]
+            if not low <= value <= high:
+                raise ControlPlaneValidationError(f"{key} must be between {low} and {high}")
+            merged[key] = value
+        if merged["max_total_chars"] < merged["max_chars_per_input"]:
+            raise ControlPlaneValidationError(
+                "max_total_chars must be greater than or equal to max_chars_per_input"
+            )
+        self.set_setting(_EMBEDDING_CONFIG_KEY, json.dumps(merged))
+        return merged
 
     def list_models(
         self,
@@ -502,7 +689,7 @@ class ControlPlaneStore:
                 "SELECT a.id AS account_id, a.provider, a.name AS account_name,"
                 " a.backend, a.base_url, a.api_key, a.proxy_url,"
                 " m.model_id, m.protocol, m.context_window,"
-                " m.supports_tools, m.supports_thinking, m.supports_vision"
+                " m.supports_tools, m.supports_thinking, m.supports_vision, m.purpose"
                 " FROM control_provider_accounts a"
                 " JOIN control_models m ON m.account_id = a.id"
                 " WHERE a.enabled = 1"
@@ -522,7 +709,7 @@ class ControlPlaneStore:
             raise ControlPlaneValidationError(f"unsupported model purpose: {purpose}")
         with self._connect() as connection:
             model = connection.execute(
-                "SELECT 1 FROM control_provider_accounts a"
+                "SELECT m.purpose, m.protocol FROM control_provider_accounts a"
                 " JOIN control_models m ON m.account_id = a.id"
                 " WHERE a.id = ? AND m.model_id = ? AND a.enabled = 1",
                 (account_id, model_id),
@@ -530,6 +717,10 @@ class ControlPlaneStore:
             if model is None:
                 raise ControlPlaneValidationError(
                     "an enabled account must own the selected model"
+                )
+            if purpose == "embedding" and _model_purpose(model["purpose"], model["protocol"]) != "embedding":
+                raise ControlPlaneValidationError(
+                    "default embedding model must have embedding purpose"
                 )
             connection.execute(
                 "INSERT INTO control_settings (key, value) VALUES (?, ?)"
@@ -560,7 +751,7 @@ class ControlPlaneStore:
             row = connection.execute(
                 "SELECT a.id AS account_id, a.provider, a.name AS account_name,"
                 " a.backend, a.base_url, a.api_key, a.proxy_url,"
-                " m.model_id, m.display_name, m.protocol"
+                " m.model_id, m.display_name, m.protocol, m.purpose"
                 " FROM control_provider_accounts a"
                 " JOIN control_models m ON m.account_id = a.id"
                 " WHERE a.enabled = 1 AND a.id = ? AND m.model_id = ?",
@@ -585,7 +776,7 @@ class ControlPlaneStore:
             row = connection.execute(
                 "SELECT a.id AS account_id, a.provider, a.name AS account_name,"
                 " a.backend, a.base_url, a.api_key, a.proxy_url,"
-                " m.model_id, m.display_name, m.protocol"
+                " m.model_id, m.display_name, m.protocol, m.purpose"
                 " FROM control_provider_accounts a"
                 " JOIN control_models m ON m.account_id = a.id"
                 " WHERE a.enabled = 1"
@@ -730,18 +921,21 @@ class ControlPlaneStore:
         sticky: bool = True,
         intent_model: str | None = None,
         preference: str = "none",
+        purpose: str = "chat",
     ) -> dict[str, Any]:
-        self._validate_routing_group(name, mode, members)
+        self._validate_routing_group(name, mode, members, purpose=purpose)
         if preference not in _GROUP_PREFERENCES:
             raise ControlPlaneValidationError(f"unsupported preference: {preference}")
+        if purpose == "embedding" and intent_model:
+            raise ControlPlaneValidationError("embedding routing groups cannot set intent_model")
         group_id = uuid.uuid4().hex
         now = _now()
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO routing_groups"
-                " (id, name, mode, sticky, intent_model, preference, created_at, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (group_id, name.strip(), mode, int(sticky), intent_model, preference, now, now),
+                " (id, name, mode, sticky, intent_model, preference, purpose, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (group_id, name.strip(), mode, int(sticky), intent_model, preference, purpose, now, now),
             )
             self._replace_group_members(connection, group_id, members)
         group = self.get_routing_group(name.strip())
@@ -758,6 +952,7 @@ class ControlPlaneStore:
         sticky: bool | None = None,
         intent_model: str | None = None,
         preference: str | None = None,
+        purpose: str | None = None,
     ) -> dict[str, Any] | None:
         group = self.get_routing_group(group_id_or_name)
         if group is None:
@@ -765,15 +960,20 @@ class ControlPlaneStore:
         next_mode = mode or group["mode"]
         next_members = members or group["members"]
         next_preference = preference or group.get("preference", "none")
+        next_purpose = purpose or group.get("purpose", "chat")
+        next_intent = group["intent_model"] if intent_model is None else intent_model
         if next_preference not in _GROUP_PREFERENCES:
             raise ControlPlaneValidationError(f"unsupported preference: {next_preference}")
-        self._validate_routing_group(group["name"], next_mode, next_members)
-        fields = ["mode = ?", "sticky = ?", "intent_model = ?", "preference = ?", "updated_at = ?"]
+        self._validate_routing_group(group["name"], next_mode, next_members, purpose=next_purpose)
+        if next_purpose == "embedding" and next_intent:
+            raise ControlPlaneValidationError("embedding routing groups cannot set intent_model")
+        fields = ["mode = ?", "sticky = ?", "intent_model = ?", "preference = ?", "purpose = ?", "updated_at = ?"]
         values: list[Any] = [
             next_mode,
             int(group["sticky"] if sticky is None else sticky),
-            group["intent_model"] if intent_model is None else intent_model,
+            next_intent,
             next_preference,
+            next_purpose,
             _now(),
             group["id"],
         ]
@@ -810,7 +1010,8 @@ class ControlPlaneStore:
             "name": row["name"],
             "mode": row["mode"],
             "sticky": bool(row["sticky"]),
-            "preference": row["preference"] if "preference" in row.keys() else "none",
+            "preference": row["preference"] if "preference" in row.keys() else "none",  # noqa: SIM118
+            "purpose": row["purpose"] if "purpose" in row.keys() else "chat",  # noqa: SIM118
             "intent_model": row["intent_model"],
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
@@ -856,6 +1057,8 @@ class ControlPlaneStore:
         group = self.get_routing_group(group_id_or_name)
         if group is None:
             return None
+        if group.get("purpose", "chat") == "embedding":
+            raise ControlPlaneValidationError("embedding routing groups cannot have intents")
         clean_name = name.strip()
         clean_keywords = ",".join(
             part.strip().lower()
@@ -1172,23 +1375,48 @@ class ControlPlaneStore:
                 ),
             )
 
-    @staticmethod
     def _validate_routing_group(
+        self,
         name: str,
         mode: str,
         members: list[dict[str, Any]],
+        *,
+        purpose: str = "chat",
     ) -> None:
         if not name.strip():
             raise ControlPlaneValidationError("routing group name is required")
         if mode not in _ROUTING_MODES:
             raise ControlPlaneValidationError(f"unsupported routing mode: {mode}")
+        if purpose not in {"chat", "embedding"}:
+            raise ControlPlaneValidationError(f"unsupported routing purpose: {purpose}")
         if not members:
             raise ControlPlaneValidationError("routing group needs at least one member")
+        known_models = self.list_models()
         for member in members:
-            if not str(member.get("target", "")).strip():
+            target = str(member.get("target", "")).strip()
+            if not target:
                 raise ControlPlaneValidationError("routing member target is required")
             if float(member.get("weight", 1)) <= 0:
                 raise ControlPlaneValidationError("routing member weight must be positive")
+            if target.startswith("group/"):
+                nested = self.get_routing_group(target.removeprefix("group/"))
+                if nested is not None and nested.get("purpose", "chat") != purpose:
+                    raise ControlPlaneValidationError(
+                        "routing group purpose mismatch"
+                    )
+                continue
+            matches = [
+                model for model in known_models
+                if target in {
+                    f"{model['provider']}/{model['account_name']}/{model['model_id']}",
+                    f"{model['provider']}/{model['model_id']}",
+                    model["model_id"],
+                }
+            ]
+            if any(model.get("purpose", "chat") != purpose for model in matches):
+                raise ControlPlaneValidationError(
+                    f"routing group {purpose} target has incompatible purpose: {target}"
+                )
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path)
@@ -1219,7 +1447,14 @@ def _public_default_model(model: dict[str, Any] | None) -> dict[str, Any] | None
     return {key: value for key, value in model.items() if key != "api_key"}
 
 
+def _model_purpose(purpose: str | None, protocol: str | None) -> str:
+    if purpose in {"chat", "embedding"}:
+        return purpose
+    return "embedding" if protocol == "openai-embedding" else "chat"
+
+
 def _model_row(row: sqlite3.Row) -> dict[str, Any]:
+    protocol = row["protocol"]
     return {
         "id": row["id"],
         "account_id": row["account_id"],
@@ -1227,7 +1462,8 @@ def _model_row(row: sqlite3.Row) -> dict[str, Any]:
         "account_name": row["account_name"],
         "model_id": row["model_id"],
         "display_name": row["display_name"],
-        "protocol": row["protocol"],
+        "protocol": protocol,
+        "purpose": _model_purpose(row["purpose"] if "purpose" in row.keys() else None, protocol),  # noqa: SIM118
         "context_window": row["context_window"],
         "supports_tools": bool(row["supports_tools"]),
         "supports_thinking": bool(row["supports_thinking"]),

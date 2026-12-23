@@ -1,6 +1,13 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
+  addControlPlaneModel,
+  createRoutingGroup,
+  getEmbeddingConfig,
+  listUsageRequests,
   modelControlModelsUrl,
+  saveEmbeddingConfig,
+  updateControlPlaneModel,
+  usageCsvUrl,
   modelControlPresetDefaults,
   parseRoutingTargets,
   parseWeightedRoutingTargets,
@@ -63,5 +70,63 @@ describe("parseRoutingTargets", () => {
       { target: "openai/gpt-5", weight: 3 },
       { target: "group/backup", weight: 2 },
     ]);
+  });
+});
+
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("embedding model control API", () => {
+  test("add/update model, embedding config and routing purpose use expected payloads", async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, init });
+        return {
+          ok: true,
+          json: async () => ({ max_inputs: 64, max_chars_per_input: 32000, max_total_chars: 256000, purpose: "embedding" }),
+        } as Response;
+      })
+    );
+    await addControlPlaneModel("acc1", { model_id: "emb", purpose: "embedding" });
+    await updateControlPlaneModel("m1", { purpose: "chat" });
+    await getEmbeddingConfig();
+    await saveEmbeddingConfig({ max_inputs: 64 });
+    await createRoutingGroup({
+      name: "embed", mode: "order", members: [{ target: "a/b", weight: 1 }], sticky: true, purpose: "embedding",
+    });
+    expect(calls[0].url).toContain("/api/model-control/accounts/acc1/models");
+    expect(calls[0].init?.method).toBe("POST");
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ model_id: "emb", purpose: "embedding" });
+    expect(calls[1].url).toContain("/api/model-control/models/m1");
+    expect(calls[1].init?.method).toBe("PATCH");
+    expect(calls[2].url).toContain("/api/model-control/embedding-config");
+    expect(calls[3].init?.method).toBe("PUT");
+    expect(JSON.parse(String(calls[3].init?.body))).toEqual({ max_inputs: 64 });
+    expect(calls[4].url).toContain("/api/model-control/routing-groups");
+    expect(JSON.parse(String(calls[4].init?.body))).toMatchObject({ purpose: "embedding" });
+  });
+
+  test("usage CSV and request/report options include protocol/tenant/key filters", async () => {
+    const url = usageCsvUrl({ protocol: "openai-embeddings", tenant_id: "t1", key_id: "k1" });
+    expect(url).toContain("protocol=openai-embeddings");
+    expect(url).toContain("tenant_id=t1");
+    expect(url).toContain("key_id=k1");
+    const seen: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (fetchUrl: string) => {
+        seen.push(fetchUrl);
+        return { ok: true, json: async () => ({ requests: [], total: 0, limit: 10, offset: 0, summary: {} }) } as Response;
+      })
+    );
+    await listUsageRequests({ protocol: "openai-embeddings", tenant_id: "t1", key_id: "k1" });
+    expect(seen[0]).toContain("/api/model-control/usage/requests?");
+    expect(seen[0]).toContain("protocol=openai-embeddings");
+    expect(seen[0]).toContain("tenant_id=t1");
+    expect(seen[0]).toContain("key_id=k1");
   });
 });

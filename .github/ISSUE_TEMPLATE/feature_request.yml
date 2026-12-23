@@ -1,0 +1,43 @@
+name: Feature request
+description: Suggest an improvement for OpenTalos
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / use case
+      description: What are you trying to do and what is missing?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the expected user outcome (not implementation details)
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Scope check
+      description: Open-source v1 focuses on local-first control plane; enterprise MaaS/office-suite expansions are Team Edition backlog.
+      options:
+        - Local-first AI control plane / agent workbench
+        - Provider / gateway / external agent workflow
+        - Docs / onboarding / community
+        - Team Edition / enterprise capability (backlog discussion)
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues/discussions first
+          required: true
+        - label: This request does not require sharing secrets or bypassing provider terms
+          required: true

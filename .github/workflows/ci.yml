@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Web checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "12.3.4"
+          run_install: false
+      - name: Install web dependencies
+        run: pnpm -C apps/web install --frozen-lockfile
+      - name: Typecheck
+        run: cd apps/web && npx tsc --noEmit
+      - name: Lint
+        run: cd apps/web && npx eslint app lib components
+      - name: Web tests
+        run: cd apps/web && npx vitest run
+
+  python:
+    name: Python tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.9.2"
+          enable-cache: true
+          python-version: "3.12"
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libcairo2-dev \
+            libgirepository1.0-dev \
+            libgirepository-2.0-dev \
+            libgtk-3-dev \
+            libwebkit2gtk-4.1-dev \
+            gir1.2-ayatanaappindicator3-0.1 \
+            pkg-config \
+            xvfb
+      - name: Install Python dependencies
+        run: uv sync --group dev
+      - name: Run tests
+        shell: bash
+        run: |
+          set +e
+          xvfb-run -a .venv/bin/pytest tests -q > /tmp/pytest.log 2>&1
+          code=$?
+          if [ "$code" -ne 0 ]; then
+            python3 - <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          log = Path("/tmp/pytest.log").read_text(encoding="utf-8", errors="replace")
+          summary = [line for line in log.splitlines() if line.startswith(("FAILED ", "ERROR "))]
+          if summary:
+              message = " | ".join(summary[:20])
+          else:
+              match = re.search(r"=+ (?:ERRORS|FAILURES) =+\n(.*?)(?=\n=+ (?:warnings|short test summary|ERRORS|FAILURES)|\Z)", log, re.S)
+              message = (match.group(1) if match else log[-3000:]).strip()
+              message = " | ".join(line.strip() for line in message.splitlines() if line.strip())
+          print("::error title=Pytest failure::" + message[:1000])
+          PY
+          fi
+          exit "$code"
+
+  docs-and-config:
+    name: Docs, links and Compose config
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check README links (offline)
+        run: |
+          python3 scripts/check_readme_links.py --readme README.md --offline
+          python3 scripts/check_readme_links.py --readme README.en.md --offline
+      - name: Check required public docs and 022 backlog disposition coverage
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          required = [
+              "README.md", "README.en.md", "CONTRIBUTING.md", "SECURITY.md",
+              "CODE_OF_CONDUCT.md", "CHANGELOG.md", "docs/quickstart.md",
+              "docs/privacy.md", "docs/comparison.md", "docs/extensions.md",
+              "docs/team-edition.md", "docs/subscription-compliance.md",
+          ]
+          for name in required:
+              assert Path(name).is_file(), f"missing required doc: {name}"
+          assert "English" in Path("docs/quickstart.md").read_text(encoding="utf-8")
+          assert "English" in Path("CONTRIBUTING.md").read_text(encoding="utf-8")
+          assert re.search(r"pass|conditional|fail", Path("docs/subscription-compliance.md").read_text(encoding="utf-8"))
+          assert len(list(Path("docs/workflows").glob("*.md"))) >= 3
+          assert len(list(Path("docs/cases").glob("*.md"))) >= 3
+          assert Path("docs/demo-script.md").is_file()
+          team = Path("docs/team-edition.md").read_text(encoding="utf-8")
+          missing = [f"G-{i:02d}" for i in range(1, 38) if f"G-{i:02d}" not in team]
+          assert not missing, f"docs/team-edition.md missing: {missing}"
+          print("docs checks OK")
+          PY
+      - name: Validate Compose configuration
+        run: docker compose config > /dev/null

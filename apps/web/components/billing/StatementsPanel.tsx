@@ -87,6 +87,11 @@ export function StatementsPanel({
             {" "}· 调整 {formatMicros(statement.adjust_total_micros, statement.currency)}
             {" "}· 可开票 {formatMicros(statement.billable_micros, statement.currency)}
           </p>
+          {statement.details?.by_model?.map((row) => (
+            <p key={row.model} className="text-text-secondary">
+              {row.model} · {row.requests ?? 0} 次 · 输入 {row.input_tokens ?? 0} · {formatMicros(row.charge_micros, statement.currency)}
+            </p>
+          ))}
           {statement.details?.notes?.map((note) => (
             <p key={note} className="text-amber-700">{note}</p>
           ))}

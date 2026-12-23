@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import csv
 import datetime
-import io
 import json
 import sqlite3
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from storage.sqlite import connect as open_sqlite
 
@@ -200,9 +199,21 @@ class GatewayRequestLog:
                 ("failure_class", "ALTER TABLE gateway_requests ADD COLUMN failure_class TEXT"),
                 ("warnings", "ALTER TABLE gateway_requests ADD COLUMN warnings TEXT"),
                 ("excluded", "ALTER TABLE gateway_requests ADD COLUMN excluded TEXT"),
+                ("protocol", "ALTER TABLE gateway_requests ADD COLUMN protocol TEXT"),
+                ("usage_estimated", "ALTER TABLE gateway_requests ADD COLUMN usage_estimated INTEGER NOT NULL DEFAULT 0"),
+                ("tenant_id", "ALTER TABLE gateway_requests ADD COLUMN tenant_id TEXT"),
+                ("key_id", "ALTER TABLE gateway_requests ADD COLUMN key_id TEXT"),
             ):
                 if column not in columns:
                     connection.execute(statement)
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_gateway_requests_tenant_created"
+                " ON gateway_requests(tenant_id, created_at)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_gateway_requests_key_created"
+                " ON gateway_requests(key_id, created_at)"
+            )
             rollup_columns = {
                 row["name"]
                 for row in connection.execute("PRAGMA table_info(usage_session_model_daily)")
@@ -262,6 +273,9 @@ class GatewayRequestLog:
         parent_request_id: str | None = None,
         attempt: int = 1,
         request_id: str | None = None,
+        protocol: str | None = None,
+        tenant_id: str | None = None,
+        key_id: str | None = None,
     ) -> dict[str, Any]:
         request_id = request_id or uuid.uuid4().hex
         if self.get(request_id) is not None:
@@ -270,8 +284,9 @@ class GatewayRequestLog:
             connection.execute(
                 "INSERT INTO gateway_requests"
                 " (id, created_at, model_requested, stream, client, client_name,"
-                " session_id, turn_id, agent_run_id, parent_request_id, attempt, status)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running')",
+                " session_id, turn_id, agent_run_id, parent_request_id, attempt, status,"
+                " protocol, tenant_id, key_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?)",
                 (
                     request_id,
                     _now(),
@@ -284,6 +299,9 @@ class GatewayRequestLog:
                     agent_run_id,
                     parent_request_id,
                     max(1, int(attempt)),
+                    protocol,
+                    tenant_id,
+                    key_id,
                 ),
             )
         return self.get(request_id)
@@ -313,6 +331,7 @@ class GatewayRequestLog:
         failure_class: str | None = None,
         warnings: list[dict[str, Any]] | None = None,
         excluded: list[dict[str, Any]] | None = None,
+        usage_estimated: bool = False,
     ) -> None:
         warnings_json = json.dumps(warnings, ensure_ascii=False) if warnings else None
         excluded_json = json.dumps(excluded, ensure_ascii=False) if excluded else None
@@ -325,7 +344,8 @@ class GatewayRequestLog:
                 " reasoning_tokens = ?, context_window = ?, cost_usd = ?,"
                 " cost_currency = COALESCE(?, cost_currency),"
                 " error = ?, billable = ?, ttft_ms = ?, reasoning_effort = ?,"
-                " failure_class = ?, warnings = ?, excluded = ? WHERE id = ?",
+                " failure_class = ?, warnings = ?, excluded = ?, usage_estimated = ?"
+                " WHERE id = ?",
                 (
                     _now(),
                     status,
@@ -349,6 +369,7 @@ class GatewayRequestLog:
                     failure_class,
                     warnings_json,
                     excluded_json,
+                    1 if usage_estimated else 0,
                     request_id,
                 ),
             )
@@ -386,7 +407,7 @@ class GatewayRequestLog:
                     "consecutive_failures": 0, "cooldown_until": None,
                     "in_cooldown": False}
         payload = dict(row)
-        current = now or datetime.datetime.now(datetime.timezone.utc)
+        current = now or datetime.datetime.now(datetime.UTC)
         cooldown = payload.get("cooldown_until")
         in_cooldown = False
         if cooldown:
@@ -407,7 +428,7 @@ class GatewayRequestLog:
         cooldown_seconds: int,
         now: datetime.datetime | None = None,
     ) -> dict[str, Any]:
-        current = now or datetime.datetime.now(datetime.timezone.utc)
+        current = now or datetime.datetime.now(datetime.UTC)
         existing = self.get_candidate_health(account_id, model_id, current)
         failures = int(existing.get("consecutive_failures") or 0) + 1
         cooldown_until = None
@@ -772,11 +793,17 @@ class GatewayRequestLog:
         agent: str | None = None,
         model: str | None = None,
         provider: str | None = None,
+        protocol: str | None = None,
+        tenant_id: str | None = None,
+        key_id: str | None = None,
         timezone: str | None = None,
     ) -> dict[str, Any]:
-        """Rollup-backed usage report; falls back for search/special statuses."""
+        """Rollup-backed usage report; falls back for search/special statuses and new filters."""
         if (
             search
+            or protocol
+            or tenant_id
+            or key_id
             or status not in (None, "failed")
             or not _range_aligned(start, end, unit="hour")
         ):
@@ -784,7 +811,8 @@ class GatewayRequestLog:
                 _quantize_costs(
                     self._usage_report_raw(
                         start=start, end=end, status=status, search=search, agent=agent,
-                        model=model, provider=provider,
+                        model=model, provider=provider, protocol=protocol,
+                        tenant_id=tenant_id, key_id=key_id,
                     )
                 ),
                 timezone,
@@ -1029,6 +1057,9 @@ class GatewayRequestLog:
         agent: str | None = None,
         model: str | None = None,
         provider: str | None = None,
+        protocol: str | None = None,
+        tenant_id: str | None = None,
+        key_id: str | None = None,
     ) -> dict[str, Any]:
         spec = FilterSpec(
             start=start,
@@ -1038,6 +1069,9 @@ class GatewayRequestLog:
             agent=agent,
             model=model,
             provider=provider,
+            protocol=protocol,
+            tenant_id=tenant_id,
+            key_id=key_id,
         )
         where, values = spec.build()
         filter_where, base_values = spec.without_agent_model().build()
@@ -1597,6 +1631,9 @@ class GatewayRequestLog:
         agent: str | None = None,
         model: str | None = None,
         provider: str | None = None,
+        protocol: str | None = None,
+        tenant_id: str | None = None,
+        key_id: str | None = None,
         sort: str | None = None,
         order: str = "desc",
         limit: int = 100,
@@ -1610,6 +1647,9 @@ class GatewayRequestLog:
             agent=agent,
             model=model,
             provider=provider,
+            protocol=protocol,
+            tenant_id=tenant_id,
+            key_id=key_id,
         )
         where, values = spec.build()
         limit = max(1, min(limit, 500))
@@ -1685,7 +1725,7 @@ class GatewayRequestLog:
 
     def account_health(self) -> list[dict[str, Any]]:
         cutoff = (
-            datetime.datetime.now(datetime.timezone.utc)
+            datetime.datetime.now(datetime.UTC)
             - datetime.timedelta(days=7)
         ).strftime("%Y-%m-%dT%H:%M:%S")
         with self._connect() as connection:
@@ -1931,7 +1971,8 @@ class GatewayRequestLog:
         "status", "http_status", "duration_ms", "ttft_ms", "reasoning_effort",
         "input_tokens", "output_tokens", "cached_tokens", "cache_write_tokens",
         "reasoning_tokens", "source", "context_window", "total_tokens",
-        "cost_usd", "cost_currency", "error",
+        "cost_usd", "cost_currency", "error", "protocol", "usage_estimated",
+        "tenant_id", "key_id",
     )
 
     # (csv column, kind) in export order; kinds drive the SQL formatting below.
@@ -1967,6 +2008,10 @@ class GatewayRequestLog:
         ("cost_usd", "number"),
         ("cost_currency", "text"),
         ("error", "text"),
+        ("protocol", "text"),
+        ("usage_estimated", "int"),
+        ("tenant_id", "text"),
+        ("key_id", "text"),
     )
 
     def export_csv_chunks(
@@ -1983,6 +2028,9 @@ class GatewayRequestLog:
         provider: str | None = None,
         account_name: str | None = None,
         client_name: str | None = None,
+        protocol: str | None = None,
+        tenant_id: str | None = None,
+        key_id: str | None = None,
     ) -> Iterator[str]:
         """Stream the CSV as pre-formatted rows.
 
@@ -1990,11 +2038,11 @@ class GatewayRequestLog:
         no per-cell Python work and can stream 55k rows in ~1s instead of ~3.5s.
         """
         spec = FilterSpec(
-            start=start, end=end, status=status, search=search, agent=agent, model=model
+            start=start, end=end, status=status, search=search, agent=agent, model=model,
+            provider=provider, protocol=protocol, tenant_id=tenant_id, key_id=key_id,
         )
         clauses, values = spec.clauses()
         for column, value in (
-            ("provider", provider),
             ("account_name", account_name),
             ("client_name", client_name),
         ):
@@ -2032,9 +2080,13 @@ class GatewayRequestLog:
             search=filters.get("search"),
             agent=filters.get("agent"),
             model=filters.get("model"),
+            provider=filters.get("provider"),
+            protocol=filters.get("protocol"),
+            tenant_id=filters.get("tenant_id"),
+            key_id=filters.get("key_id"),
         )
         clauses, values = spec.clauses()
-        for column in ("provider", "account_name", "client_name"):
+        for column in ("account_name", "client_name"):
             value = filters.get(column)
             if value:
                 clauses.append(f"{column} = ?")
@@ -2078,6 +2130,10 @@ def _row(row: sqlite3.Row) -> dict[str, Any]:
     value["cache_write_tokens"] = int(value.get("cache_write_tokens") or 0)
     value["reasoning_tokens"] = int(value.get("reasoning_tokens") or 0)
     value["source"] = value.get("source") or "gateway"
+    value["usage_estimated"] = bool(value.get("usage_estimated"))
+    value["protocol"] = value.get("protocol")
+    value["tenant_id"] = value.get("tenant_id")
+    value["key_id"] = value.get("key_id")
     trace = value.get("routing_trace")
     value["routing_trace"] = json.loads(trace) if trace else None
     return value
@@ -2126,13 +2182,16 @@ def _range_aligned(start: str | None, end: str | None, *, unit: str) -> bool:
     finished = parse(end) if end else None
     if start and (started is None or started.minute or started.second or started.microsecond):
         return False
-    if end and finished is not None and unit == "hour":
-        if (finished.minute, finished.second) != (59, 59):
-            return False
-    if end and finished is not None and unit == "day":
-        if (finished.hour, finished.minute, finished.second) != (23, 59, 59):
-            return False
-    return True
+    if end and finished is not None and unit == "hour" and (
+        finished.minute, finished.second
+    ) != (59, 59):
+        return False
+    return not (
+        end
+        and finished is not None
+        and unit == "day"
+        and (finished.hour, finished.minute, finished.second) != (23, 59, 59)
+    )
 
 
 def _csv_field_sql(name: str, kind: str) -> str:
@@ -2205,6 +2264,9 @@ class FilterSpec:
     agent: str | None = None
     model: str | None = None
     provider: str | None = None
+    protocol: str | None = None
+    tenant_id: str | None = None
+    key_id: str | None = None
 
     def clauses(self) -> tuple[list[str], list[Any]]:
         clauses = ["parent_request_id IS NULL"]
@@ -2242,13 +2304,22 @@ class FilterSpec:
         if self.provider:
             clauses.append("provider = ?")
             values.append(self.provider)
+        if self.protocol:
+            clauses.append("protocol = ?")
+            values.append(self.protocol)
+        if self.tenant_id:
+            clauses.append("tenant_id = ?")
+            values.append(self.tenant_id)
+        if self.key_id:
+            clauses.append("key_id = ?")
+            values.append(self.key_id)
         return clauses, values
 
     def build(self) -> tuple[str, list[Any]]:
         clauses, values = self.clauses()
         return " WHERE " + " AND ".join(clauses), values
 
-    def without_agent_model(self) -> "FilterSpec":
+    def without_agent_model(self) -> FilterSpec:
         """Dropdown options ignore the agent/model choice itself."""
         return replace(self, agent=None, model=None)
 

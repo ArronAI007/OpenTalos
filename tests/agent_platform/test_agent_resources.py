@@ -9,7 +9,7 @@ def _definition(tmp_path: Path) -> AgentDefinition:
         id="claude-code",
         name="Claude Code",
         commands=("claude",),
-        config_paths={"darwin": (str(tmp_path / ".claude" / "settings.json"),)},
+        config_paths={p: (str(tmp_path / ".claude" / "settings.json"),) for p in ("darwin", "linux", "win32")},
         config_format="claude-settings",
         compatibility="native",
         compatibility_path="Native Claude adapter",

@@ -175,6 +175,7 @@ class GatewayService:
                     "created": 0,
                     "owned_by": model["provider"],
                     "protocol": model["protocol"],
+                    "purpose": model.get("purpose", "embedding" if model["protocol"] == "openai-embedding" else "chat"),
                     "context_window": model["context_window"],
                     "supports_tools": model["supports_tools"],
                     "supports_thinking": model["supports_thinking"],
@@ -349,6 +350,7 @@ class GatewayService:
         intent: str | None,
         reasoning_effort: str | None,
         candidate_filter: Callable[[Any], bool] | None,
+        purpose: str = "chat",
     ):
         requirements = _requirements(canonical, reasoning_effort)
         try:
@@ -359,14 +361,20 @@ class GatewayService:
                 intent=intent,
                 requirements=requirements,
                 health_check=self._health_check(),
+                purpose=purpose,
             )
         except RoutingError as error:
             excluded = list(getattr(error, "excluded", []) or [])
             message = str(error)
-            status = 404 if (
-                "no enabled account" in message or "group not found" in message
-            ) else 400
-            raise _NoCandidate(message, excluded, status_code=status) from error
+            status = getattr(error, "status_code", None) or (
+                404 if (
+                    "no enabled account" in message or "group not found" in message
+                ) else 400
+            )
+            raise _NoCandidate(
+                message, excluded, status_code=status,
+                failure_class=getattr(error, "failure_class", None),
+            ) from error
         if candidate_filter is not None:
             kept = []
             extra = []
@@ -450,6 +458,233 @@ class GatewayService:
         )
 
     # ---- operations -----------------------------------------------------
+    async def embed(
+        self,
+        payload: dict[str, Any],
+        *,
+        client: str | None,
+        client_name: str | None = None,
+        session_key: str | None = None,
+        candidate_filter: Callable[[Any], bool] | None = None,
+        correlation: dict[str, str] | None = None,
+        request_id: str | None = None,
+        request_context: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        from gateway.embeddings import (
+            EmbeddingResponseError,
+            input_texts,
+            normalize_embedding_response,
+            validate_embedding_payload,
+        )
+
+        validated = validate_embedding_payload(payload, self.store.get_embedding_config())
+        requested_model = validated["model"]
+        correlation = correlation or {}
+        ctx = request_context if request_context is not None else {}
+        started = time.monotonic()
+        logged = self.request_log.start(
+            model_requested=requested_model,
+            stream=False,
+            client=client,
+            client_name=client_name,
+            session_id=correlation.get("session_id"),
+            turn_id=correlation.get("turn_id"),
+            agent_run_id=correlation.get("agent_run_id"),
+            parent_request_id=correlation.get("parent_request_id"),
+            attempt=int(correlation.get("attempt") or 1),
+            request_id=request_id,
+            protocol="openai-embeddings",
+            tenant_id=ctx.get("tenant_id"),
+            key_id=ctx.get("key_id"),
+        )
+        ctx["request_id"] = logged["id"]
+        attempts: list[dict[str, Any]] = []
+        excluded: list[dict[str, Any]] = []
+        decision = None
+        settings = self.settings.get()
+        max_attempts = int(settings.get("gateway_max_failover_attempts") or 3)
+        guardrail_warnings: list[dict[str, Any]] = []
+        try:
+            paying_payload, guardrail_warnings = await self._guardrail_request_eval(
+                validated, ctx, requested_model
+            )
+            if guardrail_warnings:
+                ctx["warnings"] = guardrail_warnings
+            try:
+                decision = self._decide(
+                    requested_model,
+                    {},
+                    session_key=session_key,
+                    intent=None,
+                    reasoning_effort=None,
+                    candidate_filter=candidate_filter,
+                    purpose="embedding",
+                )
+            except _NoCandidate as error:
+                excluded = error.excluded
+                raise GatewayError(
+                    error.failure_class or "no_eligible_candidate",
+                    str(error),
+                    status_code=error.status_code,
+                    attempts=None,
+                ) from error
+            excluded = list(decision.trace.get("excluded", []))
+            last_error: Exception | None = None
+            for resolved in decision.candidates[:max_attempts]:
+                if not ctx.get("_upstream_attempt_notified") and callable(ctx.get("on_upstream_attempt")):
+                    ctx["_upstream_attempt_notified"] = True
+                    ctx["on_upstream_attempt"]()
+                attempt_started = time.monotonic()
+                try:
+                    upstream = self._embedding_upstream(resolved.backend)
+                    raw_response = await upstream.embed(
+                        resolved, {**paying_payload, "model": resolved.model_id}
+                    )
+                    response, usage, estimated = normalize_embedding_response(
+                        raw_response,
+                        requested_model=requested_model,
+                        input_count=len(input_texts(paying_payload["input"])),
+                        encoding_format=validated["encoding_format"],
+                        input_texts=input_texts(paying_payload["input"]),
+                    )
+                except EmbeddingResponseError as error:
+                    error = GatewayUpstreamError(
+                        502, str(error), failure_class="upstream_malformed"
+                    )
+                    duration_ms = int((time.monotonic() - attempt_started) * 1000)
+                    attempts.append(_attempt(resolved, error=error, failure_class="upstream_malformed", duration_ms=duration_ms))
+                    self.request_log.record_attempt(
+                        logged["id"], attempt=len(attempts) + 1,
+                        model_resolved=resolved.model_id, provider=resolved.provider,
+                        account_name=resolved.account_name,
+                        error=scrub_error_text(str(error)), duration_ms=duration_ms,
+                        failure_class="upstream_malformed",
+                    )
+                    last_error = error
+                    self._record_candidate_failure(resolved, settings)
+                    continue
+                except Exception as error:
+                    duration_ms = int((time.monotonic() - attempt_started) * 1000)
+                    failure_class = classify_failure(error)
+                    attempts.append(_attempt(resolved, error=error, failure_class=failure_class, duration_ms=duration_ms))
+                    self.request_log.record_attempt(
+                        logged["id"], attempt=len(attempts) + 1,
+                        model_resolved=resolved.model_id, provider=resolved.provider,
+                        account_name=resolved.account_name,
+                        error=scrub_error_text(str(error)), duration_ms=duration_ms,
+                        failure_class=failure_class,
+                    )
+                    last_error = error
+                    if not _known_upstream_error(error):
+                        raise
+                    if is_retryable(error):
+                        self._record_candidate_failure(resolved, settings)
+                        continue
+                    raise GatewayError(
+                        failure_class, str(error),
+                        status_code=getattr(error, "status_code", None), attempts=attempts,
+                    ) from error
+                attempts.append(_attempt(resolved, duration_ms=int((time.monotonic() - attempt_started) * 1000)))
+                self._record_candidate_success(resolved)
+                warnings = list(guardrail_warnings)
+                ctx["warnings"] = warnings
+                self.request_log.set_routing_trace(
+                    logged["id"],
+                    _routing_trace(decision, attempts, resolved, excluded=excluded),
+                )
+                self.request_log.set_routing_context(
+                    logged["id"], warnings=warnings or None, excluded=excluded or None
+                )
+                cost, currency = self._cost_for(requested_model, usage)
+                self.request_log.finish(
+                    logged["id"],
+                    status="ok",
+                    model_resolved=resolved.model_id,
+                    provider=resolved.provider,
+                    account_name=resolved.account_name,
+                    http_status=200,
+                    duration_ms=int((time.monotonic() - started) * 1000),
+                    input_tokens=int(usage.get("prompt_tokens") or 0),
+                    output_tokens=0,
+                    cached_tokens=0,
+                    reasoning_tokens=0,
+                    context_window=resolved.context_window,
+                    cost_usd=cost,
+                    cost_currency=currency,
+                    warnings=warnings or None,
+                    excluded=excluded or None,
+                    usage_estimated=estimated,
+                )
+                self._record_session_usage(correlation, resolved, usage, cost, currency)
+                if ctx.get("billing"):
+                    from billing_platform.service import settle_billing_context
+
+                    settle_billing_context(ctx, usage, cost_usd=cost)
+                return response
+            if last_error is not None:
+                last_failure = classify_failure(last_error)
+                if last_failure == "upstream_malformed":
+                    raise GatewayError(
+                        "upstream_malformed",
+                        scrub_error_text(str(last_error)),
+                        status_code=502,
+                        attempts=attempts,
+                    ) from last_error
+                raise GatewayError(
+                    "all_candidates_failed",
+                    "all upstream candidates failed",
+                    status_code=(504 if last_failure == "upstream_timeout" else 502),
+                    attempts=attempts,
+                ) from last_error
+            raise GatewayError(
+                "no_eligible_candidate", "no routing candidate was available", attempts=attempts
+            )
+        except asyncio.CancelledError:
+            error = GatewayError("client_cancelled", "client cancelled request")
+            error.request_id = logged["id"]
+            ctx["failure_class"] = "client_cancelled"
+            self._finalize_error(logged, started, error, decision, attempts, excluded, settings, stream=False)
+            if ctx.get("billing"):
+                from billing_platform.service import release_billing_context
+
+                release_billing_context(ctx)
+            raise
+        except GatewayError as error:
+            error.request_id = error.request_id or logged["id"]
+            ctx["failure_class"] = error.failure_class
+            self._finalize_error(logged, started, error, decision, attempts, excluded, settings, stream=False)
+            if ctx.get("billing"):
+                from billing_platform.service import release_billing_context
+
+                release_billing_context(ctx)
+            raise
+        except Exception as error:
+            if not _known_upstream_error(error):
+                internal = GatewayError("all_candidates_failed", str(error), status_code=500)
+                internal.request_id = logged["id"]
+                ctx["failure_class"] = internal.failure_class
+                self._finalize_error(logged, started, internal, decision, attempts, excluded, settings, stream=False)
+                if ctx.get("billing"):
+                    from billing_platform.service import release_billing_context
+
+                    release_billing_context(ctx)
+                raise
+            gateway_error = self._fail(error, attempts)
+            gateway_error.request_id = logged["id"]
+            ctx["failure_class"] = gateway_error.failure_class
+            self._finalize_error(logged, started, gateway_error, decision, attempts, excluded, settings, stream=False)
+            if ctx.get("billing"):
+                from billing_platform.service import release_billing_context
+
+                release_billing_context(ctx)
+            raise gateway_error from error
+
+    def _embedding_upstream(self, backend: str):
+        upstream = self._upstream(backend)
+        if not callable(getattr(upstream, "embed", None)):
+            raise GatewayUpstreamError(400, "backend does not support embeddings", failure_class="invalid_request")
+        return upstream
+
     async def complete(
         self,
         payload: dict[str, Any],
@@ -480,6 +715,7 @@ class GatewayService:
             parent_request_id=correlation.get("parent_request_id"),
             attempt=int(correlation.get("attempt") or 1),
             request_id=request_id,
+            protocol=protocol,
         )
         ctx["request_id"] = logged["id"]
         attempts: list[dict[str, Any]] = []
@@ -719,6 +955,7 @@ class GatewayService:
             parent_request_id=correlation.get("parent_request_id"),
             attempt=int(correlation.get("attempt") or 1),
             request_id=request_id,
+            protocol=protocol,
         )
         ctx["request_id"] = logged["id"]
         attempts: list[dict[str, Any]] = []

@@ -93,6 +93,7 @@ export default function UsagePage() {
   const [requestPageSize, setRequestPageSize] = useState(5);
   const [requestJump, setRequestJump] = useState("");
   const [providerFilter, setProviderFilter] = useState("");
+  const [protocolFilter, setProtocolFilter] = useState("");
   const [requestSort, setRequestSort] = useState<{ key: string; order: "asc" | "desc" }>({
     key: "created_at",
     order: "desc",
@@ -179,6 +180,7 @@ export default function UsagePage() {
     agent: requestAgent || undefined,
     model: requestModel || undefined,
     provider: providerFilter || undefined,
+    protocol: protocolFilter || undefined,
   };
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
   const accountProviders = new Map(accounts.map((account) => [account.id, account.provider]));
@@ -331,6 +333,7 @@ export default function UsagePage() {
       agent: requestAgent || undefined,
       model: requestModel || undefined,
       provider: providerFilter || undefined,
+      protocol: protocolFilter || undefined,
       sort: ({
         created_at: "time",
         cost_usd: "cost",
@@ -351,7 +354,7 @@ export default function UsagePage() {
     listUsageRequests({ ...options, limit: requestPageSize, offset: requestOffset })
       .then(setRequestPage)
       .catch(retry);
-    fetchUsageReport({ ...options, provider: providerFilter || undefined })
+    fetchUsageReport({ ...options, provider: providerFilter || undefined, protocol: protocolFilter || undefined })
       .then((nextReport) => {
         setReport(nextReport);
         const byDay = new Map((nextReport.heatmap ?? nextReport.daily).map((item) => [item.bucket, item]));
@@ -380,7 +383,7 @@ export default function UsagePage() {
         setHeatMonths(months);
       })
       .catch(retry);
-  }, [requestPeriod, customStart, customEnd, dayStart, requestStatus, requestAgent, requestModel, providerFilter, requestSort, requestOffset, requestTick, refreshTick, usageTab, requestPageSize]);
+  }, [requestPeriod, customStart, customEnd, dayStart, requestStatus, requestAgent, requestModel, providerFilter, protocolFilter, requestSort, requestOffset, requestTick, refreshTick, usageTab, requestPageSize]);
 
   const requestRows = requestPage?.requests ?? [];
   const autoHiddenColumns = (() => {
@@ -388,7 +391,9 @@ export default function UsagePage() {
     const rows = requestPage?.requests ?? [];
     if (rows.length === 0) return hidden;
     if (rows.every((row) => !row.cache_write_tokens)) hidden.add("cache_write_tokens");
-    if (rows.every((row) => row.ttft_ms == null)) hidden.add("ttft_ms");
+    if (rows.every((row) => row.ttft_ms == null && row.protocol !== "openai-embeddings")) {
+      hidden.add("ttft_ms");
+    }
     if (rows.every((row) => row.source !== "gateway" || !row.duration_ms)) hidden.add("speed");
     if (rows.every((row) => !row.cached_tokens)) hidden.add("cached_tokens");
     return hidden;
@@ -577,6 +582,31 @@ export default function UsagePage() {
         );
       case "account_name":
         return <td className="whitespace-nowrap px-3 py-2">{request.account_name ?? "—"}</td>;
+      case "protocol":
+        return (
+          <td className="px-3 py-2">
+            {request.protocol === "openai-embeddings"
+              ? "Embeddings"
+              : request.protocol === "openai-chat"
+                ? "Chat"
+                : request.protocol === "openai-responses"
+                  ? "Responses"
+                  : request.protocol === "anthropic-messages"
+                    ? "Messages"
+                    : request.protocol === "gemini"
+                      ? "Gemini"
+                      : request.protocol ?? (request.source === "session" ? "会话日志" : "—")}
+          </td>
+        );
+      case "usage_estimated":
+        return (
+          <td
+            className="px-3 py-2"
+            title={request.usage_estimated ? "上游未返回可用 usage，按 UTF-8 字节数 / 3 保守估算" : "上游返回的实际 usage"}
+          >
+            {request.usage_estimated ? "估算" : request.protocol ? "实际" : "—"}
+          </td>
+        );
       case "reasoning_effort":
         return (
           <td
@@ -589,7 +619,14 @@ export default function UsagePage() {
       case "input_tokens":
         return <td className="px-3 py-2 tabular-nums">{formatNumber(inputTokens(request.input_tokens, request.cached_tokens ?? 0))}</td>;
       case "output_tokens":
-        return <td className="px-3 py-2 tabular-nums">{formatNumber(request.output_tokens)}</td>;
+        return (
+          <td
+            className="px-3 py-2 tabular-nums"
+            title={request.protocol === "openai-embeddings" ? "嵌入请求没有输出 Token" : undefined}
+          >
+            {formatNumber(request.output_tokens)}
+          </td>
+        );
       case "cache_write_tokens":
         return <td className="px-3 py-2 tabular-nums" title="0 表示本次请求没有写入缓存">{formatNumber(request.cache_write_tokens ?? 0)}</td>;
       case "cached_tokens":
@@ -610,9 +647,9 @@ export default function UsagePage() {
         return (
           <td
             className="px-3 py-2 tabular-nums"
-            title={request.ttft_ms != null ? "从发起请求到收到第一个响应片段" : request.stream ? (request.source === "session" ? "会话日志不记录首字耗时" : "该请求没有记录首字耗时（旧账本或上游未提供）") : "非流式请求没有首字耗时"}
+            title={request.ttft_ms != null ? "从发起请求到收到第一个响应片段" : request.protocol === "openai-embeddings" ? "非流式嵌入请求没有首字耗时" : request.stream ? (request.source === "session" ? "会话日志不记录首字耗时" : "该请求没有记录首字耗时（旧账本或上游未提供）") : "非流式请求没有首字耗时"}
           >
-            {request.ttft_ms != null ? `${request.ttft_ms} ms` : request.stream ? "未记录" : "非流式"}
+            {request.ttft_ms != null ? `${request.ttft_ms} ms` : request.protocol === "openai-embeddings" ? "非流式嵌入" : request.stream ? "未记录" : "非流式"}
           </td>
         );
       case "duration_ms":
@@ -735,6 +772,20 @@ export default function UsagePage() {
             </option>
           ))}
         </select>
+        <span>协议：</span>
+        <select
+          aria-label="入口协议"
+          value={protocolFilter}
+          onChange={(event) => { setProtocolFilter(event.target.value); setRequestOffset(0); }}
+          className="rounded-lg border border-border bg-surface px-2 py-1 text-xs"
+        >
+          <option value="">全部协议</option>
+          <option value="openai-chat">OpenAI Chat</option>
+          <option value="openai-responses">OpenAI Responses</option>
+          <option value="anthropic-messages">Anthropic Messages</option>
+          <option value="gemini">Gemini</option>
+          <option value="openai-embeddings">Embeddings</option>
+        </select>
       </div>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface p-1">
         <div className="flex flex-wrap gap-1">
@@ -807,7 +858,7 @@ export default function UsagePage() {
             type="button"
             onClick={() => {
               const periodLabel = { today: "今天", "24h": "24 小时", "7d": "7 天", "30d": "30 天", all: "全部", custom: "自定义" }[requestPeriod];
-              const scope = `导出当前筛选：${periodLabel}${requestStatus ? ` · ${requestStatus}` : ""}${requestAgent ? ` · Agent ${requestAgent}` : ""}${requestModel ? ` · 模型 ${requestModel}` : ""}${providerFilter ? ` · Provider ${providerFilter}` : ""}，共 ${requestTotal} 条。继续？`;
+              const scope = `导出当前筛选：${periodLabel}${requestStatus ? ` · ${requestStatus}` : ""}${requestAgent ? ` · Agent ${requestAgent}` : ""}${requestModel ? ` · 模型 ${requestModel}` : ""}${providerFilter ? ` · Provider ${providerFilter}` : ""}${protocolFilter ? ` · 协议 ${protocolFilter}` : ""}，共 ${requestTotal} 条。继续？`;
               if (!window.confirm(scope)) return;
               void downloadUsageCsv(csvOptions).catch((reason) => setError(reason instanceof Error ? reason.message : "导出失败"));
             }}

@@ -11,7 +11,7 @@ def _definition(tmp_path: Path) -> AgentDefinition:
         id="demo",
         name="Demo",
         commands=("demo",),
-        config_paths={"darwin": (str(tmp_path / "config.toml"),)},
+        config_paths={p: (str(tmp_path / "config.toml"),) for p in ("darwin", "linux", "win32")},
         config_format="codex-toml",
         compatibility="native",
         compatibility_path="Native",

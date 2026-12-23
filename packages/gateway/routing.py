@@ -4,20 +4,31 @@ from __future__ import annotations
 
 import datetime
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
+
+from model_platform.control_plane import ControlPlaneStore
 
 from gateway.request_log import GatewayRequestLog
 from gateway.resolver import ModelResolutionError, ModelResolver, ResolvedModel
-from model_platform.control_plane import ControlPlaneStore
 
 
 class RoutingError(ValueError):
     """Raised when routing configuration or eligible candidates are invalid."""
 
-    def __init__(self, message: str, *, excluded: list[dict[str, Any]] | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        excluded: list[dict[str, Any]] | None = None,
+        failure_class: str | None = None,
+        status_code: int | None = None,
+    ) -> None:
         super().__init__(message)
         self.excluded = excluded or []
+        self.failure_class = failure_class
+        self.status_code = status_code
 
 
 @dataclass(frozen=True)
@@ -46,7 +57,7 @@ class RoutingEngine:
         self.store = store
         self.request_log = request_log or GatewayRequestLog(store.path)
         self.resolver = ModelResolver(store)
-        self.now = now or (lambda: datetime.datetime.now(datetime.timezone.utc))
+        self.now = now or (lambda: datetime.datetime.now(datetime.UTC))
 
     def decide(
         self,
@@ -58,6 +69,7 @@ class RoutingEngine:
         requirements: dict[str, Any] | None = None,
         health_check: Callable[[Any], bool] | None = None,
         preference: str | None = None,
+        purpose: str = "chat",
     ) -> RoutingDecision:
         group_name: str | None = None
         mode = "order"
@@ -68,16 +80,26 @@ class RoutingEngine:
             group = self.store.get_routing_group(group_name)
             if group is None:
                 raise RoutingError(f"group not found: {group_name}")
-            weighted = self._expand_group(group, visited=())
+            if group.get("purpose", "chat") != purpose:
+                raise RoutingError(
+                    "routing group purpose mismatch",
+                    failure_class="invalid_request",
+                    status_code=400,
+                )
+            weighted = self._expand_group(group, visited=(), purpose=purpose)
             mode = group["mode"]
         else:
             try:
                 weighted = [
                     WeightedCandidate(model, f"{model.account_id}:{model.model_id}")
-                    for model in self.resolver.candidates(requested_model)
+                    for model in self.resolver.candidates(requested_model, purpose=purpose)
                 ]
             except ModelResolutionError as error:
-                raise RoutingError(str(error)) from error
+                raise RoutingError(
+                    str(error),
+                    failure_class=error.failure_class,
+                    status_code=error.status_code,
+                ) from error
 
         before = [
             {
@@ -187,6 +209,7 @@ class RoutingEngine:
         group: dict[str, Any],
         *,
         visited: tuple[str, ...],
+        purpose: str = "chat",
     ) -> list[WeightedCandidate]:
         name = group["name"]
         if name in visited:
@@ -201,7 +224,13 @@ class RoutingEngine:
                 nested = self.store.get_routing_group(nested_name)
                 if nested is None:
                     raise RoutingError(f"group not found: {nested_name}")
-                nested_candidates = self._expand_group(nested, visited=path)
+                if nested.get("purpose", "chat") != purpose:
+                    raise RoutingError(
+                        "routing group purpose mismatch",
+                        failure_class="invalid_request",
+                        status_code=400,
+                    )
+                nested_candidates = self._expand_group(nested, visited=path, purpose=purpose)
                 candidates.extend(
                     WeightedCandidate(
                         candidate.model,
@@ -212,9 +241,13 @@ class RoutingEngine:
                 )
                 continue
             try:
-                models = self.resolver.candidates(target)
+                models = self.resolver.candidates(target, purpose=purpose)
             except ModelResolutionError as error:
-                raise RoutingError(str(error)) from error
+                raise RoutingError(
+                    str(error),
+                    failure_class=error.failure_class,
+                    status_code=error.status_code,
+                ) from error
             candidates.extend(
                 WeightedCandidate(
                     model,
@@ -352,7 +385,7 @@ class RoutingEngine:
             counter = self.store.next_routing_counter(f"group:{group_name or 'model'}")
             # 权重是 REAL 且前端允许小数（例如 0.5 / 2.5）；直接把 weight 转 int 会把 0.5
             # 变成 1、2.9 变成 2。这里用毫权重做确定性加权轮询，避免展开超大列表。
-            units = [max(1, int(round(float(item.weight) * 1000))) for item in ordered]
+            units = [max(1, round(float(item.weight) * 1000)) for item in ordered]
             divisor = math.gcd(*units)
             if divisor > 1:
                 units = [unit // divisor for unit in units]
@@ -389,7 +422,7 @@ def _quota_exhausted(snapshot: dict[str, Any], now: datetime.datetime) -> bool:
 def _utc_naive(value: datetime.datetime) -> datetime.datetime:
     """把 aware/naive datetime 统一成 UTC naive；naive 视为已经是 UTC（兼容测试注入）。"""
     if value.tzinfo is not None:
-        return value.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+        return value.astimezone(datetime.UTC).replace(tzinfo=None)
     return value
 
 
@@ -397,8 +430,9 @@ def _reset_at(snapshot: dict[str, Any] | None) -> datetime.datetime | None:
     if not snapshot or not snapshot.get("reset_at"):
         return None
     try:
+        raw = str(snapshot["reset_at"])
         parsed = datetime.datetime.fromisoformat(
-            str(snapshot["reset_at"]).replace("Z", "+00:00")
+            raw[:-1] + "+00:00" if raw.endswith("Z") else raw
         )
     except ValueError:
         return None

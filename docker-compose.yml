@@ -1,0 +1,71 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8400}
+        NEXT_PUBLIC_GATEWAY_URL: ${NEXT_PUBLIC_GATEWAY_URL:-http://127.0.0.1:3421}
+    image: opentalos:local
+    command: ["uvicorn", "main:app", "--app-dir", "apps/api", "--host", "0.0.0.0", "--port", "8400"]
+    environment:
+      OPENTALOS_DATA_DIR: /data
+      OPENTALOS_DB_PATH: /data/chat.db
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3010,http://127.0.0.1:3010}
+    ports:
+      - "8400:8400"
+    volumes:
+      - opentalos-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8400/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  gateway:
+    image: opentalos:local
+    depends_on:
+      api:
+        condition: service_healthy
+    command: ["uvicorn", "main:app", "--app-dir", "apps/gateway", "--host", "0.0.0.0", "--port", "3421"]
+    environment:
+      OPENTALOS_DATA_DIR: /data
+      OPENTALOS_DB_PATH: /data/chat.db
+    ports:
+      - "3421:3421"
+    volumes:
+      - opentalos-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3421/healthz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    restart: unless-stopped
+
+  web:
+    image: opentalos:local
+    depends_on:
+      api:
+        condition: service_healthy
+      gateway:
+        condition: service_healthy
+    command: ["node", "apps/web/server.js"]
+    working_dir: /app/web
+    environment:
+      PORT: "3010"
+      HOSTNAME: "0.0.0.0"
+    ports:
+      - "3010:3010"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3010/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  opentalos-data:

@@ -65,6 +65,10 @@ export interface GatewayRequest {
   agent_run_id?: string | null;
   attempt?: number;
   billable?: number;
+  protocol?: string | null;
+  usage_estimated?: boolean;
+  tenant_id?: string | null;
+  key_id?: string | null;
   error: string | null;
   routing_trace: Record<string, unknown> | null;
 }

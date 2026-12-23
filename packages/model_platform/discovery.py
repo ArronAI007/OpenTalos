@@ -6,9 +6,19 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 import httpx
-
 from ai.model_catalog import get_model_capabilities
+
 from model_platform.presets import get_preset
+
+_EMBEDDING_PREFIXES = ("bge-", "e5-", "gte-", "nomic-", "text-embedding", "embedding-")
+
+
+def is_embedding_model_id(model_id: str) -> bool:
+    """Classify common OpenAI-compatible embedding model identifiers."""
+    clean = str(model_id or "").strip().lower()
+    if not clean:
+        return False
+    return "embed" in clean or clean.startswith(_EMBEDDING_PREFIXES)
 
 
 @dataclass(frozen=True)
@@ -20,6 +30,8 @@ class ModelDescriptor:
     supports_tools: bool
     supports_thinking: bool
     source: str
+    purpose: str | None = None
+    supports_vision: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -112,7 +124,7 @@ class ModelDiscovery:
         else:
             entries = payload.get("data", []) if isinstance(payload, dict) else payload
         if not isinstance(entries, list):
-            raise RuntimeError("model discovery response has no model list")
+            raise RuntimeError("model discovery response has no model list")  # noqa: TRY004
 
         models: list[ModelDescriptor] = []
         for entry in entries:
@@ -122,16 +134,19 @@ class ModelDiscovery:
             if not isinstance(model_id, str) or not model_id.strip():
                 continue
             model_id = model_id.removeprefix("models/")
+            embedding = backend == "openai-compatible" and is_embedding_model_id(model_id)
             capabilities = get_model_capabilities(model_id)
             models.append(
                 ModelDescriptor(
                     model_id=model_id,
                     display_name=str(entry.get("display_name") or entry.get("name") or model_id),
-                    protocol=protocol,
-                    context_window=capabilities.context_window if capabilities else None,
-                    supports_tools=capabilities.supports_tools if capabilities else True,
-                    supports_thinking=capabilities.supports_thinking if capabilities else False,
+                    protocol="openai-embedding" if embedding else protocol,
+                    context_window=None if embedding else (capabilities.context_window if capabilities else None),
+                    supports_tools=False if embedding else (capabilities.supports_tools if capabilities else True),
+                    supports_thinking=False if embedding else (capabilities.supports_thinking if capabilities else False),
                     source="provider",
+                    purpose="embedding" if embedding else "chat",
+                    supports_vision=False,
                 )
             )
         return models

@@ -1,54 +1,92 @@
+<div align="center">
+
 # OpenTalos
 
-## Download OpenTalos Desktop
+**本地优先的 AI 控制台 — 把模型、订阅账号、Agent 与评估收进一个私有工作台**
 
-安装包已内置 Python、Node.js 和 Next.js 运行时，下载后不需要单独安装开发环境。
+[English](README.en.md) · [快速开始](docs/quickstart.md) · [核心能力](#核心能力) · [社区与贡献](#社区与贡献) · [详细文档](#详细文档)
 
-**安装包发布状态**：当前仓库尚未发布带二进制资产的 GitHub Release，因此
-`releases/latest/download/...` 直链会返回 404。请通过 Releases 页面确认并下载
-最新可用安装包。
+</div>
 
-[打开 Releases 下载安装包](https://github.com/ArronAI007/OpenTalos/releases)
+> 一个桌面应用与本地控制台，统一管理你的模型 Provider、API Key、订阅账号、本地 OpenAI 兼容 Gateway、外部 Agent、Skills/MCP 与评估观测；数据、密钥、会话和用量记录留在本机。
+> 不是云托管 SaaS；需要团队治理时，可按需启用自托管的租户/计费/配额/护栏等可选 Team Edition 能力。
 
-正式发布后，每个版本会提供以下版本无关的稳定资产名及对应 `.sha256` 文件：
+> **Demo GIF 占位**：发布前替换为真实录制的 10 秒演示（Provider 切换 + 流式对话 + 外部 Agent 会话）。
 
-| 平台 | 架构 | Release 资产名 |
-|---|---|---|
-| macOS | Intel `x86_64` | `OpenTalos-macos-x86_64.dmg` |
-| macOS | Apple Silicon `arm64` | `OpenTalos-macos-arm64.dmg` |
-| Windows | `x86_64` | `OpenTalos-windows-x86_64-setup.exe` |
-| Linux | `x86_64` | `OpenTalos-linux-x86_64.deb` |
+## 为什么是 OpenTalos
 
-### Install From A Published Release
+- **一个入口管理所有模型**：Provider 预设、自定义 OpenAI/Anthropic 兼容端点、模型发现与本地路由。
+- **把订阅账号也用起来**：集中管理 Claude / ChatGPT / Copilot / Gemini 等订阅登录账号池；请遵守各厂商服务条款（合规评估见 [docs/subscription-compliance.md](docs/subscription-compliance.md)）。
+- **统一多 Agent 工作区**：在一个界面查看 Codex、Claude Code、Pi、DSH 等本机会话，复制原生恢复命令。
+- **本地 Gateway**：暴露 OpenAI 兼容端点（`/v1/chat/completions`、`/v1/models` 等），让 IDE 和外部 Agent 直接复用平台的模型与用量统计。
+- **可扩展工具链**：Skills 市场、MCP 连接、A2A、DeepResearch、Agent 评估与纯 LLM Benchmark。
+- **本地优先与隐私**：数据、密钥、日志保留在本机；遥测默认关闭。
 
-- **macOS**：打开 `.dmg`，将 `OpenTalos.app` 拖入 `Applications`。升级时先把
-  `Applications` 中的旧版移到废纸篓，再拖入新版，避免旧静态资源残留。官方 CI
-  构建会执行 Developer ID 签名和 Apple notarization。
-- **Windows**：运行 `OpenTalos-windows-x86_64-setup.exe`，安装器会创建开始菜单
-  和桌面入口。
-- **Linux**：
+## 60 秒快速开始
 
-  ```bash
-  sudo apt install ./OpenTalos-linux-x86_64.deb
-  ```
+### 桌面版（推荐）
 
-应用内可从 **设置 → 应用更新** 检查、下载并重启安装新版本。卸载时默认保留
-本地数据；彻底删除数据可使用 `OpenTalos --uninstall --purge --yes`。发行构建、
-签名和自动更新说明见 [release/README.md](release/README.md)。
+1. 从 [Releases](https://github.com/ArronAI007/OpenTalos/releases) 下载对应平台安装包并安装（若暂无 Release，可按 [release/README.md](release/README.md) 本地构建）。
+2. 启动 OpenTalos，按首次启动引导选择 Provider 与模型；没有 API Key 可点击 **Mock 模式立即体验**。
+3. 新建任务，开始第一次对话。
 
-如果 Releases 页面暂时没有安装包，可按
-[`release/README.md`](release/README.md) 在本机生成当前平台的安装包。
+### 从源码启动
 
-An experimental agent framework in Python: a small, dependency-clean core runtime plus
-building blocks for tool calling, context engineering, script-execution skills, a
-ReAct agent (plus user-defined agents generated from one sentence), and execution tracing — with a Manus-style web chat on top
-to actually use it. "Dependency-clean" describes `packages/*` specifically — `agentrl/` is a
-fully independent service with its own lightweight control-plane dependencies; GPU harness and
-training dependencies remain in separate workers and optional extras (see below).
+```bash
+uv sync
+cp .env.example .env
+./scripts/start.sh
+# 打开 http://localhost:3010
+```
 
-Managed as a single `uv` project (not a workspace); `packages/*` are added to `sys.path`
-rather than installed, and imported as top-level modules (`from core.agent import Agent`,
-`from tool.registry import ToolRegistry`, etc.).
+### 一条命令自托管
+
+```bash
+docker compose up -d --build
+# API: http://127.0.0.1:8400/health  Gateway: http://127.0.0.1:3421/healthz  Web: http://127.0.0.1:3010
+```
+
+更多步骤、Mock 模式与排障见 [docs/quickstart.md](docs/quickstart.md)。
+
+## 核心能力
+
+| 能力 | 你可以做什么 |
+|---|---|
+| 对话与工具调用 | 多模型流式对话、推理内容、工具审批、MCP / Skill / 联网搜索 |
+| Provider 与订阅 | 统一保存 Provider、API Key、订阅账号与模型目录 |
+| 本地 Gateway | 为外部 IDE/Agent 提供 OpenAI 兼容入口、路由与故障转移 |
+| 多 Agent 会话 | 聚合本机 Codex / Claude Code / Pi 等会话，查看历史与恢复命令 |
+| 评估与观测 | Agent 评估、LLM Benchmark、请求账本、用量、成本与 Trace |
+| 研究与人机协作 | DeepResearch、Skills、A2A、长程任务与会话恢复 |
+| 可选 Team Edition | 自托管租户、计费、套餐、OIDC、护栏与 Embeddings（高级模块） |
+
+与云端 MaaS、单点客户端、办公助手的定位差异见 [docs/comparison.md](docs/comparison.md)。
+
+## 隐私与数据边界
+
+- 本地数据目录、密钥存储、日志与 Trace 说明见 [docs/privacy.md](docs/privacy.md)；数据与密钥默认保留在本机。
+- 遥测默认关闭；任何外部上报都需显式同意并支持关闭。
+- 订阅账号池不绕过厂商认证/配额条款，公开宣传前需完成 [docs/subscription-compliance.md](docs/subscription-compliance.md) 评估。
+
+## 社区与贡献
+
+- 阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 了解本地校验与 PR 流程；遵守 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
+- 安全漏洞请按 [SECURITY.md](SECURITY.md) 私下报告，不要在公开 Issue 中披露细节。
+- 扩展 Provider 预设 / Skill / MCP 示例见 [docs/extensions.md](docs/extensions.md)。
+- 使用 [Issues](https://github.com/ArronAI007/OpenTalos/issues) 报告问题，欢迎分享工作流与配置。
+
+## 详细文档
+
+- [Quickstart](docs/quickstart.md) · [隐私与数据边界](docs/privacy.md) · [定位对比](docs/comparison.md)
+- [扩展示例与贡献](docs/extensions.md) · [Team Edition 与 022 缺口处置](docs/team-edition.md)
+- [使用工作流](docs/workflows/)（多 Provider、本地 Gateway、外部 Agent、评估观测）
+- [使用案例](docs/cases/) · [Demo 录制脚本](docs/demo-script.md)
+
+## License
+
+Apache License 2.0（见 [LICENSE](LICENSE)）。
+
+---
 
 ## Screenshots
 

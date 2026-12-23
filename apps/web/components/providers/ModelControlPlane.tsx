@@ -14,6 +14,7 @@ import {
   discoverProviderModels,
   exportUsageOtlp,
   fetchUsageSummary,
+  getEmbeddingConfig,
   getOtlpSettings,
   importLegacyProviderConfigs,
   listControlPlaneModels,
@@ -30,14 +31,17 @@ import {
   parseRoutingTargets,
   recordQuotaSnapshot,
   saveControlPlaneProfile,
+  saveEmbeddingConfig,
   saveModelPrice,
   setDefaultModel,
   setPriceCurrency,
   updateOtlpSettings,
+  updateControlPlaneModel,
   updateProviderAccount,
   type AccountHealth,
   type ControlPlaneProfile,
   type DefaultModels,
+  type EmbeddingConfig,
   type ModelDescriptor,
   type ModelPrice,
   type OtlpSettings,
@@ -118,6 +122,13 @@ export function ModelControlPlane() {
   const [quotaRemaining, setQuotaRemaining] = useState("");
   const [quotaLimit, setQuotaLimit] = useState("");
   const [quotaReset, setQuotaReset] = useState("");
+  const [embeddingConfig, setEmbeddingConfig] = useState<EmbeddingConfig | null>(null);
+  const [embeddingConfigForm, setEmbeddingConfigForm] = useState({
+    max_inputs: "128",
+    max_chars_per_input: "32000",
+    max_total_chars: "256000",
+  });
+  const [embeddingConfigMessage, setEmbeddingConfigMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -148,6 +159,7 @@ export function ModelControlPlane() {
       listDefaultModels(),
       listModelPrices(),
       getOtlpSettings(),
+      getEmbeddingConfig(),
       listAccountHealth(),
       listSubscriptions(),
     ])
@@ -161,6 +173,7 @@ export function ModelControlPlane() {
         nextDefaults,
         nextPrices,
         nextOtlp,
+        nextEmbeddingConfig,
         nextHealth,
         nextSubscriptions,
       ]) => {
@@ -174,6 +187,12 @@ export function ModelControlPlane() {
         setPrices(nextPrices.prices);
         setPriceCurrencyState(nextPrices.currency);
         setOtlp(nextOtlp);
+        setEmbeddingConfig(nextEmbeddingConfig);
+        setEmbeddingConfigForm({
+          max_inputs: String(nextEmbeddingConfig.max_inputs),
+          max_chars_per_input: String(nextEmbeddingConfig.max_chars_per_input),
+          max_total_chars: String(nextEmbeddingConfig.max_total_chars),
+        });
         setHealth(nextHealth);
         setSubscriptions(nextSubscriptions);
         const entries = await Promise.all(
@@ -321,6 +340,50 @@ export function ModelControlPlane() {
       await refreshDefaults();
     } catch (err) {
       setError(err instanceof Error ? err.message : "导入旧配置失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleModelPurpose = async (accountId: string, model: ModelDescriptor) => {
+    const nextPurpose = modelPurpose(model) === "embedding" ? "chat" : "embedding";
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await updateControlPlaneModel(model.id, { purpose: nextPurpose });
+      setModels((current) => ({
+        ...current,
+        [accountId]: (current[accountId] ?? []).map((item) =>
+          item.id === updated.id ? updated : item
+        ),
+      }));
+      await refreshDefaults();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "更新模型用途失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveEmbeddingConfig = async () => {
+    setBusy(true);
+    setError(null);
+    setEmbeddingConfigMessage("");
+    try {
+      const saved = await saveEmbeddingConfig({
+        max_inputs: Number(embeddingConfigForm.max_inputs),
+        max_chars_per_input: Number(embeddingConfigForm.max_chars_per_input),
+        max_total_chars: Number(embeddingConfigForm.max_total_chars),
+      });
+      setEmbeddingConfig(saved);
+      setEmbeddingConfigForm({
+        max_inputs: String(saved.max_inputs),
+        max_chars_per_input: String(saved.max_chars_per_input),
+        max_total_chars: String(saved.max_total_chars),
+      });
+      setEmbeddingConfigMessage("已保存");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存 Embedding 上限失败");
     } finally {
       setBusy(false);
     }
@@ -577,14 +640,19 @@ export function ModelControlPlane() {
     ];
   }, [presets, presetQuery]);
 
-  const defaultModelOptions = accounts.flatMap((account) =>
+  const modelPurpose = (model: ModelDescriptor): "chat" | "embedding" =>
+    model.purpose ?? (model.protocol === "openai-embedding" ? "embedding" : "chat");
+  const allModelOptions = accounts.flatMap((account) =>
     account.enabled
       ? (models[account.id] ?? []).map((model) => ({
           key: `${account.id}::${model.model_id}`,
           label: `${account.name} · ${model.model_id}`,
+          purpose: modelPurpose(model),
         }))
       : []
   );
+  const defaultModelOptions = allModelOptions.filter((option) => option.purpose === "chat");
+  const embeddingModelOptions = allModelOptions.filter((option) => option.purpose === "embedding");
   const chatDefaultValue =
     defaults?.chat?.selection === "manual"
       ? `${defaults.chat.account_id}::${defaults.chat.model_id}`
@@ -762,13 +830,60 @@ export function ModelControlPlane() {
               className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text disabled:opacity-50"
             >
               <option value="">未选择</option>
-              {defaultModelOptions.map((option) => (
+              {embeddingModelOptions.map((option) => (
                 <option key={option.key} value={option.key}>
                   {option.label}
                 </option>
               ))}
             </select>
           </label>
+        </div>
+      </div>
+
+      <div className="mb-5 rounded-lg border border-border bg-sidebar/60 px-3 py-3">
+        <h3 className="mb-2 text-sm font-medium">Embedding 全局上限</h3>
+        <div className="grid gap-2 md:grid-cols-3">
+          <label className="text-xs text-text-secondary">
+            <span>最大输入条数</span>
+            <input
+              aria-label="最大输入条数"
+              type="number"
+              value={embeddingConfigForm.max_inputs}
+              onChange={(event) => setEmbeddingConfigForm({ ...embeddingConfigForm, max_inputs: event.target.value })}
+              className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-sm"
+            />
+          </label>
+          <label className="text-xs text-text-secondary">
+            <span>单条最大字符</span>
+            <input
+              aria-label="单条最大字符"
+              type="number"
+              value={embeddingConfigForm.max_chars_per_input}
+              onChange={(event) => setEmbeddingConfigForm({ ...embeddingConfigForm, max_chars_per_input: event.target.value })}
+              className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-sm"
+            />
+          </label>
+          <label className="text-xs text-text-secondary">
+            <span>合计最大字符</span>
+            <input
+              aria-label="合计最大字符"
+              type="number"
+              value={embeddingConfigForm.max_total_chars}
+              onChange={(event) => setEmbeddingConfigForm({ ...embeddingConfigForm, max_total_chars: event.target.value })}
+              className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-sm"
+            />
+          </label>
+        </div>
+        <div className="mt-2 flex items-center gap-2">
+          <button
+            type="button"
+            disabled={busy || !embeddingConfig}
+            onClick={() => void handleSaveEmbeddingConfig()}
+            className="rounded-lg bg-text px-3 py-1.5 text-xs text-white disabled:opacity-50"
+          >
+            保存 Embedding 上限
+          </button>
+          {embeddingConfigMessage && <span className="text-xs text-emerald-600">{embeddingConfigMessage}</span>}
         </div>
       </div>
 
@@ -865,7 +980,9 @@ export function ModelControlPlane() {
                     className="mt-1 w-full rounded-md border border-border bg-surface px-2 py-1 text-xs text-text disabled:opacity-50"
                   >
                     <option value="">自动选择</option>
-                    {(models[account.id] ?? []).map((model) => (
+                    {(models[account.id] ?? [])
+                      .filter((model) => modelPurpose(model) === "chat")
+                      .map((model) => (
                       <option key={model.id} value={`${account.id}::${model.model_id}`}>
                         {displayModelName(account.provider, model.model_id, naming)}
                       </option>
@@ -892,8 +1009,19 @@ export function ModelControlPlane() {
                   {(models[account.id] ?? [])
                     .slice(0, naming.model_card_details === "compact" ? 3 : 6)
                     .map((model) => (
-                    <span key={model.id} className="rounded border border-border px-1.5 py-0.5 text-[10px] text-text-secondary">
+                    <span key={model.id} className="inline-flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] text-text-secondary">
                       {displayModelName(account.provider, model.model_id, naming)}
+                      <span className="rounded bg-sidebar px-1">{modelPurpose(model) === "embedding" ? "Embedding" : "Chat"}</span>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-label={`切换模型用途：${model.model_id}`}
+                        title="切换模型用途"
+                        onClick={() => void handleToggleModelPurpose(account.id, model)}
+                        className="underline disabled:opacity-40"
+                      >
+                        {modelPurpose(model) === "embedding" ? "改为 Chat" : "改为 Embedding"}
+                      </button>
                     </span>
                   ))}
                 </div>

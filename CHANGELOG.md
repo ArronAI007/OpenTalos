@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to OpenTalos are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and versions follow Semantic Versioning.
+
+## [1.0.0] - 2026-12-23
+
+### Added
+- Local-first AI Control Plane positioning and bilingual README first screen (`README.md`, `README.en.md`).
+- First-run onboarding wizard with Provider presets and one-click Mock mode (`apps/web/components/onboarding/OnboardingWizard.tsx`, `apps/web/lib/onboarding.ts`).
+- One-command self-hosted Docker Compose stack (api / gateway / web) with shared `/data` volume and health checks (`Dockerfile`, `docker-compose.yml`).
+- Public docs: Quickstart, privacy/data boundary, positioning comparison, extension guide, workflow examples, and Team Edition / 022 backlog disposition (`docs/`).
+- Community workflow: contributing guide, issue templates, PR template, and subscription account pool ToS/compliance assessment record.
+- Demo recording script and three end-to-end use cases under `docs/cases/`.
+- Open-source governance and CI: `SECURITY.md`, `CODE_OF_CONDUCT.md`, and `.github/workflows/ci.yml` (Web checks, Python tests, README link checks, required docs/022 disposition checks, and Compose config validation).
+
+### Changed
+- README first screen now leads with local-first control plane positioning; detailed architecture/features/testing docs remain below.
+- Subscription account pool messaging uses a conditional compliance stance: API keys/custom endpoints are the primary narrative until ToS review permits otherwise.
+
+### Known Issues
+- Demo GIF/video and full release binaries/signing depend on the release workflow and credentials; see `release/README.md` and `docs/quickstart.md`.
+- Team Edition (017–021 enterprise capabilities) is optional and not expanded in this release; see `docs/team-edition.md`.

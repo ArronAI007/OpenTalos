@@ -1,6 +1,6 @@
 #define MyAppName "OpenTalos"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.1"
+  #define MyAppVersion "1.0.0"
 #endif
 #ifndef MyAppArch
   #define MyAppArch "x86_64"

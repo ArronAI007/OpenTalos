@@ -3,7 +3,8 @@
  *
  * Every key maps to exactly one field, so a column can never render the same
  * value twice (011 FR-010..FR-012). "发送模型" is intentionally absent: the
- * ledger only stores the requested and the resolved model.
+ * ledger only stores the requested and the resolved model. Embedding calls add
+ * explicit protocol and usage-source columns (021).
  */
 export interface UsageColumn {
   key: string;
@@ -16,6 +17,8 @@ export const REQUEST_COLUMNS: UsageColumn[] = [
   { key: "model", label: "模型" },
   { key: "provider", label: "Provider" },
   { key: "account_name", label: "账号" },
+  { key: "protocol", label: "入口/协议" },
+  { key: "usage_estimated", label: "用量来源" },
   { key: "reasoning_effort", label: "推理强度" },
   { key: "input_tokens", label: "输入" },
   { key: "output_tokens", label: "输出" },

@@ -41,7 +41,7 @@ class InvoiceService:
         return dict(row)
 
     def current_period_id(self, moment: datetime.datetime | None = None) -> str:
-        current = moment or datetime.datetime.now(datetime.timezone.utc)
+        current = moment or datetime.datetime.now(datetime.UTC)
         return period_id_for(current, self._tz())
 
     def period_for_request(self, moment: datetime.datetime | None = None) -> tuple[str, bool]:
@@ -50,7 +50,7 @@ class InvoiceService:
         If the request's natural month is already closed, assign the next open
         period and mark it as late (never mutate a closed statement).
         """
-        current = moment or datetime.datetime.now(datetime.timezone.utc)
+        current = moment or datetime.datetime.now(datetime.UTC)
         period_id = period_id_for(current, self._tz())
         self.ensure_period(period_id)
         with self.store._connect() as connection:
@@ -60,7 +60,7 @@ class InvoiceService:
         if row is not None and row["status"] == "closed":
             year, month = (int(p) for p in period_id.split("-"))
             next_month = datetime.datetime(year + (month // 12), (month % 12) + 1, 1,
-                                           tzinfo=datetime.timezone.utc)
+                                           tzinfo=datetime.UTC)
             next_id = next_month.strftime("%Y-%m")
             self.ensure_period(next_id)
             return next_id, True
@@ -75,7 +75,7 @@ class InvoiceService:
     ) -> dict[str, Any]:
         tz = self._tz()
         if period_id is None:
-            current = moment or datetime.datetime.now(datetime.timezone.utc)
+            current = moment or datetime.datetime.now(datetime.UTC)
             prev = current.replace(day=1) - datetime.timedelta(days=1)
             period_id = period_id_for(prev, tz)
         period = self.ensure_period(period_id)
@@ -157,7 +157,7 @@ class InvoiceService:
 
     def _details(self, charges: list[Any]) -> dict[str, Any]:
         by_key: dict[str, int] = {}
-        by_model: dict[str, int] = {}
+        by_model: dict[str, dict[str, int]] = {}
         by_date: dict[str, int] = {}
         rows: list[dict[str, Any]] = []
         late_settlements: list[dict[str, Any]] = []
@@ -166,9 +166,16 @@ class InvoiceService:
             key_label = row["key_id"] or "local"
             model = row["model_resolved"] or row["model_requested"] or ""
             date_label = str(row["settled_at"] or row["created_at"])[:10]
-            late = bool(row["late_settle"]) if "late_settle" in row.keys() else False
+            late = bool(row["late_settle"]) if "late_settle" in row.keys() else False  # noqa: SIM118
             by_key[key_label] = by_key.get(key_label, 0) + amount
-            by_model[model] = by_model.get(model, 0) + amount
+            current = by_model.setdefault(
+                model,
+                {"model": model, "requests": 0, "input_tokens": 0, "output_tokens": 0, "charge_micros": 0},
+            )
+            current["requests"] += 1
+            current["input_tokens"] += int(row["input_tokens"] or 0)
+            current["output_tokens"] += int(row["output_tokens"] or 0)
+            current["charge_micros"] += amount
             by_date[date_label] = by_date.get(date_label, 0) + amount
             rows.append(
                 {
@@ -197,7 +204,7 @@ class InvoiceService:
                 )
         details: dict[str, Any] = {
             "by_key": [{"key_id": key, "charge_micros": value} for key, value in sorted(by_key.items())],
-            "by_model": [{"model": key, "charge_micros": value} for key, value in sorted(by_model.items())],
+            "by_model": [by_model[key] for key in sorted(by_model)],
             "by_date": [{"date": key, "charge_micros": value} for key, value in sorted(by_date.items())],
             "rows": rows,
             "late_settlements": late_settlements,

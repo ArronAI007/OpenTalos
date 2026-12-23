@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default=os.environ.get("OPENTALOS_VERSION", "0.1.1"))
+    parser.add_argument("--version", default=os.environ.get("OPENTALOS_VERSION", "1.0.0"))
     parser.add_argument("--build-number", default=os.environ.get("GITHUB_RUN_NUMBER", "1"))
     parser.add_argument(
         "--platform",
@@ -225,6 +225,19 @@ def _prepare_runtime(resources: Path, configured_node: Path | None) -> None:
             break
 
 
+def _copy_specs_resources(resources: Path, *, repo_root: Path = REPO_ROOT) -> None:
+    specs_source = repo_root / "specs"
+    if specs_source.is_dir():
+        _copy_tree(specs_source, resources / "specs", replace=True)
+        return
+    target_dir = resources / "specs" / "007-magpie-python-parity"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(
+        repo_root / "tests" / "fixtures" / "magpie_parity" / "agent-catalog.json",
+        target_dir / "agent-catalog.json",
+    )
+
+
 def _prepare_resources(
     resources: Path,
     *,
@@ -233,8 +246,9 @@ def _prepare_resources(
     platform_name: str,
     arch: str,
 ) -> None:
-    for relative in ("skills", "specs", "assets"):
+    for relative in ("skills", "assets"):
         _copy_tree(REPO_ROOT / relative, resources / relative, replace=True)
+    _copy_specs_resources(resources)
     for relative in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         shutil.copy2(REPO_ROOT / relative, resources / relative)
     runtime = resources / "runtime"

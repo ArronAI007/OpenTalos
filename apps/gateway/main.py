@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -73,6 +75,16 @@ class GeminiGenerateBody(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     contents: list[dict[str, Any]] = Field(min_length=1)
+
+
+class EmbeddingsBody(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    model: Any = None
+    input: Any = None
+    encoding_format: Any = "float"
+    dimensions: Any = None
+    stream: Any = False
 
 
 _CLIENT_HEADER = "x-opentalos-client"
@@ -288,7 +300,14 @@ def create_app(
         except Exception:  # noqa: BLE001, S110 - release failure must not mask response
             pass
 
-    def _precheck_billing(request: Request, principal: dict[str, Any], payload: dict[str, Any], model: str) -> None:
+    def _precheck_billing(
+        request: Request,
+        principal: dict[str, Any],
+        payload: dict[str, Any],
+        model: str,
+        *,
+        embedding: bool = False,
+    ) -> None:
         if billing is None:
             return
         ctx = _gateway_ctx(request)
@@ -301,6 +320,7 @@ def create_app(
                 model,
                 request_id=ctx["request_id"],
                 key_id=None if principal.get("local") else principal.get("id"),
+                embedding=embedding,
             )
         except Exception as error:
             from billing_platform.auth import BillingError
@@ -337,6 +357,23 @@ def create_app(
                 warnings, ensure_ascii=False
             )[:1024]
         return response
+
+    @app.exception_handler(RequestValidationError)
+    async def embeddings_validation_error_handler(request: Request, exc: RequestValidationError):
+        if request.url.path != "/v1/embeddings":
+            return await request_validation_exception_handler(request, exc)
+        ctx = _gateway_ctx(request)
+        rid = ctx.get("request_id") or uuid.uuid4().hex
+        ctx["request_id"] = rid
+        body = {
+            "detail": "invalid embedding request",
+            "error": {"class": "invalid_request", "request_id": rid},
+        }
+        return JSONResponse(
+            status_code=400,
+            content=body,
+            headers={"X-OpenTalos-Request-Id": rid},
+        )
 
     @app.exception_handler(GatewayError)
     async def gateway_error_handler(request: Request, exc: GatewayError):
@@ -445,6 +482,58 @@ def create_app(
         except GatewayAccessDeniedError as error:
             raise HTTPException(error.status_code, str(error)) from error
         return {"object": "list", "data": gateway.models()}
+
+    @app.post("/v1/embeddings")
+    async def embeddings(body: EmbeddingsBody, request: Request):
+        from gateway.embeddings import validate_embedding_payload
+
+        payload = body.model_dump(exclude_none=True)
+        client = request.client.host if request.client else None
+        session_key = _session_key(request)
+        correlation = _correlation(request)
+        reservation = None
+        governance_result = None
+        governance_lease = None
+        settle_status = "error"
+        try:
+            current = principal(request, "chat.read")
+            _set_guardrail_context(request, current)
+            client_name = _request_client_name(request, current)
+            payload = validate_embedding_payload(
+                payload, gateway.store.get_embedding_config()
+            )
+            model = payload["model"]
+            governance_result = _prepare_governance(request, current, model)
+            if governance_result is not None:
+                governance_lease = governance_result["lease"]["id"]
+            reservation = access.reserve(current, model=model)
+            _precheck_billing(request, current, payload, model, embedding=True)
+            response = await gateway.embed(
+                payload,
+                client=client,
+                client_name=client_name,
+                session_key=session_key,
+                candidate_filter=_candidate_filter_for(current, governance_result),
+                correlation=correlation,
+                request_id=_gateway_ctx(request).get("request_id"),
+                request_context=_gateway_ctx(request),
+            )
+            _settle_complete(access, reservation, response)
+            reservation = None
+            return response
+        except GovernanceError as error:
+            raise _governance_gateway_error(error) from error
+        except GatewayAccessDeniedError as error:
+            settle_status = "denied"
+            raise HTTPException(error.status_code, str(error)) from error
+        except GatewayError:
+            raise
+        except GatewayUpstreamError as error:
+            raise HTTPException(error.status_code, error.detail) from error
+        finally:
+            if reservation is not None:
+                access.settle(reservation, status=settle_status)
+            _safe_finish(governance_lease)
 
     @app.post("/v1/chat/completions")
     async def chat_completions(body: ChatCompletionBody, request: Request):

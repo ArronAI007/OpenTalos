@@ -117,6 +117,13 @@ export interface Statement {
   differences: Array<Record<string, unknown>>;
   details: {
     rows: Array<Record<string, unknown>>;
+    by_model?: Array<{
+      model: string;
+      requests?: number;
+      input_tokens?: number;
+      output_tokens?: number;
+      charge_micros: number;
+    }>;
     late_settlements?: Array<Record<string, unknown>>;
     notes?: string[];
   };

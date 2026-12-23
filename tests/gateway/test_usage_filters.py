@@ -134,7 +134,7 @@ def test_csv_matches_the_csv_module_for_awkward_values(tmp_path: Path) -> None:
             row["id"], row["created_at"], row["finished_at"], "gpt-4o", "weird,model",
             "openai", "primary", "Codex", None, None, None, None, 1, 1, 1,
             "ok", 200, 1000, None, None, 1, 2, 3, 4, 0, "gateway", None, 10,
-            None, "USD", 'boom, "quoted"\nline2',
+            None, "USD", 'boom, "quoted"\nline2', None, 0, None, None,
         ]
     )
 

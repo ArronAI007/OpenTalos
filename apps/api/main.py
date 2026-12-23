@@ -505,7 +505,6 @@ def create_app(
     app.state.model_control_store = control_store
     runtime.bind_model_control_store(control_store)
     runtime.store.bind_model_control_store(control_store)
-    app.include_router(create_model_control_router(control_store, model_discovery))
     app.include_router(create_settings_router(control_store))
     app.include_router(create_desktop_router(control_store))
     sync_service = SyncService(control_store)
@@ -574,6 +573,12 @@ def create_app(
     app.state.billing = billing_service
     app.state.identity = identity_service
     app.state.governance = governance_service
+    app.include_router(
+        create_model_control_router(
+            control_store, model_discovery,
+            billing=billing_service, access_store=gateway_access_store,
+        )
+    )
     app.include_router(create_billing_router(billing_service, identity=identity_service, access_store=gateway_access_store))
     app.include_router(create_identity_router(identity_service, access_store=gateway_access_store, billing=billing_service))
     app.include_router(create_governance_router(governance_service, billing=billing_service, access_store=gateway_access_store))
