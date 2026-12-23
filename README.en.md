@@ -70,7 +70,8 @@ See [docs/comparison.md](docs/comparison.md) for positioning against cloud MaaS,
 
 ## Community
 
-- Read [CONTRIBUTING.md](CONTRIBUTING.md) for local checks and the PR flow.
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) for local checks and the PR flow, and follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- Report security vulnerabilities privately per [SECURITY.md](SECURITY.md); do not disclose details in public issues.
 - Provider preset / Skill / MCP examples live in [docs/extensions.md](docs/extensions.md).
 - Report issues at [Issues](https://github.com/ArronAI007/OpenTalos/issues) and share workflows.
 

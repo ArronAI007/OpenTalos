@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and 
 - One-command self-hosted Docker Compose stack (api / gateway / web) with shared `/data` volume and health checks (`Dockerfile`, `docker-compose.yml`).
 - Public docs: Quickstart, privacy/data boundary, positioning comparison, extension guide, workflow examples, and Team Edition / 022 backlog disposition (`docs/`).
 - Community workflow: contributing guide, issue templates, PR template, and subscription account pool ToS/compliance assessment record.
+- Open-source governance and CI: `SECURITY.md`, `CODE_OF_CONDUCT.md`, and `.github/workflows/ci.yml` (Web checks, Python tests, README link checks, required docs/022 disposition checks, and Compose config validation).
 
 ### Changed
 - README first screen now leads with local-first control plane positioning; detailed architecture/features/testing docs remain below.

@@ -70,7 +70,8 @@ docker compose up -d --build
 
 ## 社区与贡献
 
-- 阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 了解本地校验与 PR 流程。
+- 阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 了解本地校验与 PR 流程；遵守 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
+- 安全漏洞请按 [SECURITY.md](SECURITY.md) 私下报告，不要在公开 Issue 中披露细节。
 - 扩展 Provider 预设 / Skill / MCP 示例见 [docs/extensions.md](docs/extensions.md)。
 - 使用 [Issues](https://github.com/ArronAI007/OpenTalos/issues) 报告问题，欢迎分享工作流与配置。
 

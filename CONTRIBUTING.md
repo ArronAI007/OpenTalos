@@ -56,4 +56,6 @@ python3 scripts/check_readme_links.py --readme README.en.md --offline
 ## 许可与行为
 
 - 提交代码即表示同意以仓库 [`LICENSE`](LICENSE)（Apache License 2.0）发布。
-- 请保持尊重、建设性的讨论；不发布他人隐私、凭据或未脱敏日志。
+- 请遵守 [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)；保持尊重、建设性的讨论，不发布他人隐私、凭据或未脱敏日志。
+- 发现安全漏洞请按 [`SECURITY.md`](SECURITY.md) 私下报告，不要创建公开 Issue。
+- PR 会由 `.github/workflows/ci.yml` 自动执行 Web 类型检查/lint/测试、Python 测试、README 链接检查与 Compose 配置校验。

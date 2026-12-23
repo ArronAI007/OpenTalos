@@ -47,6 +47,7 @@ release/update-private-key.pem
 !/.github/workflows/
 !/.github/workflows/agent-eval.yml
 !/.github/workflows/release-desktop.yml
+!/.github/workflows/ci.yml
 !/.github/ISSUE_TEMPLATE/
 !/.github/ISSUE_TEMPLATE/*
 !/.github/PULL_REQUEST_TEMPLATE.md
