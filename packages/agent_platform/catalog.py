@@ -11,7 +11,14 @@ from typing import Any
 from apps.runtime_paths import resource_root
 
 _RESOURCE_ROOT = resource_root()
-_CATALOG_PATH = _RESOURCE_ROOT / "specs" / "007-magpie-python-parity" / "agent-catalog.json"
+
+
+def catalog_path_for(root: Path) -> Path:
+    """Resolve the tracked fixture first; frozen bundles fall back to bundled specs."""
+    tracked = root / "tests" / "fixtures" / "magpie_parity" / "agent-catalog.json"
+    if tracked.is_file():
+        return tracked
+    return root / "specs" / "007-magpie-python-parity" / "agent-catalog.json"
 
 _ALL_PLATFORMS = ("darwin", "linux", "win32")
 
@@ -218,7 +225,7 @@ class AgentCatalogError(RuntimeError):
 
 
 def load_catalog(path: Path | None = None) -> list[AgentDefinition]:
-    catalog_path = Path(path) if path is not None else _CATALOG_PATH
+    catalog_path = Path(path) if path is not None else catalog_path_for(_RESOURCE_ROOT)
     try:
         document = json.loads(catalog_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
