@@ -117,6 +117,11 @@ class TaskAttachmentStore:
             ).fetchall()
         return [_metadata(row) for row in rows]
 
+    def list_all(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute("SELECT * FROM task_attachments").fetchall()
+        return [{**_metadata(row), "content": row["content"]} for row in rows]
+
     def get(self, task_id: str, attachment_id: str) -> dict[str, Any] | None:
         with self._connect() as connection:
             row = connection.execute(
@@ -206,6 +211,11 @@ class ProjectFileStore:
                 (project_id,),
             ).fetchall()
         return [_project_metadata(row) for row in rows]
+
+    def list_all(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute("SELECT * FROM project_files").fetchall()
+        return [{**_project_metadata(row), "content": row["content"]} for row in rows]
 
     def get(self, project_id: str, file_id: str) -> dict[str, Any] | None:
         with self._connect() as connection:
