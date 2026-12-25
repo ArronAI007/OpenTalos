@@ -12,7 +12,17 @@ import {
   stashPendingMessage,
   takePendingMessage,
 } from "@/lib/pending-message";
-import { getTask, listCustomAgents, listTaskAttachments, updateTask, uploadTaskAttachments, type TaskAttachmentMeta } from "@/lib/api";
+import {
+  getProjectFile,
+  getTask,
+  listCustomAgents,
+  listProjectFiles,
+  listTaskAttachments,
+  updateTask,
+  uploadTaskAttachments,
+  type ProjectFileMeta,
+  type TaskAttachmentMeta,
+} from "@/lib/api";
 import { tabFromSearch, hrefForTab, type ChatTab } from "@/lib/chat-tab";
 import { clearDraft, readDraft, taskDraftKey, writeDraft } from "@/lib/draft-storage";
 import { useChat } from "@/lib/use-chat";
@@ -37,6 +47,8 @@ function TaskChat({ taskId }: { taskId: string }) {
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [uploadedFiles, setUploadedFiles] = useState<TaskAttachmentMeta[]>([]);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [projectFiles, setProjectFiles] = useState<ProjectFileMeta[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [modelError, setModelError] = useState<string | null>(null);
@@ -85,6 +97,16 @@ function TaskChat({ taskId }: { taskId: string }) {
       .then((task) => {
         if (cancelled) return;
         setAgent(task.agent_id && task.agent_name ? { id: task.agent_id, name: task.agent_name } : null);
+        setProjectId(task.project_id ?? null);
+        if (task.project_id) {
+          void listProjectFiles(task.project_id)
+            .then((files) => {
+              if (!cancelled) setProjectFiles(files);
+            })
+            .catch(() => undefined);
+        } else {
+          setProjectFiles([]);
+        }
       })
       .catch(() => undefined);
     listCustomAgents()
@@ -141,6 +163,28 @@ function TaskChat({ taskId }: { taskId: string }) {
     setAttachments([]);
     clearDraft(taskDraftKey(taskId));
     void send(outgoing);
+  };
+
+  const handleReferenceProjectFile = async (file: ProjectFileMeta) => {
+    if (!projectId) return;
+    const attachmentId = `project:${file.id}`;
+    if (attachments.some((item) => item.id === attachmentId)) return;
+    try {
+      const detail = await getProjectFile(projectId, file.id);
+      setAttachments((prev) => [
+        ...prev,
+        {
+          id: attachmentId,
+          name: detail.name,
+          size: detail.size,
+          type: detail.mime_type,
+          content: detail.content,
+        },
+      ]);
+      setUploadError(null);
+    } catch {
+      setUploadError(`引用项目文件失败：${file.name}`);
+    }
   };
 
   const handleEditUser = (content: string) => {
@@ -224,6 +268,22 @@ function TaskChat({ taskId }: { taskId: string }) {
                 });
               }}
             />
+            {projectFiles.length > 0 && (
+              <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-1.5 px-4 pb-1 text-xs text-text-secondary">
+                <span>项目文件：</span>
+                {projectFiles.map((file) => (
+                  <button
+                    key={file.id}
+                    type="button"
+                    onClick={() => void handleReferenceProjectFile(file)}
+                    title={`引用 ${file.name}`}
+                    className="max-w-[14rem] truncate rounded-full border border-border bg-surface px-2 py-0.5 hover:border-text-secondary hover:text-text"
+                  >
+                    + {file.name}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="mx-auto w-full max-w-3xl">
               <Composer
                 onSend={(text) => void handleSend(text)}

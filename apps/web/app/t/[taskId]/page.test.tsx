@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { Suspense } from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
@@ -35,6 +35,8 @@ vi.mock("@/lib/api", () => ({
   }),
   listCustomAgents: vi.fn().mockResolvedValue([]),
   listTaskAttachments: vi.fn().mockResolvedValue([]),
+  listProjectFiles: vi.fn().mockResolvedValue([]),
+  getProjectFile: vi.fn(),
   uploadTaskAttachments: vi.fn().mockResolvedValue([]),
   updateTask: vi.fn(),
 }));
@@ -58,6 +60,7 @@ vi.mock("@/components/sessions/SessionMonitor", () => ({
   SessionMonitor: () => <div data-testid="session-monitor" />,
 }));
 
+import { getProjectFile, getTask, listProjectFiles } from "@/lib/api";
 import TaskPage from "./page";
 
 async function renderPage() {
@@ -79,6 +82,28 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   window.history.replaceState({}, "", "/");
+});
+
+describe("task project files", () => {
+  test("lists project files and references one into the current message", async () => {
+    vi.mocked(getTask).mockResolvedValueOnce({
+      id: "task-1",
+      title: "t",
+      agent_id: null,
+      agent_name: null,
+      project_id: "p1",
+    } as never);
+    vi.mocked(listProjectFiles).mockResolvedValueOnce([
+      { id: "f1", project_id: "p1", name: "spec.md", mime_type: "text/markdown", size: 5, created_at: "" },
+    ]);
+    vi.mocked(getProjectFile).mockResolvedValueOnce({
+      id: "f1", project_id: "p1", name: "spec.md", mime_type: "text/markdown", size: 5, created_at: "", content: "# spec",
+    });
+    await renderPage();
+    const fileButton = await screen.findByRole("button", { name: "+ spec.md" });
+    fireEvent.click(fileButton);
+    await waitFor(() => expect(getProjectFile).toHaveBeenCalledWith("p1", "f1"));
+  });
 });
 
 describe("task conversation tabs", () => {

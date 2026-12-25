@@ -2076,6 +2076,7 @@ const EN: Record<string, string> = {
   "请选择或创建一个项目": "Select or create a project",
   "上传文件失败": "Failed to upload file",
   "创建项目失败": "Failed to create project",
+  "项目文件：": "Project files:",
 };
 
 const ATTRS = ["placeholder", "aria-label", "title"] as const;
@@ -2083,6 +2084,7 @@ const ATTRS = ["placeholder", "aria-label", "title"] as const;
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
 const PATTERNS: Array<[RegExp, string]> = [
+  [/^引用 (.+)$/, "Reference $1"],
   [/^移除附件 (.+)$/, "Remove attachment $1"],
   [/^最多添加 (\d+) 个附件$/, "Up to $1 attachments"],
   [/^暂不支持该文件类型：(.+)（支持 txt\/md\/csv\/json\/代码等文本文件）$/, "Unsupported file type: $1 (supports txt/md/csv/json/code and other text files)"],
