@@ -18,11 +18,14 @@ import {
   listCustomAgents,
   listProjectFiles,
   listTaskAttachments,
+  searchKnowledge,
   updateTask,
   uploadTaskAttachments,
+  type KnowledgeChunk,
   type ProjectFileMeta,
   type TaskAttachmentMeta,
 } from "@/lib/api";
+import { formatKnowledgeContext, uniqueKnowledgeSourceNames } from "@/lib/knowledge";
 import { tabFromSearch, hrefForTab, type ChatTab } from "@/lib/chat-tab";
 import { clearDraft, readDraft, taskDraftKey, writeDraft } from "@/lib/draft-storage";
 import { useChat } from "@/lib/use-chat";
@@ -49,6 +52,7 @@ function TaskChat({ taskId }: { taskId: string }) {
   const [uploadedFiles, setUploadedFiles] = useState<TaskAttachmentMeta[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projectFiles, setProjectFiles] = useState<ProjectFileMeta[]>([]);
+  const [knowledgeSources, setKnowledgeSources] = useState<KnowledgeChunk[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [modelError, setModelError] = useState<string | null>(null);
@@ -148,7 +152,18 @@ function TaskChat({ taskId }: { taskId: string }) {
 
   const handleSend = async (text: string, files: ChatAttachment[] = []) => {
     if (!(await ensureModelReady())) return;
-    const outgoing = formatMessageWithAttachments(text, files);
+    let chunks: KnowledgeChunk[] = [];
+    if (text.trim()) {
+      try {
+        chunks = await searchKnowledge(text, { taskId, projectId });
+      } catch {
+        chunks = [];
+      }
+    }
+    setKnowledgeSources(chunks);
+    const attachmentMessage = formatMessageWithAttachments(text, files);
+    const knowledgeContext = formatKnowledgeContext(chunks);
+    const outgoing = [knowledgeContext, attachmentMessage].filter(Boolean).join("\n\n");
     try {
       if (files.length > 0) {
         await uploadTaskAttachments(taskId, files);
@@ -268,6 +283,16 @@ function TaskChat({ taskId }: { taskId: string }) {
                 });
               }}
             />
+            {knowledgeSources.length > 0 && (
+              <div className="mx-auto w-full max-w-3xl px-4 pb-1 text-xs text-text-secondary">
+                知识库引用：
+                {uniqueKnowledgeSourceNames(knowledgeSources).map((name, index, names) => (
+                  <span key={name} title={knowledgeSources.find((item) => item.name === name)?.content}>
+                    {name}{index < names.length - 1 ? "、" : ""}
+                  </span>
+                ))}
+              </div>
+            )}
             {projectFiles.length > 0 && (
               <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-1.5 px-4 pb-1 text-xs text-text-secondary">
                 <span>项目文件：</span>

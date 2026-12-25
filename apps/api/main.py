@@ -41,6 +41,7 @@ from attachments import (  # noqa: E402
     TaskAttachmentStore,
     is_supported_text_name,
 )
+from knowledge import KnowledgeIndex  # noqa: E402
 from db import ChatStore  # noqa: E402
 from gateway_access.store import GatewayAccessStore  # noqa: E402
 from mcp.client import (
@@ -512,8 +513,15 @@ def create_app(
     app.state.model_control_store = control_store
     attachment_store = TaskAttachmentStore(runtime.store.path)
     project_file_store = ProjectFileStore(runtime.store.path)
+    knowledge_index = KnowledgeIndex(
+        runtime.store.path,
+        task_attachments=attachment_store,
+        project_files=project_file_store,
+    )
+    knowledge_index.sync_all()
     app.state.attachment_store = attachment_store
     app.state.project_file_store = project_file_store
+    app.state.knowledge_index = knowledge_index
     runtime.bind_model_control_store(control_store)
     runtime.store.bind_model_control_store(control_store)
     app.include_router(create_settings_router(control_store))
@@ -875,7 +883,7 @@ def create_app(
         except UnicodeDecodeError as error:
             raise HTTPException(400, "file must be UTF-8 text") from error
         try:
-            return project_file_store.add(
+            created = project_file_store.add(
                 project_id,
                 name=name,
                 mime_type=file.content_type or "text/plain",
@@ -884,6 +892,10 @@ def create_app(
             )
         except AttachmentError as error:
             raise HTTPException(400, str(error)) from error
+        knowledge_index.add_source(
+            "project_file", created["id"], name=created["name"], content=content, project_id=project_id
+        )
+        return created
 
     @app.get("/api/projects/{project_id}/files")
     async def list_project_files(project_id: str) -> dict:
@@ -906,11 +918,13 @@ def create_app(
             raise HTTPException(404, "project not found")
         if not project_file_store.delete(project_id, file_id):
             raise HTTPException(404, "file not found")
+        knowledge_index.remove_source("project_file", file_id)
 
     @app.delete("/api/tasks/{task_id}", status_code=204)
     async def delete_task(task_id: str) -> None:
         if not store.delete_task(task_id):
             raise HTTPException(404, "task not found")
+        knowledge_index.remove_task_sources(task_id)
         await runtime.evict(task_id)
 
     @app.post("/api/tasks/{task_id}/stop")
@@ -947,7 +961,7 @@ def create_app(
         except UnicodeDecodeError as error:
             raise HTTPException(400, "attachment must be UTF-8 text") from error
         try:
-            return attachment_store.add(
+            created = attachment_store.add(
                 task_id,
                 name=name,
                 mime_type=file.content_type or "text/plain",
@@ -956,6 +970,10 @@ def create_app(
             )
         except AttachmentError as error:
             raise HTTPException(400, str(error)) from error
+        knowledge_index.add_source(
+            "task_attachment", created["id"], name=created["name"], content=content, task_id=task_id
+        )
+        return created
 
     @app.get("/api/tasks/{task_id}/attachments")
     async def list_task_attachments(task_id: str) -> dict:
@@ -978,6 +996,25 @@ def create_app(
             raise HTTPException(404, "task not found")
         if not attachment_store.delete(task_id, attachment_id):
             raise HTTPException(404, "attachment not found")
+        knowledge_index.remove_source("task_attachment", attachment_id)
+
+    @app.get("/api/knowledge/search")
+    async def search_knowledge(
+        q: str = Query(..., min_length=1, max_length=500),
+        task_id: str | None = None,
+        project_id: str | None = None,
+        limit: int = Query(5, ge=1, le=20),
+    ) -> dict:
+        if task_id is not None and store.get_task(task_id) is None:
+            raise HTTPException(404, "task not found")
+        if project_id is not None and store.get_project(project_id) is None:
+            raise HTTPException(404, "project not found")
+        return {
+            "query": q,
+            "chunks": knowledge_index.search(
+                q, project_id=project_id, task_id=task_id, limit=limit
+            ),
+        }
 
     @app.get("/api/tasks/{task_id}/messages")
     async def list_messages(task_id: str) -> dict:

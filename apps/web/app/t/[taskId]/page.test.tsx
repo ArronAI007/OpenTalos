@@ -8,11 +8,12 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/t/task-1",
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }));
+const mocks = vi.hoisted(() => ({ send: vi.fn() }));
 vi.mock("@/lib/use-chat", () => ({
   useChat: () => ({
     messages: [],
     busy: false,
-    send: vi.fn(),
+    send: mocks.send,
     stop: vi.fn(),
     deleteTurn: vi.fn(),
     respondToApproval: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock("@/lib/api", () => ({
   listTaskAttachments: vi.fn().mockResolvedValue([]),
   listProjectFiles: vi.fn().mockResolvedValue([]),
   getProjectFile: vi.fn(),
+  searchKnowledge: vi.fn().mockResolvedValue([]),
   uploadTaskAttachments: vi.fn().mockResolvedValue([]),
   updateTask: vi.fn(),
 }));
@@ -51,7 +53,11 @@ vi.mock("@/components/chat/AgentTrace", () => ({
   AgentTrace: () => <div data-testid="agent-trace" />,
 }));
 vi.mock("@/components/chat/Composer", () => ({
-  Composer: () => <div data-testid="composer" />,
+  Composer: ({ onSend }: { onSend: (text: string) => void }) => (
+    <button type="button" data-testid="composer-send" onClick={() => onSend("部署流程")}>
+      send
+    </button>
+  ),
 }));
 vi.mock("@/components/chat/ModelConfigNotice", () => ({
   ModelConfigNotice: () => <div data-testid="model-notice" />,
@@ -60,7 +66,7 @@ vi.mock("@/components/sessions/SessionMonitor", () => ({
   SessionMonitor: () => <div data-testid="session-monitor" />,
 }));
 
-import { getProjectFile, getTask, listProjectFiles } from "@/lib/api";
+import { getProjectFile, getTask, listProjectFiles, searchKnowledge } from "@/lib/api";
 import TaskPage from "./page";
 
 async function renderPage() {
@@ -103,6 +109,27 @@ describe("task project files", () => {
     const fileButton = await screen.findByRole("button", { name: "+ spec.md" });
     fireEvent.click(fileButton);
     await waitFor(() => expect(getProjectFile).toHaveBeenCalledWith("p1", "f1"));
+  });
+});
+
+describe("task knowledge retrieval", () => {
+  test("retrieves local knowledge and injects context with citations", async () => {
+    vi.mocked(searchKnowledge).mockResolvedValueOnce([
+      {
+        id: "c1", source_type: "project_file", source_id: "f1", name: "guide.md",
+        content: "部署流程说明", chunk_index: 0, project_id: "p1", task_id: null, score: 0.9,
+      },
+    ]);
+    mocks.send.mockClear();
+    await renderPage();
+    fireEvent.click(await screen.findByTestId("composer-send"));
+    expect(await screen.findByText(/知识库引用：/)).toBeInTheDocument();
+    expect(screen.getByText(/guide.md/)).toBeInTheDocument();
+    await waitFor(() => expect(searchKnowledge).toHaveBeenCalledWith("部署流程", { taskId: "task-1", projectId: null }));
+    expect(mocks.send).toHaveBeenCalled();
+    const sent = mocks.send.mock.calls.at(-1)?.[0] as string;
+    expect(sent).toContain("<!-- opentalos-knowledge -->");
+    expect(sent).toContain("guide.md");
   });
 });
 

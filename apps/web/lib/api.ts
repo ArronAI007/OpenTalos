@@ -371,3 +371,29 @@ export async function deleteProjectFile(projectId: string, fileId: string): Prom
   });
   if (!response.ok) throw await attachmentError(response);
 }
+
+export interface KnowledgeChunk {
+  id: string;
+  source_type: "project_file" | "task_attachment" | string;
+  source_id: string;
+  name: string;
+  content: string;
+  chunk_index: number;
+  project_id: string | null;
+  task_id: string | null;
+  score: number;
+}
+
+export async function searchKnowledge(
+  query: string,
+  options: { taskId?: string; projectId?: string | null; limit?: number } = {},
+): Promise<KnowledgeChunk[]> {
+  const params = new URLSearchParams({ q: query });
+  if (options.taskId) params.set("task_id", options.taskId);
+  if (options.projectId) params.set("project_id", options.projectId);
+  if (options.limit) params.set("limit", String(options.limit));
+  return fetchJson<{ chunks: KnowledgeChunk[] }>(
+    `${API_URL}/api/knowledge/search?${params.toString()}`,
+    { cache: "no-store" },
+  ).then((data) => data.chunks);
+}

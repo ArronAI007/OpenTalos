@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and 
 - Composer file upload and drag-and-drop support for text/markdown/CSV/JSON/code attachments (up to 5 files, 512 KB each), with readable errors and removable attachment chips.
 - Backend task attachment persistence (`POST/GET/DELETE /api/tasks/{id}/attachments`) with per-task isolation, validation and cascade cleanup; uploaded files appear in the task artifact panel with preview/download.
 - Project file workspace (`/projects` UI + `/api/projects/{id}/files` APIs) with project creation, text file upload/drag-drop, download and delete; linked from the simple sidebar and breadcrumbs, with one-click project-file reference in tasks.
+- Local knowledge index (Local RAG): project files and task attachments are chunked/indexed in SQLite and searched during task sends (`/api/knowledge/search`), with retrieved context injected for citation and visible knowledge-reference labels in the task UI.
 
 ### Changed
 - Sidebar defaults to a simplified workbench mode; full developer/admin navigation is available via the **高级模式** toggle; collapsed rail, breadcrumbs and bilingual labels follow the same mode.

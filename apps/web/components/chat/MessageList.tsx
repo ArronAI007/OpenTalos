@@ -14,6 +14,7 @@ import { LogoMark } from "@/components/sidebar/Logo";
 import { CirclePauseIcon } from "@/components/ui/icons";
 import { formatDateTimeCN } from "@/lib/format-time";
 import { formatUsage } from "@/lib/usage";
+import { stripKnowledgeContext } from "@/lib/knowledge";
 import { CopyReplyButton } from "./CopyReplyButton";
 import { ThinkingBubble } from "./ThinkingBubble";
 import { UserActionRow } from "./UserActionRow";
@@ -141,20 +142,21 @@ export function MessageList({
 
   const renderItem = (message: UiMessage, index: number) => {
     if (message.kind === "user") {
+      const visibleContent = stripKnowledgeContext(message.content);
       return (
         <div className={`${rowCls} group`}>
           {/* 气泡底色与左侧栏同 token（--color-sidebar），文字用主前景色 */}
           <div className="ml-auto w-fit max-w-[75%] rounded-2xl bg-sidebar px-4 py-2 text-base text-text">
-            {message.content}
+            {visibleContent}
           </div>
           {/* Manus 式操作行：相对时间 + 复制/分享/编辑/删除整轮，右对齐贴在气泡下方；
               默认隐藏，仅 hover/键盘聚焦本行区域时显现（group 挂在整行上） */}
           <UserActionRow
-            content={message.content}
+            content={visibleContent}
             completedAt={message.completedAt}
             taskId={taskId}
             busy={busy}
-            onEdit={() => onEditUser(message.content)}
+            onEdit={() => onEditUser(visibleContent)}
             onDelete={() => onDeleteTurn(message.id)}
           />
         </div>

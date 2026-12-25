@@ -2077,6 +2077,7 @@ const EN: Record<string, string> = {
   "上传文件失败": "Failed to upload file",
   "创建项目失败": "Failed to create project",
   "项目文件：": "Project files:",
+  "知识库引用：": "Knowledge references:",
 };
 
 const ATTRS = ["placeholder", "aria-label", "title"] as const;
