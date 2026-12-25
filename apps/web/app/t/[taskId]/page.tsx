@@ -7,6 +7,7 @@ import { AgentTrace } from "@/components/chat/AgentTrace";
 import { Composer, type AgentOption } from "@/components/chat/Composer";
 import { TaskArtifactsPanel } from "@/components/artifacts/TaskArtifactsPanel";
 import { extractArtifacts } from "@/lib/artifacts";
+import { formatMessageWithAttachments, type ChatAttachment } from "@/lib/attachments";
 import {
   stashPendingMessage,
   takePendingMessage,
@@ -34,6 +35,7 @@ function TaskChat({ taskId }: { taskId: string }) {
   const modelConfig = useModelConfig();
   // Composer 受控化：编辑操作把气泡内容回填进输入框；提交后清空由父负责（受控模式自清职责在父）。
   const [draft, setDraft] = useState("");
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [modelError, setModelError] = useState<string | null>(null);
   // 回填后聚焦的触发计数：同一内容再次编辑也要重新聚焦，用 nonce 而非直接比对 draft
@@ -115,11 +117,13 @@ function TaskChat({ taskId }: { taskId: string }) {
     return ready;
   };
 
-  const handleSend = async (text: string) => {
+  const handleSend = async (text: string, files: ChatAttachment[] = []) => {
     if (!(await ensureModelReady())) return;
+    const outgoing = formatMessageWithAttachments(text, files);
     setDraft(""); // 受控提交父层清空（与 HomeComposer 同一范式）
+    setAttachments([]);
     clearDraft(taskDraftKey(taskId));
-    void send(text);
+    void send(outgoing);
   };
 
   const handleEditUser = (content: string) => {
@@ -206,6 +210,8 @@ function TaskChat({ taskId }: { taskId: string }) {
                 agent={agent}
                 agents={agents}
                 onSelectAgent={handleSelectAgent}
+                attachments={attachments}
+                onAttachmentsChange={setAttachments}
               />
             </div>
           </div>

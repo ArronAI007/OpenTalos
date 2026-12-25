@@ -3,6 +3,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { shouldSubmitOnEnter } from "@/lib/composer-keys";
 import { detectMentionQuery, stripMention, type MentionQuery } from "@/lib/agent-mention";
+import { FileTextIcon, UploadIcon } from "@/components/ui/icons";
+import {
+  ATTACHMENT_ACCEPT,
+  formatFileSize,
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENTS,
+  MAX_TOTAL_ATTACHMENT_BYTES,
+  readAttachmentFile,
+  type ChatAttachment,
+} from "@/lib/attachments";
 
 // 输入框自增高上限：约 6 行（text-base / leading-6），超出后框内滚动
 const MAX_TEXTAREA_HEIGHT_PX = 160;
@@ -22,8 +32,10 @@ export function Composer({
   agent,
   agents = [],
   onSelectAgent,
+  attachments,
+  onAttachmentsChange,
 }: {
-  onSend: (text: string) => void;
+  onSend: (text: string, attachments?: ChatAttachment[]) => void;
   disabled: boolean;
   // 流式进行中可中断（busy 时发送按钮变 ■）；首页建任务不可中断，不传
   onStop?: () => void;
@@ -37,10 +49,21 @@ export function Composer({
   agents?: AgentOption[];
   // 选中/移除 Agent 的回调；不传则不展示 @ 选择器（只读展示 agent 标签）
   onSelectAgent?: (agent: AgentOption | null) => void;
+  attachments?: ChatAttachment[];
+  onAttachmentsChange?: (attachments: ChatAttachment[]) => void;
 }) {
   const [internalValue, setInternalValue] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
+  const [internalAttachments, setInternalAttachments] = useState<ChatAttachment[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+  const currentAttachments = attachments ?? internalAttachments;
+  const updateAttachments = (next: ChatAttachment[]) => {
+    if (onAttachmentsChange) onAttachmentsChange(next);
+    else setInternalAttachments(next);
+  };
   // 正在输入中的 @ 查询；null = 不展示候选列表
   const [mention, setMention] = useState<MentionQuery | null>(null);
   const [highlight, setHighlight] = useState(0);
@@ -93,6 +116,31 @@ export function Composer({
 
   const closePicker = () => setMention(null);
 
+  const handleFiles = async (files: FileList | File[]) => {
+    const incoming = Array.from(files);
+    if (incoming.length === 0) return;
+    setAttachmentError(null);
+    const next = [...currentAttachments];
+    try {
+      for (const file of incoming) {
+        if (next.length >= MAX_ATTACHMENTS) {
+          throw new Error(`最多添加 ${MAX_ATTACHMENTS} 个附件`);
+        }
+        if (file.size > MAX_ATTACHMENT_BYTES) {
+          throw new Error(`文件过大：${file.name}（单文件不超过 ${MAX_ATTACHMENT_BYTES / 1024} KB）`);
+        }
+        const total = next.reduce((sum, item) => sum + item.size, 0) + file.size;
+        if (total > MAX_TOTAL_ATTACHMENT_BYTES) {
+          throw new Error("附件总大小超过上限（约 1.5 MB）");
+        }
+        next.push(await readAttachmentFile(file));
+      }
+      updateAttachments(next);
+    } catch (error) {
+      setAttachmentError(error instanceof Error ? error.message : "添加附件失败");
+    }
+  };
+
   // 把输入框内已键入的 `@query` 片段剔除，并回填 Agent 绑定标签；光标落回剔除处。
   const handlePick = (next: AgentOption) => {
     const el = textareaRef.current;
@@ -108,23 +156,94 @@ export function Composer({
 
   const submit = () => {
     const text = value.trim();
-    if (!text) return;
+    const hasAttachments = currentAttachments.length > 0;
+    if (!text && !hasAttachments) return;
     // disabled 且不可中断（如首页建任务 busy、无 onStop）时不允许提交；
     // disabled 且有 onStop（任务页运行中）= steering：允许提交。
     if (disabled && !steering) return;
     // 受控模式由父组件（HomeComposer）决定何时清空，失败时才能保留草稿；
     // 非受控模式保持"提交即清空"的原有行为（任务页复用）。
-    if (!isControlled) setValue("");
+    if (!isControlled) {
+      setValue("");
+      if (attachments === undefined) setInternalAttachments([]);
+    }
     closePicker();
-    onSend(text);
+    if (hasAttachments) onSend(text || "请阅读并处理附件。", currentAttachments);
+    else onSend(text);
   };
 
   return (
     <form
       className="relative p-4"
       onSubmit={(event) => { event.preventDefault(); submit(); }}
+      onDragOver={(event) => {
+        event.preventDefault();
+        setDragActive(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setDragActive(false);
+        }
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        setDragActive(false);
+        if (event.dataTransfer.files.length > 0) void handleFiles(event.dataTransfer.files);
+      }}
     >
-      <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-composer border border-border bg-surface px-4 py-2">
+      <div
+        className={`mx-auto max-w-3xl rounded-composer border bg-surface px-4 py-2 transition-colors ${
+          dragActive ? "border-accent ring-2 ring-accent/20" : "border-border"
+        }`}
+      >
+        {currentAttachments.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-1.5" aria-label="已添加附件">
+            {currentAttachments.map((attachment) => (
+              <span
+                key={attachment.id}
+                className="flex max-w-full items-center gap-1.5 rounded-md border border-border bg-sidebar px-2 py-1 text-xs"
+              >
+                <FileTextIcon width={13} height={13} />
+                <span className="max-w-[14rem] truncate">{attachment.name}</span>
+                <span className="text-text-secondary">{formatFileSize(attachment.size)}</span>
+                <button
+                  type="button"
+                  aria-label={`移除附件 ${attachment.name}`}
+                  onClick={() => updateAttachments(currentAttachments.filter((item) => item.id !== attachment.id))}
+                  className="rounded px-0.5 text-text-secondary hover:text-text"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        {attachmentError && (
+          <p role="alert" className="mb-2 text-xs text-red-500">{attachmentError}</p>
+        )}
+        <div className="flex items-end gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept={ATTACHMENT_ACCEPT}
+            aria-label="选择附件"
+            className="sr-only"
+            onChange={(event) => {
+              if (event.target.files) void handleFiles(event.target.files);
+              event.target.value = "";
+            }}
+          />
+          <button
+            type="button"
+            aria-label="添加附件"
+            title="添加附件（支持拖拽文本文件）"
+            disabled={disabled && !steering}
+            onClick={() => fileInputRef.current?.click()}
+            className="mb-0.5 rounded-full p-1.5 text-text-secondary hover:bg-sidebar hover:text-text disabled:opacity-40"
+          >
+            <UploadIcon width={16} height={16} />
+          </button>
         {agent ? (
           <span
             title={`当前 Agent：${agent.name}`}
@@ -193,7 +312,7 @@ export function Composer({
           className="max-h-40 flex-1 resize-none overflow-y-auto bg-transparent text-base leading-6 outline-none disabled:opacity-50"
           aria-label="输入消息"
         />
-        {steering && !value.trim() ? (
+        {steering && !value.trim() && currentAttachments.length === 0 ? (
           <button
             type="button"
             onClick={onStop}
@@ -205,14 +324,20 @@ export function Composer({
         ) : (
           <button
             type="submit"
-            disabled={!value.trim() || (disabled && !steering)}
+            disabled={(!value.trim() && currentAttachments.length === 0) || (disabled && !steering)}
             aria-label={steering ? "发送纠偏" : "发送"}
             className="rounded-full bg-user-bubble px-3 py-1.5 text-sm text-white disabled:opacity-30"
           >
             ➤
           </button>
         )}
+        </div>
       </div>
+      {dragActive && (
+        <div className="pointer-events-none absolute inset-4 flex items-center justify-center rounded-composer border-2 border-dashed border-accent bg-surface/85 text-sm text-text-secondary">
+          释放以添加附件（支持 txt / md / csv / json / 代码等文本文件）
+        </div>
+      )}
       {pickerOpen && (
         <div
           ref={pickerRef}

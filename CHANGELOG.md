@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and 
 ### Added
 - Workbench home templates (research report, meeting actions, data analysis, code assistant, doc rewrite, model comparison).
 - Task artifact panel with Markdown preview, copy, and Markdown / CSV / Word (`.docx`) export.
+- Composer file upload and drag-and-drop support for text/markdown/CSV/JSON/code attachments (up to 5 files, 512 KB each), with readable errors and removable attachment chips.
 
 ### Changed
 - Sidebar defaults to a simplified workbench mode; full developer/admin navigation is available via the **高级模式** toggle.

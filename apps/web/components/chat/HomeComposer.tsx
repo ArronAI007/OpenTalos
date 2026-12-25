@@ -12,10 +12,12 @@ import {
 } from "@/lib/use-model-config";
 import { ModelConfigNotice } from "./ModelConfigNotice";
 import { WorkbenchTemplates } from "@/components/home/WorkbenchTemplates";
+import { formatMessageWithAttachments, type ChatAttachment } from "@/lib/attachments";
 
 export function HomeComposer() {
   const router = useRouter();
   const [draft, setDraft] = useState("");
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +51,7 @@ export function HomeComposer() {
     return () => { cancelled = true; };
   }, []);
 
-  const handleSend = async (text: string) => {
+  const handleSend = async (text: string, files: ChatAttachment[] = []) => {
     if (busy) return;
     if (!(await modelConfig.ensureConfigured())) {
       setError(MODEL_REQUIRED_MESSAGE);
@@ -59,8 +61,9 @@ export function HomeComposer() {
     setError(null);
     try {
       const task = await createTask(agent?.id);
-      stashPendingMessage(task.id, text);
+      stashPendingMessage(task.id, formatMessageWithAttachments(text, files));
       setDraft(""); // 仅成功才清空草稿，失败保留输入框内容
+      setAttachments([]);
       clearDraft(HOME_DRAFT_KEY);
       router.push(`/t/${task.id}`);
     } catch {
@@ -94,6 +97,8 @@ export function HomeComposer() {
         agent={agent}
         agents={agents}
         onSelectAgent={setAgent}
+        attachments={attachments}
+        onAttachmentsChange={setAttachments}
       />
     </>
   );
