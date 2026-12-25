@@ -181,17 +181,36 @@ export function Sidebar({
   const agentsActive = useRest.some((item) => isNavigationItemActive(pathname, item.href));
   const showAgents = agentsOpen;
   const simple = uiMode === "simple";
-  const simpleItems = [
-    useRest.find((item) => item.href === "/conversations"),
-    useRest.find((item) => item.href === "/resources"),
-    workbench?.items.find((item) => item.href === "/deepresearch"),
-    workbench?.items.find((item) => item.href === "/eval"),
-  ].filter((item): item is NonNullable<typeof item> => Boolean(item));
+  const simpleItems: Array<{ href: string; label: string; icon: NavigationIcon }> = [
+    { href: "/conversations", label: "历史会话", icon: "conversation" },
+    { href: "/deepresearch", label: "深度研究", icon: "deepresearch" },
+    { href: "/skills", label: "技能与模板", icon: "skills" },
+  ];
 
-  const toggleUiMode = () => {
-    const next: UiMode = uiMode === "advanced" ? "simple" : "advanced";
+  const setMode = (next: UiMode) => {
     writeUiMode(next);
     setUiMode(next);
+  };
+
+  const renderSimpleNavItem = (item: { href: string; label: string; icon: NavigationIcon }) => {
+    const Icon = ICONS[item.icon];
+    const active = isNavigationItemActive(pathname, item.href);
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        onClick={onCloseMobile}
+        aria-current={active ? "page" : undefined}
+        className={`${navLinkCls} ${
+          active
+            ? "bg-surface font-medium text-text shadow-sm"
+            : "text-text-secondary hover:bg-surface hover:text-text"
+        }`}
+      >
+        <Icon width={16} height={16} />
+        {item.label}
+      </Link>
+    );
   };
 
   const toggleWorkbench = () => {
@@ -281,13 +300,24 @@ export function Sidebar({
         <SidebarHeader onOpenSearch={openSearch} onToggleCollapse={onToggleCollapse} />
 
         <div className="shrink-0 px-0.5">
-          <div className="space-y-0.5">{newChat && renderNavItem(newChat)}</div>
+          {simple ? (
+            <Link
+              href="/"
+              onClick={onCloseMobile}
+              className="flex items-center justify-center gap-2 rounded-xl bg-text px-3 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90"
+            >
+              <span aria-hidden="true">＋</span>
+              <span>新建任务</span>
+            </Link>
+          ) : (
+            <div className="space-y-0.5">{newChat && renderNavItem(newChat)}</div>
+          )}
         </div>
         <TaskList />
         {simple ? (
-          <div className="shrink-0 px-0.5 pt-2">
+          <div className="shrink-0 px-0.5 pt-3">
             <p className="px-2 pb-1 text-[11px] font-medium text-text-secondary">工作台</p>
-            <div className="space-y-0.5">{simpleItems.map(renderNavItem)}</div>
+            <div className="space-y-0.5">{simpleItems.map(renderSimpleNavItem)}</div>
           </div>
         ) : (
         <div className="max-h-[45vh] shrink-0 overflow-y-auto border-t border-border/70 px-0.5 pt-2">
@@ -383,17 +413,29 @@ export function Sidebar({
         )}
 
         <div className="mt-1 shrink-0 border-t border-border/70 px-0.5 pt-2">
-          <div className="mb-1 flex items-center justify-between gap-1">
+          <div className="mb-2 grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface p-0.5 text-xs">
             <button
               type="button"
-              onClick={toggleUiMode}
-              aria-pressed={uiMode === "advanced"}
-              title={simple ? "显示完整开发/管理功能" : "回到精简工作台"}
-              className="rounded-md px-2 py-1 text-xs text-text-secondary hover:bg-surface hover:text-text"
+              onClick={() => setMode("simple")}
+              aria-pressed={simple}
+              title="精简工作台"
+              className={`rounded-md px-2 py-1 transition-colors ${
+                simple ? "bg-sidebar font-medium text-text shadow-sm" : "text-text-secondary hover:text-text"
+              }`}
             >
-              {simple ? "高级模式" : "简单模式"}
+              简单模式
             </button>
-            {simple && <span className="pr-1 text-[10px] text-text-secondary">精简工作台</span>}
+            <button
+              type="button"
+              onClick={() => setMode("advanced")}
+              aria-pressed={!simple}
+              title="显示完整开发/管理功能"
+              className={`rounded-md px-2 py-1 transition-colors ${
+                !simple ? "bg-sidebar font-medium text-text shadow-sm" : "text-text-secondary hover:text-text"
+              }`}
+            >
+              高级模式
+            </button>
           </div>
           <div className="flex items-center gap-1">
             <button
