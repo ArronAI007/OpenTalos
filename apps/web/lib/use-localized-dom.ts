@@ -2065,6 +2065,17 @@ const EN: Record<string, string> = {
   "表格": "Tables",
   "自动模式": "Auto mode",
   "已上传文件": "Uploaded files",
+  "项目与文件": "Projects & files",
+  "把项目资料集中保存，形成可下载、可复用的文本文件库。": "Keep project materials in one place as a downloadable, reusable text file library.",
+  "新建项目": "New project",
+  "创建项目": "Create project",
+  "上传文件": "Upload files",
+  "拖放文件到这里，或点击上传（支持 txt / md / csv / json / 代码）": "Drop files here, or click to upload (txt / md / csv / json / code)",
+  "暂无项目": "No projects yet",
+  "暂无文件": "No files yet",
+  "请选择或创建一个项目": "Select or create a project",
+  "上传文件失败": "Failed to upload file",
+  "创建项目失败": "Failed to create project",
 };
 
 const ATTRS = ["placeholder", "aria-label", "title"] as const;

@@ -24,6 +24,7 @@ test("simple rail only exposes simple workbench destinations", () => {
   expect(screen.getByRole("link", { name: "历史会话" })).toHaveAttribute("href", "/conversations");
   expect(screen.getByRole("link", { name: "深度研究" })).toHaveAttribute("href", "/deepresearch");
   expect(screen.getByRole("link", { name: "技能与模板" })).toHaveAttribute("href", "/skills");
+  expect(screen.getByRole("link", { name: "项目与文件" })).toHaveAttribute("href", "/projects");
   expect(screen.queryByRole("link", { name: "Agent" })).toBeNull();
   expect(screen.queryByRole("link", { name: "AgentRL" })).toBeNull();
   expect(screen.queryByRole("link", { name: "计费" })).toBeNull();

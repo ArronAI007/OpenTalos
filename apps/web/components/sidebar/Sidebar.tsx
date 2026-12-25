@@ -185,6 +185,7 @@ export function Sidebar({
     { href: "/conversations", label: "历史会话", icon: "conversation" },
     { href: "/deepresearch", label: "深度研究", icon: "deepresearch" },
     { href: "/skills", label: "技能与模板", icon: "skills" },
+    { href: "/projects", label: "项目与文件", icon: "library" },
   ];
 
   const setMode = (next: UiMode) => {

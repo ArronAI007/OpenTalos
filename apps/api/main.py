@@ -37,6 +37,7 @@ from agent_platform_routes import create_agent_platform_router  # noqa: E402
 from attachments import (  # noqa: E402
     AttachmentError,
     MAX_ATTACHMENT_BYTES,
+    ProjectFileStore,
     TaskAttachmentStore,
     is_supported_text_name,
 )
@@ -510,7 +511,9 @@ def create_app(
     control_store = model_control_store or ControlPlaneStore(runtime.store.path)
     app.state.model_control_store = control_store
     attachment_store = TaskAttachmentStore(runtime.store.path)
+    project_file_store = ProjectFileStore(runtime.store.path)
     app.state.attachment_store = attachment_store
+    app.state.project_file_store = project_file_store
     runtime.bind_model_control_store(control_store)
     runtime.store.bind_model_control_store(control_store)
     app.include_router(create_settings_router(control_store))
@@ -856,6 +859,53 @@ def create_app(
         if not name:
             raise HTTPException(400, "name must not be blank")
         return store.create_project(name)
+
+    @app.post("/api/projects/{project_id}/files", status_code=201)
+    async def upload_project_file(project_id: str, file: UploadFile = File(...)) -> dict:
+        if store.get_project(project_id) is None:
+            raise HTTPException(404, "project not found")
+        raw = await file.read(MAX_ATTACHMENT_BYTES + 1)
+        if len(raw) > MAX_ATTACHMENT_BYTES:
+            raise HTTPException(413, "file too large")
+        name = Path(file.filename or "file.txt").name
+        if not is_supported_text_name(name):
+            raise HTTPException(400, "unsupported file type; text files only")
+        try:
+            content = raw.decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise HTTPException(400, "file must be UTF-8 text") from error
+        try:
+            return project_file_store.add(
+                project_id,
+                name=name,
+                mime_type=file.content_type or "text/plain",
+                content=content,
+                size=len(raw),
+            )
+        except AttachmentError as error:
+            raise HTTPException(400, str(error)) from error
+
+    @app.get("/api/projects/{project_id}/files")
+    async def list_project_files(project_id: str) -> dict:
+        if store.get_project(project_id) is None:
+            raise HTTPException(404, "project not found")
+        return {"files": project_file_store.list(project_id)}
+
+    @app.get("/api/projects/{project_id}/files/{file_id}")
+    async def get_project_file(project_id: str, file_id: str) -> dict:
+        if store.get_project(project_id) is None:
+            raise HTTPException(404, "project not found")
+        payload = project_file_store.get(project_id, file_id)
+        if payload is None:
+            raise HTTPException(404, "file not found")
+        return payload
+
+    @app.delete("/api/projects/{project_id}/files/{file_id}", status_code=204)
+    async def delete_project_file(project_id: str, file_id: str) -> None:
+        if store.get_project(project_id) is None:
+            raise HTTPException(404, "project not found")
+        if not project_file_store.delete(project_id, file_id):
+            raise HTTPException(404, "file not found")
 
     @app.delete("/api/tasks/{task_id}", status_code=204)
     async def delete_task(task_id: str) -> None:

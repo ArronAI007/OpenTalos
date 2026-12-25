@@ -60,6 +60,9 @@ export function SidebarRail({ onExpand, onOpenSearch, className, uiMode = "advan
           <Link href="/skills" aria-label="技能与模板" title="技能与模板" className={navCls("/skills")}>
             <SparklesIcon />
           </Link>
+          <Link href="/projects" aria-label="项目与文件" title="项目与文件" className={navCls("/projects")}>
+            <LibraryIcon />
+          </Link>
         </>
       ) : (
         <>

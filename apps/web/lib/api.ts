@@ -323,3 +323,51 @@ export async function deleteTaskAttachment(taskId: string, attachmentId: string)
   });
   if (!response.ok) throw await attachmentError(response);
 }
+
+export interface ProjectFileMeta {
+  id: string;
+  project_id: string;
+  name: string;
+  mime_type: string;
+  size: number;
+  created_at: string;
+}
+
+export interface ProjectFileDetail extends ProjectFileMeta {
+  content: string;
+}
+
+export async function uploadProjectFile(
+  projectId: string,
+  attachment: { name: string; type: string; content: string },
+): Promise<ProjectFileMeta> {
+  const form = new FormData();
+  form.append("file", new Blob([attachment.content], { type: attachment.type || "text/plain" }), attachment.name);
+  const response = await fetch(`${API_URL}/api/projects/${projectId}/files`, {
+    method: "POST",
+    body: form,
+  });
+  if (!response.ok) throw await attachmentError(response);
+  return response.json() as Promise<ProjectFileMeta>;
+}
+
+export async function listProjectFiles(projectId: string): Promise<ProjectFileMeta[]> {
+  return fetchJson<{ files: ProjectFileMeta[] }>(
+    `${API_URL}/api/projects/${projectId}/files`,
+    { cache: "no-store" },
+  ).then((data) => data.files);
+}
+
+export async function getProjectFile(projectId: string, fileId: string): Promise<ProjectFileDetail> {
+  return fetchJson<ProjectFileDetail>(
+    `${API_URL}/api/projects/${projectId}/files/${fileId}`,
+    { cache: "no-store" },
+  );
+}
+
+export async function deleteProjectFile(projectId: string, fileId: string): Promise<void> {
+  const response = await fetch(`${API_URL}/api/projects/${projectId}/files/${fileId}`, {
+    method: "DELETE",
+  });
+  if (!response.ok) throw await attachmentError(response);
+}

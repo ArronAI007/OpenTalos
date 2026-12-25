@@ -119,6 +119,7 @@ const SIMPLE_NAV_ITEMS = [
   { href: "/conversations", label: "历史会话" },
   { href: "/deepresearch", label: "深度研究" },
   { href: "/skills", label: "技能与模板" },
+  { href: "/projects", label: "项目与文件" },
 ] as const;
 
 export function navigationItemForPath(

@@ -134,3 +134,105 @@ class TaskAttachmentStore:
                 (attachment_id, task_id),
             )
             return cursor.rowcount > 0
+
+_PROJECT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS project_files (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  content TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_project_files_project
+  ON project_files(project_id, created_at DESC);
+"""
+
+MAX_PROJECT_FILES = 50
+
+
+class ProjectFileStore:
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as connection:
+            connection.executescript(_PROJECT_SCHEMA)
+
+    def _connect(self) -> sqlite3.Connection:
+        return connect(self.path)
+
+    def add(
+        self,
+        project_id: str,
+        *,
+        name: str,
+        mime_type: str,
+        content: str,
+        size: int,
+    ) -> dict[str, Any]:
+        clean_name = Path(name).name.strip()
+        if not clean_name or len(clean_name) > 200:
+            raise AttachmentError("file name must be 1-200 characters")
+        if size > MAX_ATTACHMENT_BYTES:
+            raise AttachmentError("file too large")
+        if not is_supported_text_name(clean_name):
+            raise AttachmentError("unsupported file type")
+        file_id = uuid.uuid4().hex
+        now = _now()
+        with self._connect() as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) AS n FROM project_files WHERE project_id = ?",
+                (project_id,),
+            ).fetchone()["n"]
+            if count >= MAX_PROJECT_FILES:
+                raise AttachmentError("too many files for this project")
+            connection.execute(
+                "INSERT INTO project_files"
+                " (id, project_id, name, mime_type, size, content, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (file_id, project_id, clean_name, mime_type or "text/plain", size, content, now),
+            )
+            row = connection.execute(
+                "SELECT * FROM project_files WHERE id = ?", (file_id,)
+            ).fetchone()
+        return _project_metadata(row)
+
+    def list(self, project_id: str) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM project_files WHERE project_id = ?"
+                " ORDER BY created_at DESC, rowid DESC",
+                (project_id,),
+            ).fetchall()
+        return [_project_metadata(row) for row in rows]
+
+    def get(self, project_id: str, file_id: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM project_files WHERE id = ? AND project_id = ?",
+                (file_id, project_id),
+            ).fetchone()
+        if row is None:
+            return None
+        return {**_project_metadata(row), "content": row["content"]}
+
+    def delete(self, project_id: str, file_id: str) -> bool:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "DELETE FROM project_files WHERE id = ? AND project_id = ?",
+                (file_id, project_id),
+            )
+            return cursor.rowcount > 0
+
+
+def _project_metadata(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "project_id": row["project_id"],
+        "name": row["name"],
+        "mime_type": row["mime_type"],
+        "size": row["size"],
+        "created_at": row["created_at"],
+    }
+
