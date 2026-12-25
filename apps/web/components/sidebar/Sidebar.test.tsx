@@ -41,13 +41,17 @@ test("simple mode hides developer/admin groups and can switch to advanced mode",
     />
   );
 
-  expect(await screen.findByRole("link", { name: "本机会话" })).toHaveAttribute("href", "/conversations");
-  expect(screen.getByRole("link", { name: "DeepResearch" })).toHaveAttribute("href", "/deepresearch");
+  expect(await screen.findByRole("link", { name: "新建任务" })).toHaveAttribute("href", "/");
+  expect(screen.getByRole("link", { name: "历史会话" })).toHaveAttribute("href", "/conversations");
+  expect(screen.getByRole("link", { name: "技能与模板" })).toHaveAttribute("href", "/skills");
+  expect(screen.getByRole("link", { name: "深度研究" })).toHaveAttribute("href", "/deepresearch");
   expect(screen.queryByRole("link", { name: "计费" })).toBeNull();
   expect(screen.queryByRole("link", { name: "Agent" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "评估中心" })).toBeNull();
 
   await userEvent.click(screen.getByRole("button", { name: "高级模式" }));
   expect(localStorage.getItem("opentalos.uiMode")).toBe("advanced");
+  expect(screen.getByRole("link", { name: "新对话" })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Agent" })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /工作台与观测/ }));
   expect(screen.getByRole("link", { name: "计费" })).toBeInTheDocument();
