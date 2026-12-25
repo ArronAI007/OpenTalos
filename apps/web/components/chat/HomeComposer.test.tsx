@@ -10,6 +10,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/api", () => ({
   createTask: vi.fn(),
   listCustomAgents: vi.fn().mockResolvedValue([]),
+  uploadTaskAttachments: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("@/lib/use-model-config", () => ({
   MODEL_REQUIRED_MESSAGE: "请先配置模型",

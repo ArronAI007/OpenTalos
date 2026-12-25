@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Composer, type AgentOption } from "./Composer";
-import { createTask, listCustomAgents } from "@/lib/api";
+import { createTask, listCustomAgents, uploadTaskAttachments } from "@/lib/api";
 import { clearDraft, HOME_DRAFT_KEY, readDraft, writeDraft } from "@/lib/draft-storage";
 import { stashPendingMessage, takeHomeDraft } from "@/lib/pending-message";
 import {
@@ -61,13 +61,14 @@ export function HomeComposer() {
     setError(null);
     try {
       const task = await createTask(agent?.id);
+      await uploadTaskAttachments(task.id, files);
       stashPendingMessage(task.id, formatMessageWithAttachments(text, files));
       setDraft(""); // 仅成功才清空草稿，失败保留输入框内容
       setAttachments([]);
       clearDraft(HOME_DRAFT_KEY);
       router.push(`/t/${task.id}`);
-    } catch {
-      setError("创建任务失败，请检查 API 是否启动");
+    } catch (error) {
+      setError(error instanceof Error ? `发送失败：${error.message}` : "创建任务失败，请检查 API 是否启动");
     } finally {
       setBusy(false);
     }

@@ -12,7 +12,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -34,6 +34,12 @@ from agent_platform import (  # noqa: E402
     load_catalog,
 )
 from agent_platform_routes import create_agent_platform_router  # noqa: E402
+from attachments import (  # noqa: E402
+    AttachmentError,
+    MAX_ATTACHMENT_BYTES,
+    TaskAttachmentStore,
+    is_supported_text_name,
+)
 from db import ChatStore  # noqa: E402
 from gateway_access.store import GatewayAccessStore  # noqa: E402
 from mcp.client import (
@@ -503,6 +509,8 @@ def create_app(
     app.state.runtime = runtime
     control_store = model_control_store or ControlPlaneStore(runtime.store.path)
     app.state.model_control_store = control_store
+    attachment_store = TaskAttachmentStore(runtime.store.path)
+    app.state.attachment_store = attachment_store
     runtime.bind_model_control_store(control_store)
     runtime.store.bind_model_control_store(control_store)
     app.include_router(create_settings_router(control_store))
@@ -873,6 +881,53 @@ def create_app(
         if not runtime.resolve_approval(task_id, approval_id, request.approved):
             raise HTTPException(404, "unknown or already-resolved approval")
         return {"ok": True}
+
+    @app.post("/api/tasks/{task_id}/attachments", status_code=201)
+    async def upload_task_attachment(task_id: str, file: UploadFile = File(...)) -> dict:
+        if store.get_task(task_id) is None:
+            raise HTTPException(404, "task not found")
+        raw = await file.read(MAX_ATTACHMENT_BYTES + 1)
+        if len(raw) > MAX_ATTACHMENT_BYTES:
+            raise HTTPException(413, "attachment too large")
+        name = Path(file.filename or "attachment.txt").name
+        if not is_supported_text_name(name):
+            raise HTTPException(400, "unsupported attachment type; text files only")
+        try:
+            content = raw.decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise HTTPException(400, "attachment must be UTF-8 text") from error
+        try:
+            return attachment_store.add(
+                task_id,
+                name=name,
+                mime_type=file.content_type or "text/plain",
+                content=content,
+                size=len(raw),
+            )
+        except AttachmentError as error:
+            raise HTTPException(400, str(error)) from error
+
+    @app.get("/api/tasks/{task_id}/attachments")
+    async def list_task_attachments(task_id: str) -> dict:
+        if store.get_task(task_id) is None:
+            raise HTTPException(404, "task not found")
+        return {"attachments": attachment_store.list(task_id)}
+
+    @app.get("/api/tasks/{task_id}/attachments/{attachment_id}")
+    async def get_task_attachment(task_id: str, attachment_id: str) -> dict:
+        if store.get_task(task_id) is None:
+            raise HTTPException(404, "task not found")
+        attachment = attachment_store.get(task_id, attachment_id)
+        if attachment is None:
+            raise HTTPException(404, "attachment not found")
+        return attachment
+
+    @app.delete("/api/tasks/{task_id}/attachments/{attachment_id}", status_code=204)
+    async def delete_task_attachment(task_id: str, attachment_id: str) -> None:
+        if store.get_task(task_id) is None:
+            raise HTTPException(404, "task not found")
+        if not attachment_store.delete(task_id, attachment_id):
+            raise HTTPException(404, "attachment not found")
 
     @app.get("/api/tasks/{task_id}/messages")
     async def list_messages(task_id: str) -> dict:

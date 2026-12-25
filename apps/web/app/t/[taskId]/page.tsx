@@ -12,7 +12,7 @@ import {
   stashPendingMessage,
   takePendingMessage,
 } from "@/lib/pending-message";
-import { getTask, listCustomAgents, updateTask } from "@/lib/api";
+import { getTask, listCustomAgents, listTaskAttachments, updateTask, uploadTaskAttachments, type TaskAttachmentMeta } from "@/lib/api";
 import { tabFromSearch, hrefForTab, type ChatTab } from "@/lib/chat-tab";
 import { clearDraft, readDraft, taskDraftKey, writeDraft } from "@/lib/draft-storage";
 import { useChat } from "@/lib/use-chat";
@@ -36,6 +36,8 @@ function TaskChat({ taskId }: { taskId: string }) {
   // Composer 受控化：编辑操作把气泡内容回填进输入框；提交后清空由父负责（受控模式自清职责在父）。
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [uploadedFiles, setUploadedFiles] = useState<TaskAttachmentMeta[]>([]);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [modelError, setModelError] = useState<string | null>(null);
   // 回填后聚焦的触发计数：同一内容再次编辑也要重新聚焦，用 nonce 而非直接比对 draft
@@ -74,6 +76,11 @@ function TaskChat({ taskId }: { taskId: string }) {
 
   useEffect(() => {
     let cancelled = false;
+    listTaskAttachments(taskId)
+      .then((files) => {
+        if (!cancelled) setUploadedFiles(files);
+      })
+      .catch(() => undefined);
     getTask(taskId)
       .then((task) => {
         if (cancelled) return;
@@ -120,6 +127,16 @@ function TaskChat({ taskId }: { taskId: string }) {
   const handleSend = async (text: string, files: ChatAttachment[] = []) => {
     if (!(await ensureModelReady())) return;
     const outgoing = formatMessageWithAttachments(text, files);
+    try {
+      if (files.length > 0) {
+        await uploadTaskAttachments(taskId, files);
+        setUploadError(null);
+        setUploadedFiles(await listTaskAttachments(taskId));
+      }
+    } catch (error) {
+      setUploadError(error instanceof Error ? `附件上传失败：${error.message}` : "附件上传失败，请重试");
+      return;
+    }
     setDraft(""); // 受控提交父层清空（与 HomeComposer 同一范式）
     setAttachments([]);
     clearDraft(taskDraftKey(taskId));
@@ -178,6 +195,14 @@ function TaskChat({ taskId }: { taskId: string }) {
           {modelError}
         </p>
       )}
+      {uploadError && (
+        <p
+          role="alert"
+          className="mx-auto w-full max-w-3xl shrink-0 px-4 pt-2 text-xs text-red-500"
+        >
+          {uploadError}
+        </p>
+      )}
       {view === "chat" ? (
         <div className="flex min-h-0 flex-1">
           <div className="flex min-w-0 flex-1 flex-col">
@@ -216,7 +241,12 @@ function TaskChat({ taskId }: { taskId: string }) {
             </div>
           </div>
           {showArtifacts && (
-            <TaskArtifactsPanel messages={messages} onClose={() => setShowArtifacts(false)} />
+            <TaskArtifactsPanel
+              messages={messages}
+              taskId={taskId}
+              uploadedFiles={uploadedFiles}
+              onClose={() => setShowArtifacts(false)}
+            />
           )}
         </div>
       ) : (

@@ -34,6 +34,8 @@ vi.mock("@/lib/api", () => ({
     agent_name: null,
   }),
   listCustomAgents: vi.fn().mockResolvedValue([]),
+  listTaskAttachments: vi.fn().mockResolvedValue([]),
+  uploadTaskAttachments: vi.fn().mockResolvedValue([]),
   updateTask: vi.fn(),
 }));
 vi.mock("@/lib/pending-message", () => ({

@@ -258,3 +258,68 @@ export async function suggestSkillUsage(name: string, description: string): Prom
   );
   return data.items;
 }
+
+export interface TaskAttachmentMeta {
+  id: string;
+  task_id: string;
+  name: string;
+  mime_type: string;
+  size: number;
+  created_at: string;
+}
+
+export interface TaskAttachmentDetail extends TaskAttachmentMeta {
+  content: string;
+}
+
+async function attachmentError(response: Response): Promise<Error> {
+  const data = await response.json().catch(() => null);
+  const detail = data && typeof data.detail === "string" ? data.detail : null;
+  return new Error(detail ?? `API ${response.status} ${response.statusText}`);
+}
+
+export async function uploadTaskAttachment(
+  taskId: string,
+  attachment: { name: string; type: string; content: string },
+): Promise<TaskAttachmentMeta> {
+  const form = new FormData();
+  form.append("file", new Blob([attachment.content], { type: attachment.type || "text/plain" }), attachment.name);
+  const response = await fetch(`${API_URL}/api/tasks/${taskId}/attachments`, {
+    method: "POST",
+    body: form,
+  });
+  if (!response.ok) throw await attachmentError(response);
+  return response.json() as Promise<TaskAttachmentMeta>;
+}
+
+export async function uploadTaskAttachments(
+  taskId: string,
+  attachments?: Array<{ name: string; type: string; content: string }>,
+): Promise<TaskAttachmentMeta[]> {
+  const uploaded: TaskAttachmentMeta[] = [];
+  for (const attachment of attachments ?? []) {
+    uploaded.push(await uploadTaskAttachment(taskId, attachment));
+  }
+  return uploaded;
+}
+
+export async function listTaskAttachments(taskId: string): Promise<TaskAttachmentMeta[]> {
+  return fetchJson<{ attachments: TaskAttachmentMeta[] }>(
+    `${API_URL}/api/tasks/${taskId}/attachments`,
+    { cache: "no-store" },
+  ).then((data) => data.attachments);
+}
+
+export async function getTaskAttachment(taskId: string, attachmentId: string): Promise<TaskAttachmentDetail> {
+  return fetchJson<TaskAttachmentDetail>(
+    `${API_URL}/api/tasks/${taskId}/attachments/${attachmentId}`,
+    { cache: "no-store" },
+  );
+}
+
+export async function deleteTaskAttachment(taskId: string, attachmentId: string): Promise<void> {
+  const response = await fetch(`${API_URL}/api/tasks/${taskId}/attachments/${attachmentId}`, {
+    method: "DELETE",
+  });
+  if (!response.ok) throw await attachmentError(response);
+}

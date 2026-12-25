@@ -2064,6 +2064,7 @@ const EN: Record<string, string> = {
   "代码": "Code",
   "表格": "Tables",
   "自动模式": "Auto mode",
+  "已上传文件": "Uploaded files",
 };
 
 const ATTRS = ["placeholder", "aria-label", "title"] as const;
