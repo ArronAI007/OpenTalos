@@ -1,3 +1,5 @@
+import type { UiMode } from "./ui-mode";
+
 export type NavigationIcon =
   | "agent"
   | "chat"
@@ -113,10 +115,28 @@ const RESOURCE_DETAIL_ITEMS = [
   { href: "/plugins", label: "OpenTalos 插件" },
 ] as const;
 
-export function navigationItemForPath(pathname: string): {
+const SIMPLE_NAV_ITEMS = [
+  { href: "/conversations", label: "历史会话" },
+  { href: "/deepresearch", label: "深度研究" },
+  { href: "/skills", label: "技能与模板" },
+] as const;
+
+export function navigationItemForPath(
+  pathname: string,
+  mode: UiMode = "advanced",
+): {
   section: string;
   label: string;
 } | null {
+  if (mode === "simple") {
+    if (pathname === "/" || pathname.startsWith("/t/")) {
+      return { section: "工作台", label: "新建任务" };
+    }
+    const simple = SIMPLE_NAV_ITEMS.find(
+      (item) => pathname === item.href || pathname.startsWith(`${item.href}/`)
+    );
+    if (simple) return { section: "工作台", label: simple.label };
+  }
   if (pathname === SETTINGS_NAV_ITEM.href) {
     return { section: "设置", label: SETTINGS_NAV_ITEM.label };
   }

@@ -17,6 +17,17 @@ describe("translateSource", () => {
     expect(translateSource("3 个账号 · 2 个启用")).toBe("3 accounts · 2 enabled");
   });
 
+  test("workbench, sidebar and attachment copy", () => {
+    expect(translateSource("今天想完成什么？")).toBe("What would you like to get done today?");
+    expect(translateSource("场景模板")).toBe("Scenario templates");
+    expect(translateSource("简单模式")).toBe("Simple mode");
+    expect(translateSource("历史会话")).toBe("Session history");
+    expect(translateSource("添加附件")).toBe("Add attachment");
+    expect(translateSource("移除附件 notes.md")).toBe("Remove attachment notes.md");
+    expect(translateSource("暂不支持该文件类型：photo.png（支持 txt/md/csv/json/代码等文本文件）")).toContain("Unsupported file type: photo.png");
+    expect(translateSource("代码 #2")).toBe("Code #2");
+  });
+
   test("returns null for untranslated text", () => {
     expect(translateSource("这是一段没有翻译的文案")).toBeNull();
     expect(translateSource("")).toBeNull();

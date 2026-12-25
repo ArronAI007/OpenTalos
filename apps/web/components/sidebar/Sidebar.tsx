@@ -269,6 +269,7 @@ export function Sidebar({
       {collapsed && (
         <SidebarRail
           className="hidden md:flex"
+          uiMode={uiMode}
           onExpand={onToggleCollapse}
           onOpenSearch={openSearch}
         />

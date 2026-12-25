@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 export type UiMode = "simple" | "advanced";
 
 export const UI_MODE_KEY = "opentalos.uiMode";
@@ -28,4 +30,19 @@ export function writeUiMode(mode: UiMode): void {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent<UiMode>(UI_MODE_CHANGED_EVENT, { detail: mode }));
   }
+}
+
+export function useUiMode(): UiMode {
+  const [mode, setMode] = useState<UiMode>("simple");
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMode(readUiMode());
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<UiMode>).detail;
+      setMode(detail === "advanced" ? "advanced" : readUiMode());
+    };
+    window.addEventListener(UI_MODE_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(UI_MODE_CHANGED_EVENT, onChange);
+  }, []);
+  return mode;
 }

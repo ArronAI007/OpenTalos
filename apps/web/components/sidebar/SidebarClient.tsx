@@ -17,6 +17,8 @@ import {
   useTasks,
 } from "@/lib/task-store";
 import { BeakerIcon, ChartBarIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, LibraryIcon, MessageCircleIcon, MessageSquareIcon, PinIcon, SearchIcon, SettingsIcon, StarIcon, TelescopeIcon, TerminalIcon } from "@/components/ui/icons";
+import type { UiMode } from "@/lib/ui-mode";
+import { SparklesIcon } from "@/components/ui/icons";
 import { LogoMark } from "./Logo";
 import { TaskListMenu } from "./TaskListMenu";
 import { ArchivedSection } from "./ArchivedSection";
@@ -26,9 +28,10 @@ interface SidebarRailProps {
   onExpand: () => void;
   onOpenSearch: () => void;
   className?: string;
+  uiMode?: UiMode;
 }
 
-export function SidebarRail({ onExpand, onOpenSearch, className }: SidebarRailProps) {
+export function SidebarRail({ onExpand, onOpenSearch, className, uiMode = "advanced" }: SidebarRailProps) {
   const pathname = usePathname();
   const iconBtn = "rounded-lg p-1.5 text-text-secondary hover:bg-surface hover:text-text";
   const navCls = (href: string) =>
@@ -43,36 +46,55 @@ export function SidebarRail({ onExpand, onOpenSearch, className }: SidebarRailPr
       <button type="button" aria-label="搜索任务" title="搜索任务" onClick={onOpenSearch} className={iconBtn}>
         <SearchIcon />
       </button>
-      <Link href="/" aria-label="对话" title="对话" className={navCls("/")}>
-        <MessageCircleIcon />
-      </Link>
-      <Link href="/agents" aria-label="Agent" title="Agent" className={navCls("/agents")}>
-        <TerminalIcon />
-      </Link>
-      <Link href="/conversations" aria-label="本机会话" title="本机会话" className={navCls("/conversations")}>
-        <MessageSquareIcon />
-      </Link>
-      <Link href="/resources" aria-label="资源库" title="资源库" className={navCls("/resources")}>
-        <LibraryIcon />
-      </Link>
-      <div className="my-1 h-px w-8 shrink-0 bg-border" />
-      <Link href="/deepresearch" aria-label="DeepResearch" title="DeepResearch" className={navCls("/deepresearch")}>
-        <TelescopeIcon />
-      </Link>
-      <Link href="/agentrl" aria-label="AgentRL" title="AgentRL" className={navCls("/agentrl")}>
-        <BeakerIcon />
-      </Link>
-      <Link href="/eval" aria-label="评估中心" title="评估中心" className={navCls("/eval")}>
-        <ChartBarIcon />
-      </Link>
-      <div className="my-1 h-px w-8 shrink-0 bg-border" />
-      <Link href="/usage" aria-label="用量" title="用量" className={navCls("/usage")}>
-        <ChartBarIcon />
-      </Link>
-      <Link href="/billing" aria-label="计费" title="计费" className={navCls("/billing")}>
-        <ChartBarIcon />
-      </Link>
-      <div className="my-1 h-px w-8 shrink-0 bg-border" />
+      {uiMode === "simple" ? (
+        <>
+          <Link href="/" aria-label="新建任务" title="新建任务" className={navCls("/")}>
+            <MessageCircleIcon />
+          </Link>
+          <Link href="/conversations" aria-label="历史会话" title="历史会话" className={navCls("/conversations")}>
+            <MessageSquareIcon />
+          </Link>
+          <Link href="/deepresearch" aria-label="深度研究" title="深度研究" className={navCls("/deepresearch")}>
+            <TelescopeIcon />
+          </Link>
+          <Link href="/skills" aria-label="技能与模板" title="技能与模板" className={navCls("/skills")}>
+            <SparklesIcon />
+          </Link>
+        </>
+      ) : (
+        <>
+          <Link href="/" aria-label="对话" title="对话" className={navCls("/")}>
+            <MessageCircleIcon />
+          </Link>
+          <Link href="/agents" aria-label="Agent" title="Agent" className={navCls("/agents")}>
+            <TerminalIcon />
+          </Link>
+          <Link href="/conversations" aria-label="本机会话" title="本机会话" className={navCls("/conversations")}>
+            <MessageSquareIcon />
+          </Link>
+          <Link href="/resources" aria-label="资源库" title="资源库" className={navCls("/resources")}>
+            <LibraryIcon />
+          </Link>
+          <div className="my-1 h-px w-8 shrink-0 bg-border" />
+          <Link href="/deepresearch" aria-label="DeepResearch" title="DeepResearch" className={navCls("/deepresearch")}>
+            <TelescopeIcon />
+          </Link>
+          <Link href="/agentrl" aria-label="AgentRL" title="AgentRL" className={navCls("/agentrl")}>
+            <BeakerIcon />
+          </Link>
+          <Link href="/eval" aria-label="评估中心" title="评估中心" className={navCls("/eval")}>
+            <ChartBarIcon />
+          </Link>
+          <div className="my-1 h-px w-8 shrink-0 bg-border" />
+          <Link href="/usage" aria-label="用量" title="用量" className={navCls("/usage")}>
+            <ChartBarIcon />
+          </Link>
+          <Link href="/billing" aria-label="计费" title="计费" className={navCls("/billing")}>
+            <ChartBarIcon />
+          </Link>
+          <div className="my-1 h-px w-8 shrink-0 bg-border" />
+        </>
+      )}
       <Link href="/settings" aria-label="设置" title="设置" className={navCls("/settings")}>
         <SettingsIcon />
       </Link>

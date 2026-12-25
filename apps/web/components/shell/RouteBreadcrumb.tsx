@@ -7,13 +7,16 @@ import { useEffect, useState } from "react";
 import { ChartBarIcon, ServerIcon, SettingsIcon } from "@/components/ui/icons";
 import { getTask } from "@/lib/api";
 import { breadcrumbForPath } from "@/lib/breadcrumb";
+import { useUiMode } from "@/lib/ui-mode";
 import { TASK_TITLE_UPDATED_EVENT, type TaskTitleUpdatedDetail } from "@/lib/task-events";
 
 export function RouteBreadcrumb() {
   const pathname = usePathname();
   const taskId = pathname.startsWith("/t/") ? pathname.slice(3) : null;
   const [taskTitle, setTaskTitle] = useState<string | null>(null);
-  const current = breadcrumbForPath(pathname, taskTitle);
+  const uiMode = useUiMode();
+  const simple = uiMode === "simple";
+  const current = breadcrumbForPath(pathname, taskTitle, uiMode);
 
   useEffect(() => {
     if (!taskId) return;
@@ -54,21 +57,25 @@ export function RouteBreadcrumb() {
         </span>
       </div>
       <div className="flex items-center gap-1">
-        <Link
-          href="/billing"
-          className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-text-secondary hover:bg-sidebar hover:text-text"
-        >
-          <ChartBarIcon width={15} height={15} />
-          <span>计费</span>
-        </Link>
-        <Link
-          href="/gateway"
-          aria-label="网关状态"
-          title="网关状态"
-          className="rounded-lg p-1.5 text-text-secondary hover:bg-sidebar hover:text-text"
-        >
-          <ServerIcon width={15} height={15} />
-        </Link>
+        {!simple && (
+          <>
+            <Link
+              href="/billing"
+              className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-text-secondary hover:bg-sidebar hover:text-text"
+            >
+              <ChartBarIcon width={15} height={15} />
+              <span>计费</span>
+            </Link>
+            <Link
+              href="/gateway"
+              aria-label="网关状态"
+              title="网关状态"
+              className="rounded-lg p-1.5 text-text-secondary hover:bg-sidebar hover:text-text"
+            >
+              <ServerIcon width={15} height={15} />
+            </Link>
+          </>
+        )}
         <Link
           href="/settings"
           aria-label="设置"

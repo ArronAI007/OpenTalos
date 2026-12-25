@@ -23,4 +23,15 @@ describe("breadcrumbForPath", () => {
       label: "用量",
     });
   });
+
+  test("uses simple-mode labels aligned with the simplified sidebar", () => {
+    expect(breadcrumbForPath("/", null, "simple")).toEqual({ section: "工作台", label: "新建任务" });
+    expect(breadcrumbForPath("/conversations", null, "simple")).toEqual({ section: "工作台", label: "历史会话" });
+    expect(breadcrumbForPath("/deepresearch", null, "simple")).toEqual({ section: "工作台", label: "深度研究" });
+    expect(breadcrumbForPath("/skills/date", null, "simple")).toEqual({ section: "工作台", label: "技能与模板" });
+    expect(breadcrumbForPath("/t/task-1", "排查登录失败", "simple")).toEqual({
+      section: "工作台",
+      label: "排查登录失败",
+    });
+  });
 });
