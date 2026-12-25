@@ -16,3 +16,14 @@ test("renders workbench scenario templates and reports picks", async () => {
   await userEvent.click(screen.getByRole("button", { name: /调研报告/ }));
   expect(onPick).toHaveBeenCalledWith(WORKBENCH_TEMPLATES[0]);
 });
+
+test("supports starting a template directly when onStart is provided", async () => {
+  const onPick = vi.fn();
+  const onStart = vi.fn();
+  render(<WorkbenchTemplates onPick={onPick} onStart={onStart} />);
+
+  expect(screen.getAllByRole("button", { name: "直接开始" })).toHaveLength(WORKBENCH_TEMPLATES.length);
+  await userEvent.click(screen.getAllByRole("button", { name: "直接开始" })[0]);
+  expect(onStart).toHaveBeenCalledWith(WORKBENCH_TEMPLATES[0]);
+  expect(onPick).not.toHaveBeenCalled();
+});

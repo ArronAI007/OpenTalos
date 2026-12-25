@@ -52,6 +52,15 @@ test("lists artifacts, switches selection and exports markdown/csv/word", async 
   expect(copyText).toHaveBeenCalledWith("## 报告\n\n```csv\nname,value\na,1\n```");
 });
 
+test("filters artifacts by type", async () => {
+  render(<TaskArtifactsPanel messages={messages} />);
+  await userEvent.click(screen.getByRole("button", { name: "表格" }));
+  expect(screen.getByRole("button", { name: /CSV · CSV #1/ })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /MD · 报告/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "文档" }));
+  expect(screen.getByRole("button", { name: /MD · 报告/ })).toBeInTheDocument();
+});
+
 test("close button calls onClose", async () => {
   const onClose = vi.fn();
   render(<TaskArtifactsPanel messages={messages} onClose={onClose} />);

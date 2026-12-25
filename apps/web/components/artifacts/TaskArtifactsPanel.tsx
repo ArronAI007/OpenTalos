@@ -18,9 +18,16 @@ export function TaskArtifactsPanel({
 }) {
   const artifacts = useMemo(() => extractArtifacts(messages), [messages]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected =
-    artifacts.find((item) => item.id === selectedId) ?? artifacts[0] ?? null;
+  const [filter, setFilter] = useState<"all" | "doc" | "code" | "table">("all");
   const [copied, setCopied] = useState(false);
+  const visibleArtifacts = artifacts.filter((artifact) => {
+    if (filter === "all") return true;
+    if (filter === "doc") return artifact.kind === "markdown";
+    if (filter === "table") return artifact.kind === "csv";
+    return artifact.kind === "code" || artifact.kind === "json";
+  });
+  const selected =
+    visibleArtifacts.find((item) => item.id === selectedId) ?? visibleArtifacts[0] ?? null;
 
   const handleExport = (format: ExportFormat) => {
     if (!selected) return;
@@ -38,7 +45,7 @@ export function TaskArtifactsPanel({
     <aside
       aria-label="产物"
       data-testid="artifacts-panel"
-      className="flex h-full w-full max-w-sm shrink-0 flex-col border-l border-border bg-surface lg:w-80"
+      className="fixed inset-y-0 right-0 z-30 flex h-full w-80 max-w-[90vw] shrink-0 flex-col border-l border-border bg-surface shadow-2xl md:static md:z-auto md:max-w-none md:shadow-none"
     >
       <div className="flex items-center justify-between border-b border-border px-3 py-2">
         <div className="flex items-center gap-2">
@@ -67,8 +74,30 @@ export function TaskArtifactsPanel({
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex flex-wrap gap-1 border-b border-border px-2 pt-2">
+            {([
+              ["all", "全部"],
+              ["doc", "文档"],
+              ["code", "代码"],
+              ["table", "表格"],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setFilter(value)}
+                aria-pressed={filter === value}
+                className={`rounded-md px-2 py-1 text-[11px] ${
+                  filter === value
+                    ? "bg-sidebar font-medium text-text"
+                    : "text-text-secondary hover:bg-sidebar"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <div className="flex max-h-28 flex-wrap gap-1 overflow-y-auto border-b border-border p-2">
-            {artifacts.map((artifact) => (
+            {visibleArtifacts.map((artifact) => (
               <button
                 key={artifact.id}
                 type="button"

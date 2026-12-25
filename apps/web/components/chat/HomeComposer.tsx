@@ -86,6 +86,7 @@ export function HomeComposer() {
           setDraft(template.prompt);
           setFocusNonce((n) => n + 1);
         }}
+        onStart={(template) => void handleSend(template.prompt)}
       />
       <div className="h-3" />
       <Composer

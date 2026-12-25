@@ -2059,6 +2059,11 @@ const EN: Record<string, string> = {
   "产物": "Artifacts",
   "关闭产物面板": "Close artifacts panel",
   "回复中的 Markdown 或代码块会出现在这里": "Markdown replies or code blocks from responses appear here",
+  "直接开始": "Start now",
+  "文档": "Documents",
+  "代码": "Code",
+  "表格": "Tables",
+  "自动模式": "Auto mode",
 };
 
 const ATTRS = ["placeholder", "aria-label", "title"] as const;

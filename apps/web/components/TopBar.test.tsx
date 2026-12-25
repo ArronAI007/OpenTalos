@@ -29,5 +29,6 @@ test("retries the model status after the local API becomes available", async () 
 
   expect(await screen.findByText("模型状态不可用")).toBeInTheDocument();
   expect(await screen.findByText("deepseek-flash", {}, { timeout: 2000 })).toBeInTheDocument();
+  expect(screen.getByText("自动模式")).toBeInTheDocument();
   expect(mockedFetchConfig).toHaveBeenCalledTimes(2);
 });
