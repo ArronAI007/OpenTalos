@@ -1,6 +1,6 @@
 # Quickstart
 
-**English quickstart summary:** Install from [Releases](https://github.com/ArronAI007/OpenTalos/releases) (or build with `release/README.md`), or run from source with `uv sync && cp .env.example .env && ./scripts/start.sh` (open `http://localhost:3010`). Without an API key, choose **Mock mode** in the first-run guide. Self-host with `docker compose up -d --build` (API `:8400`, Gateway `:3421`, Web `:3010`).
+**English quickstart summary:** Install from [Releases](https://github.com/ArronAI007/OpenTalos/releases) (or build with `release/README.md`), or run from source with `uv sync && cp .env.example .env && ./scripts/start.sh` (open `http://localhost:3010`). Without an API key, choose **Mock mode** in the first-run guide. Self-host with `docker compose up -d --build` (API `:8400`, Gateway `:3421`, Web `:3010`). Local knowledge base (Local RAG): upload text files under `/projects` or as task attachments, then chat retrieves relevant chunks automatically and cites `[来源：文件名]`; manage sources, rebuild, and test scoped retrieval at `/knowledge`.
 
 ## 1. 桌面版（推荐，当前支持 macOS）
 
@@ -45,8 +45,16 @@ curl -sf -o /dev/null http://127.0.0.1:3010/
 - 默认面向单机/本机访问（连接到 `localhost`/`127.0.0.1`）。如需局域网/远程访问：调整 `docker-compose.yml` 的端口暴露与 `CORS_ORIGINS`，并在构建 `web` 时传入 `NEXT_PUBLIC_API_URL`/`NEXT_PUBLIC_GATEWAY_URL`（注意浏览器端可达地址）；公网暴露请自行加认证/反向代理/TLS。
 - 停止：`docker compose down`；**`docker compose down -v` 会删除数据卷与所有本地配置/数据**，请先备份（详见 [privacy.md](privacy.md)）。
 - 无真实 API Key 也能启动并通过健康检查；可在界面使用 Mock 模式体验。
+- 若所在网络访问 PyPI / npm 较慢，可在构建时覆盖镜像：`UV_DEFAULT_INDEX=https://mirrors.aliyun.com/pypi/simple/ NPM_REGISTRY=https://registry.npmmirror.com docker compose up -d --build`。
 
-## 4. 常见问题与排障
+## 4. 本地知识库（Local RAG）
+
+1. 打开 `/projects` 新建项目并上传纯文本文件（`.md` / `.txt` / 常见代码文件等，单文件 ≤512KB），或在任务对话中直接添加附件；上传后会自动进入本地 SQLite 索引（`knowledge_chunks`）。
+2. 在任务对话中发送消息时，会自动检索「当前任务附件 + 当前任务所属项目文件」并向模型注入参考片段，提示按 `[来源：文件名]` 标注引用；输入框上方会显示本次「知识库引用」来源。
+3. 打开 `/knowledge` 可查看已索引来源与片段数、手动「重建索引」，并在「全部范围 / 按项目 / 按任务」下测试检索结果。
+4. 默认检索为本地离线关键词/字符 bigram 匹配；如果在模型控制面配置了默认 embedding 模型（或 `EMBED_*` 环境变量），会自动升级为关键词 + 向量的混合检索，并在 `/knowledge` 检索结果中显示检索模式；未配置或 embedding 不可用时自动降级为本地关键词检索。删除项目文件或任务附件会同步移除对应索引片段。
+
+## 5. 常见问题与排障
 
 | 现象 | 排查 |
 |---|---|
@@ -56,7 +64,7 @@ curl -sf -o /dev/null http://127.0.0.1:3010/
 | 模型请求失败 | 在 `/providers` 检查 API Key/Base URL，在 `/gateway` 或用量页查看请求记录与错误；检查网络/代理设置 |
 | 导入/升级后配置异常 | 检查本地数据目录与 `chat.db` 权限；升级前备份数据目录；密钥文件需与数据一起保留 |
 
-## 5. 漏斗指标与测量方法（默认无外部遥测）
+## 6. 漏斗指标与测量方法（默认无外部遥测）
 
 以下指标采用**本地/人工记录 + 显式 opt-in 反馈**采集，默认不上报外部遥测；任何外部埋点需显式告知、可关闭：
 
@@ -69,7 +77,7 @@ curl -sf -o /dev/null http://127.0.0.1:3010/
 | 外部贡献者/扩展示例 | 60 天内 ≥5 人或 ≥10 个社区扩展示例 | GitHub PR/Issues 计数 |
 | 隐私默认状态 | 无外部遥测上报 | 文档与代码检查确认默认关闭/opt-in |
 
-## 6. 下一步
+## 7. 下一步
 
 - 多模型与订阅账号：见 [workflows/multi-provider.md](workflows/multi-provider.md)。
 - 本地 Gateway 接入外部 Agent：见 [workflows/local-gateway.md](workflows/local-gateway.md)。

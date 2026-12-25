@@ -57,6 +57,7 @@ See [docs/quickstart.md](docs/quickstart.md) for detailed steps, Mock mode, and 
 | Local gateway | OpenAI-compatible endpoint for external IDEs/agents with routing and failover |
 | Multi-agent sessions | Aggregate local Codex / Claude Code / Pi sessions with history and resume commands |
 | Eval & observability | Agent evals, LLM benchmarks, request ledger, usage, cost, and traces |
+| Local knowledge base (Local RAG) | Project files and task attachments are chunked/indexed locally with offline keyword retrieval by default, upgraded to hybrid keyword + vector retrieval when a default embedding model is configured; chat retrieves within task/project scope with source citations, and `/knowledge` manages sources, rebuild, and scoped retrieval tests |
 | Research & collaboration | DeepResearch, Skills, A2A, long-running tasks, and session recovery |
 | Optional Team Edition | Self-hosted tenants, billing, plans, OIDC, guardrails, and Embeddings (advanced modules) |
 

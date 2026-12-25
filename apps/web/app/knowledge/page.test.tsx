@@ -9,7 +9,7 @@ import {
   listProjects,
   listTasks,
   reindexKnowledge,
-  searchKnowledge,
+  searchKnowledgeDetailed,
 } from "@/lib/api";
 import KnowledgePage from "./page";
 
@@ -18,7 +18,7 @@ vi.mock("@/lib/api", () => ({
   listProjects: vi.fn(),
   listTasks: vi.fn(),
   reindexKnowledge: vi.fn(),
-  searchKnowledge: vi.fn(),
+  searchKnowledgeDetailed: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -26,7 +26,7 @@ beforeEach(() => {
   vi.mocked(listProjects).mockReset();
   vi.mocked(listTasks).mockReset();
   vi.mocked(reindexKnowledge).mockReset();
-  vi.mocked(searchKnowledge).mockReset();
+  vi.mocked(searchKnowledgeDetailed).mockReset();
   vi.mocked(listKnowledgeSources).mockResolvedValue({
     sources: [
       {
@@ -84,19 +84,22 @@ test("lists indexed sources and rebuilds the local index", async () => {
 });
 
 test("tests retrieval with project scope and shows chunks", async () => {
-  vi.mocked(searchKnowledge).mockResolvedValue([
-    {
-      id: "c1",
-      source_type: "project_file",
-      source_id: "f1",
-      name: "guide.md",
-      content: "部署流程说明",
-      chunk_index: 0,
-      project_id: "p1",
-      task_id: null,
-      score: 0.9,
-    },
-  ]);
+  vi.mocked(searchKnowledgeDetailed).mockResolvedValue({
+    retrieval: "hybrid",
+    chunks: [
+      {
+        id: "c1",
+        source_type: "project_file",
+        source_id: "f1",
+        name: "guide.md",
+        content: "部署流程说明",
+        chunk_index: 0,
+        project_id: "p1",
+        task_id: null,
+        score: 0.9,
+      },
+    ],
+  });
   render(<KnowledgePage />);
   await screen.findByText("guide.md");
   await userEvent.click(screen.getByRole("button", { name: "按项目" }));
@@ -104,7 +107,7 @@ test("tests retrieval with project scope and shows chunks", async () => {
   await userEvent.type(screen.getByLabelText("检索关键词"), "部署流程");
   await userEvent.click(screen.getByRole("button", { name: "测试检索" }));
   await waitFor(() =>
-    expect(searchKnowledge).toHaveBeenCalledWith("部署流程", {
+    expect(searchKnowledgeDetailed).toHaveBeenCalledWith("部署流程", {
       projectId: "p1",
       taskId: undefined,
       limit: 5,
@@ -112,4 +115,5 @@ test("tests retrieval with project scope and shows chunks", async () => {
   );
   expect(await screen.findByText("部署流程说明")).toBeInTheDocument();
   expect(screen.getByText(/score 0.90/)).toBeInTheDocument();
+  expect(screen.getByText(/混合检索/)).toBeInTheDocument();
 });

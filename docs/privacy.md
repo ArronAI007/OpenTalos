@@ -6,6 +6,7 @@ OpenTalos 是**本地优先**的 AI 控制台：模型配置、API Key / 订阅�
 
 - 桌面/本地运行时默认使用用户数据目录（由 `apps/runtime_paths.py` 决定，例如 macOS `~/Library/Application Support/OpenTalos`）；可通过环境变量 `OPENTALOS_DATA_DIR` 覆盖。
 - SQLite 数据库默认位于 `<data>/chat.db`（可用 `OPENTALOS_DB_PATH` 覆盖），包含任务/消息、模型控制面配置、请求用量与本地索引。
+- 本地知识库索引保存在同一 SQLite 的 `knowledge_chunks` 表中，内容来自你上传的项目文件与任务附件；默认关键词检索完全在本机完成。若你在模型控制面显式配置了 embedding 模型（或 `EMBED_*`），混合检索会把这些片段/查询发送到你配置的 embedding 服务生成向量；未配置或不可用时自动降级为本地关键词检索。
 - Trace/运行报告默认写在 `<data>/traces/`；媒体生成结果在 `<data>/media/`。
 - 发行版卸载默认保留本地数据；需要彻底清理时使用 `OpenTalos --uninstall --purge --yes`（仅针对桌面安装包）。
 

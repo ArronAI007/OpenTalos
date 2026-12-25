@@ -45,6 +45,7 @@ async def test_knowledge_searches_project_and_task_attachments(api: httpx.AsyncC
 
     response = await api.get("/api/knowledge/search", params={"q": "部署流程", "task_id": task["id"]})
     assert response.status_code == 200
+    assert response.json()["retrieval"] == "lexical"
     chunks = response.json()["chunks"]
     names = {chunk["name"] for chunk in chunks}
     assert "guide.md" in names
@@ -91,3 +92,35 @@ async def test_knowledge_sources_and_reindex(api: httpx.AsyncClient) -> None:
     assert rebuilt["indexed_chunks"] == 1
     assert rebuilt["total_sources"] == 1
     assert rebuilt["sources"][0]["name"] == "guide.md"
+
+
+async def test_knowledge_uses_hybrid_embedding_when_configured(tmp_path: Path) -> None:
+    class FakeEmbedder:
+        async def embed(self, text: str) -> list[float]:
+            if any(word in text for word in ("发布", "部署", "deploy", "release")):
+                return [1.0, 0.0, 0.0]
+            return [0.0, 1.0, 0.0]
+
+    runtime = ChatRuntime(
+        ChatStore(tmp_path / "chat.db", embedder=FakeEmbedder()),
+        model_client=ModelClient(provider="mock"),
+        trace_dir=tmp_path / "traces",
+    )
+    app = create_app(runtime)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as api:
+        project = (await api.post("/api/projects", json={"name": "Release"})).json()
+        await api.post(
+            f"/api/projects/{project['id']}/files",
+            files={"file": ("release.md", "版本发布流程说明".encode("utf-8"), "text/markdown")},
+        )
+        # "部署" does not appear in the file; only semantic similarity can retrieve it.
+        response = await api.get(
+            "/api/knowledge/search",
+            params={"q": "部署", "project_id": project["id"]},
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["retrieval"] == "hybrid"
+        assert [chunk["name"] for chunk in payload["chunks"]] == ["release.md"]

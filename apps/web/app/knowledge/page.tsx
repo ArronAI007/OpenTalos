@@ -8,8 +8,9 @@ import {
   listProjects,
   listTasks,
   reindexKnowledge,
-  searchKnowledge,
+  searchKnowledgeDetailed,
   type KnowledgeChunk,
+  type KnowledgeRetrievalMode,
   type KnowledgeSource,
   type Project,
   type Task,
@@ -41,6 +42,7 @@ export default function KnowledgePage() {
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [results, setResults] = useState<KnowledgeChunk[] | null>(null);
+  const [retrievalMode, setRetrievalMode] = useState<KnowledgeRetrievalMode | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -91,12 +93,13 @@ export default function KnowledgePage() {
     setSearching(true);
     setSearchError(null);
     try {
-      const chunks = await searchKnowledge(q, {
+      const found = await searchKnowledgeDetailed(q, {
         projectId: scope === "project" ? selectedProjectId : undefined,
         taskId: scope === "task" ? selectedTaskId : undefined,
         limit,
       });
-      setResults(chunks);
+      setResults(found.chunks);
+      setRetrievalMode(found.retrieval);
     } catch {
       setSearchError("检索失败，请稍后重试");
     } finally {
@@ -313,7 +316,11 @@ export default function KnowledgePage() {
           <div className="mt-4">
             <div className="mb-2 flex items-center justify-between gap-2">
               <h3 className="text-sm font-medium">检索结果</h3>
-              {results !== null && <span className="text-xs text-text-secondary">{results.length} 条</span>}
+              {results !== null && (
+                <span className="text-xs text-text-secondary">
+                  {retrievalMode === "hybrid" ? "混合检索（关键词 + 向量）" : "本地关键词检索"} · {results.length} 条
+                </span>
+              )}
             </div>
             {results === null ? (
               <p className="text-xs text-text-secondary">

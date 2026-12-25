@@ -57,6 +57,7 @@ docker compose up -d --build
 | 本地 Gateway | 为外部 IDE/Agent 提供 OpenAI 兼容入口、路由与故障转移 |
 | 多 Agent 会话 | 聚合本机 Codex / Claude Code / Pi 等会话，查看历史与恢复命令 |
 | 评估与观测 | Agent 评估、LLM Benchmark、请求账本、用量、成本与 Trace |
+| 本地知识库（Local RAG） | 项目文件与任务附件自动切片索引，默认离线关键词检索；配置默认 embedding 模型后自动升级关键词 + 向量混合检索，对话中按任务/项目范围检索并附来源引用；`/knowledge` 可查看来源、重建索引与测试检索 |
 | 研究与人机协作 | DeepResearch、Skills、A2A、长程任务与会话恢复 |
 | 可选 Team Edition | 自托管租户、计费、套餐、OIDC、护栏与 Embeddings（高级模块） |
 

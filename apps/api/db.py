@@ -94,6 +94,10 @@ class ChatStore:
     def path(self) -> Path:
         return self._path
 
+    async def embed_text(self, text: str) -> list[float]:
+        """使用控制面默认 embedding 模型（或 EMBED_*）生成向量；未配置时抛错，由调用方降级。"""
+        return await self.semantic._embedder().embed(text)
+
     def bind_model_control_store(self, store: object) -> None:
         self._model_control_store = store
 

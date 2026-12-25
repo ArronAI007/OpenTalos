@@ -384,18 +384,32 @@ export interface KnowledgeChunk {
   score: number;
 }
 
-export async function searchKnowledge(
+export type KnowledgeRetrievalMode = "hybrid" | "lexical";
+
+export interface KnowledgeSearchResult {
+  chunks: KnowledgeChunk[];
+  retrieval: KnowledgeRetrievalMode;
+}
+
+export async function searchKnowledgeDetailed(
   query: string,
   options: { taskId?: string; projectId?: string | null; limit?: number } = {},
-): Promise<KnowledgeChunk[]> {
+): Promise<KnowledgeSearchResult> {
   const params = new URLSearchParams({ q: query });
   if (options.taskId) params.set("task_id", options.taskId);
   if (options.projectId) params.set("project_id", options.projectId);
   if (options.limit) params.set("limit", String(options.limit));
-  return fetchJson<{ chunks: KnowledgeChunk[] }>(
+  return fetchJson<KnowledgeSearchResult>(
     `${API_URL}/api/knowledge/search?${params.toString()}`,
     { cache: "no-store" },
-  ).then((data) => data.chunks);
+  );
+}
+
+export async function searchKnowledge(
+  query: string,
+  options: { taskId?: string; projectId?: string | null; limit?: number } = {},
+): Promise<KnowledgeChunk[]> {
+  return searchKnowledgeDetailed(query, options).then((data) => data.chunks);
 }
 
 export interface KnowledgeSource {

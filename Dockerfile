@@ -1,10 +1,13 @@
 # syntax=docker/dockerfile:1
 FROM node:24-slim AS web-build
 WORKDIR /app/apps/web
+ARG NPM_REGISTRY=https://registry.npmjs.org
+ENV NPM_CONFIG_REGISTRY=${NPM_REGISTRY} \
+    COREPACK_NPM_REGISTRY=${NPM_REGISTRY}
 RUN corepack enable
 COPY apps/web/package.json apps/web/pnpm-lock.yaml apps/web/pnpm-workspace.yaml ./
 COPY apps/web/patches ./patches
-RUN pnpm install --frozen-lockfile
+RUN pnpm config set registry ${NPM_REGISTRY} && pnpm install --frozen-lockfile
 COPY apps/web/ ./
 COPY tests/fixtures/model_naming_cases.json /app/tests/fixtures/model_naming_cases.json
 ARG NEXT_PUBLIC_API_URL=http://localhost:8400
@@ -17,7 +20,9 @@ RUN pnpm build
 FROM node:24-slim AS node-runtime
 
 FROM python:3.12-slim AS python-build
-ENV UV_LINK_MODE=copy
+ARG UV_DEFAULT_INDEX=https://pypi.org/simple
+ENV UV_LINK_MODE=copy \
+    UV_DEFAULT_INDEX=${UV_DEFAULT_INDEX}
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential \

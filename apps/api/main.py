@@ -517,6 +517,7 @@ def create_app(
         runtime.store.path,
         task_attachments=attachment_store,
         project_files=project_file_store,
+        embedder=runtime.store.embed_text,
     )
     knowledge_index.sync_all()
     app.state.attachment_store = attachment_store
@@ -892,7 +893,7 @@ def create_app(
             )
         except AttachmentError as error:
             raise HTTPException(400, str(error)) from error
-        knowledge_index.add_source(
+        await knowledge_index.index_source(
             "project_file", created["id"], name=created["name"], content=content, project_id=project_id
         )
         return created
@@ -970,7 +971,7 @@ def create_app(
             )
         except AttachmentError as error:
             raise HTTPException(400, str(error)) from error
-        knowledge_index.add_source(
+        await knowledge_index.index_source(
             "task_attachment", created["id"], name=created["name"], content=content, task_id=task_id
         )
         return created
@@ -1005,7 +1006,7 @@ def create_app(
 
     @app.post("/api/knowledge/reindex")
     async def reindex_knowledge() -> dict:
-        return knowledge_index.rebuild()
+        return await knowledge_index.rebuild_async()
 
     @app.get("/api/knowledge/search")
     async def search_knowledge(
@@ -1018,12 +1019,10 @@ def create_app(
             raise HTTPException(404, "task not found")
         if project_id is not None and store.get_project(project_id) is None:
             raise HTTPException(404, "project not found")
-        return {
-            "query": q,
-            "chunks": knowledge_index.search(
-                q, project_id=project_id, task_id=task_id, limit=limit
-            ),
-        }
+        chunks, retrieval = await knowledge_index.search_async(
+            q, project_id=project_id, task_id=task_id, limit=limit
+        )
+        return {"query": q, "chunks": chunks, "retrieval": retrieval}
 
     @app.get("/api/tasks/{task_id}/messages")
     async def list_messages(task_id: str) -> dict:

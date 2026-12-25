@@ -2094,6 +2094,8 @@ const EN: Record<string, string> = {
   "返回结果数": "Result limit",
   "检索结果": "Results",
   "管理项目文件": "Manage project files",
+  "混合检索（关键词 + 向量）": "Hybrid retrieval (keyword + vector)",
+  "本地关键词检索": "Local keyword retrieval",
 };
 
 const ATTRS = ["placeholder", "aria-label", "title"] as const;
