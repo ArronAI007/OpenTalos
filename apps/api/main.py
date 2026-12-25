@@ -998,6 +998,15 @@ def create_app(
             raise HTTPException(404, "attachment not found")
         knowledge_index.remove_source("task_attachment", attachment_id)
 
+    @app.get("/api/knowledge/sources")
+    async def list_knowledge_sources() -> dict:
+        stats = knowledge_index.stats()
+        return {"sources": knowledge_index.sources(), **stats}
+
+    @app.post("/api/knowledge/reindex")
+    async def reindex_knowledge() -> dict:
+        return knowledge_index.rebuild()
+
     @app.get("/api/knowledge/search")
     async def search_knowledge(
         q: str = Query(..., min_length=1, max_length=500),

@@ -186,6 +186,7 @@ export function Sidebar({
     { href: "/deepresearch", label: "深度研究", icon: "deepresearch" },
     { href: "/skills", label: "技能与模板", icon: "skills" },
     { href: "/projects", label: "项目与文件", icon: "library" },
+    { href: "/knowledge", label: "知识库", icon: "memory" },
   ];
 
   const setMode = (next: UiMode) => {

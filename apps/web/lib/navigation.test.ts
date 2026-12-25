@@ -20,6 +20,7 @@ describe("Magpie navigation", () => {
       "新对话",
       "Agent",
       "本机会话",
+      "知识库",
       "资源库",
       "DeepResearch",
       "AgentRL",

@@ -16,7 +16,7 @@ import {
   updateTaskTitle,
   useTasks,
 } from "@/lib/task-store";
-import { BeakerIcon, ChartBarIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, LibraryIcon, MessageCircleIcon, MessageSquareIcon, PinIcon, SearchIcon, SettingsIcon, StarIcon, TelescopeIcon, TerminalIcon } from "@/components/ui/icons";
+import { BeakerIcon, BrainIcon, ChartBarIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, LibraryIcon, MessageCircleIcon, MessageSquareIcon, PinIcon, SearchIcon, SettingsIcon, StarIcon, TelescopeIcon, TerminalIcon } from "@/components/ui/icons";
 import type { UiMode } from "@/lib/ui-mode";
 import { SparklesIcon } from "@/components/ui/icons";
 import { LogoMark } from "./Logo";
@@ -62,6 +62,9 @@ export function SidebarRail({ onExpand, onOpenSearch, className, uiMode = "advan
           </Link>
           <Link href="/projects" aria-label="项目与文件" title="项目与文件" className={navCls("/projects")}>
             <LibraryIcon />
+          </Link>
+          <Link href="/knowledge" aria-label="知识库" title="知识库" className={navCls("/knowledge")}>
+            <BrainIcon />
           </Link>
         </>
       ) : (

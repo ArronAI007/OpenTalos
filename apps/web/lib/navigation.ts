@@ -41,6 +41,7 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
       { href: "/", label: "新对话", icon: "chat" },
       { href: "/agents", label: "Agent", icon: "agent" },
       { href: "/conversations", label: "本机会话", icon: "conversation" },
+      { href: "/knowledge", label: "知识库", icon: "memory" },
       { href: "/resources", label: "资源库", icon: "library" },
     ],
   },
@@ -120,6 +121,7 @@ const SIMPLE_NAV_ITEMS = [
   { href: "/deepresearch", label: "深度研究" },
   { href: "/skills", label: "技能与模板" },
   { href: "/projects", label: "项目与文件" },
+  { href: "/knowledge", label: "知识库" },
 ] as const;
 
 export function navigationItemForPath(

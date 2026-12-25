@@ -139,6 +139,34 @@ class KnowledgeIndex:
             )
         return count
 
+    def sources(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT source_type, source_id, name, project_id, task_id,"
+                " COUNT(*) AS chunk_count, MAX(created_at) AS indexed_at"
+                " FROM knowledge_chunks"
+                " GROUP BY source_type, source_id, name, project_id, task_id"
+                " ORDER BY indexed_at DESC"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def stats(self) -> dict[str, int]:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT COUNT(*) AS total_chunks,"
+                " COUNT(DISTINCT source_type || ':' || source_id) AS total_sources"
+                " FROM knowledge_chunks"
+            ).fetchone()
+        return {"total_chunks": row["total_chunks"], "total_sources": row["total_sources"]}
+
+    def rebuild(self) -> dict[str, Any]:
+        indexed_chunks = self.sync_all()
+        return {
+            "indexed_chunks": indexed_chunks,
+            **self.stats(),
+            "sources": self.sources(),
+        }
+
     def search(
         self,
         query: str,

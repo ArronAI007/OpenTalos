@@ -72,3 +72,22 @@ async def test_knowledge_is_isolated_and_updates_on_delete(api: httpx.AsyncClien
     await api.delete(f"/api/projects/{first['id']}/files/{uploaded['id']}")
     after = await api.get("/api/knowledge/search", params={"q": "alpha", "project_id": first["id"]})
     assert after.json()["chunks"] == []
+
+
+async def test_knowledge_sources_and_reindex(api: httpx.AsyncClient) -> None:
+    project = (await api.post("/api/projects", json={"name": "Docs"})).json()
+    await api.post(
+        f"/api/projects/{project['id']}/files",
+        files={"file": ("guide.md", "部署流程与回滚步骤".encode("utf-8"), "text/markdown")},
+    )
+    listed = (await api.get("/api/knowledge/sources")).json()
+    assert listed["total_sources"] == 1
+    assert listed["total_chunks"] == 1
+    assert listed["sources"][0]["name"] == "guide.md"
+    assert listed["sources"][0]["source_type"] == "project_file"
+    assert listed["sources"][0]["chunk_count"] == 1
+
+    rebuilt = (await api.post("/api/knowledge/reindex")).json()
+    assert rebuilt["indexed_chunks"] == 1
+    assert rebuilt["total_sources"] == 1
+    assert rebuilt["sources"][0]["name"] == "guide.md"

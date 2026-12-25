@@ -397,3 +397,31 @@ export async function searchKnowledge(
     { cache: "no-store" },
   ).then((data) => data.chunks);
 }
+
+export interface KnowledgeSource {
+  source_type: "project_file" | "task_attachment" | string;
+  source_id: string;
+  name: string;
+  project_id: string | null;
+  task_id: string | null;
+  chunk_count: number;
+  indexed_at: string;
+}
+
+export interface KnowledgeSourcesResponse {
+  sources: KnowledgeSource[];
+  total_sources: number;
+  total_chunks: number;
+}
+
+export async function listKnowledgeSources(): Promise<KnowledgeSourcesResponse> {
+  return fetchJson<KnowledgeSourcesResponse>(`${API_URL}/api/knowledge/sources`, { cache: "no-store" });
+}
+
+export interface KnowledgeReindexResult extends KnowledgeSourcesResponse {
+  indexed_chunks: number;
+}
+
+export async function reindexKnowledge(): Promise<KnowledgeReindexResult> {
+  return fetchJson<KnowledgeReindexResult>(`${API_URL}/api/knowledge/reindex`, { method: "POST" });
+}

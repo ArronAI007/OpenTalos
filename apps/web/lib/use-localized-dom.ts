@@ -2078,6 +2078,22 @@ const EN: Record<string, string> = {
   "创建项目失败": "Failed to create project",
   "项目文件：": "Project files:",
   "知识库引用：": "Knowledge references:",
+  "知识库": "Knowledge base",
+  "已索引来源": "Indexed sources",
+  "重建索引": "Rebuild index",
+  "重建中…": "Rebuilding…",
+  "测试检索": "Test search",
+  "搜索中…": "Searching…",
+  "检索关键词": "Search query",
+  "检索范围": "Search scope",
+  "全部范围": "All scopes",
+  "按项目": "By project",
+  "按任务": "By task",
+  "选择检索项目": "Select project scope",
+  "选择检索任务": "Select task scope",
+  "返回结果数": "Result limit",
+  "检索结果": "Results",
+  "管理项目文件": "Manage project files",
 };
 
 const ATTRS = ["placeholder", "aria-label", "title"] as const;
@@ -2085,6 +2101,7 @@ const ATTRS = ["placeholder", "aria-label", "title"] as const;
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
 const PATTERNS: Array<[RegExp, string]> = [
+  [/^索引已重建：(.+)$/, "Index rebuilt: $1"],
   [/^引用 (.+)$/, "Reference $1"],
   [/^移除附件 (.+)$/, "Remove attachment $1"],
   [/^最多添加 (\d+) 个附件$/, "Up to $1 attachments"],
