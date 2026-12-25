@@ -4,6 +4,15 @@ All notable changes to OpenTalos are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and versions follow Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+- Workbench home templates (research report, meeting actions, data analysis, code assistant, doc rewrite, model comparison).
+- Task artifact panel with Markdown preview, copy, and Markdown / CSV / Word (`.docx`) export.
+
+### Changed
+- Sidebar defaults to a simplified workbench mode; full developer/admin navigation is available via the **高级模式** toggle.
+
 ## [1.0.0] - 2026-12-23
 
 ### Added

@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, use, useState } from "react";
+import { useEffect, use, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { MessageList } from "@/components/chat/MessageList";
 import { AgentTrace } from "@/components/chat/AgentTrace";
 import { Composer, type AgentOption } from "@/components/chat/Composer";
+import { TaskArtifactsPanel } from "@/components/artifacts/TaskArtifactsPanel";
+import { extractArtifacts } from "@/lib/artifacts";
 import {
   stashPendingMessage,
   takePendingMessage,
@@ -43,6 +45,8 @@ function TaskChat({ taskId }: { taskId: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const [view, setView] = useState<ChatTab>("chat");
+  const [showArtifacts, setShowArtifacts] = useState(true);
+  const artifacts = useMemo(() => extractArtifacts(messages), [messages]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -130,20 +134,32 @@ function TaskChat({ taskId }: { taskId: string }) {
       <div
         role="tablist"
         aria-label="对话视图"
-        className="flex shrink-0 items-center gap-1 border-b border-border px-4 py-1.5"
+        className="flex shrink-0 items-center justify-between gap-1 border-b border-border px-4 py-1.5"
       >
-        {(["chat", "trace"] as const).map((id) => (
+        <div className="flex items-center gap-1">
+          {(["chat", "trace"] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              onClick={() => selectTab(id)}
+              aria-selected={view === id}
+              className={`rounded-md px-3 py-1 text-sm ${view === id ? "bg-sidebar font-medium text-text" : "text-text-secondary hover:bg-sidebar hover:text-text"}`}
+            >
+              {id === "chat" ? "对话" : "轨迹"}
+            </button>
+          ))}
+        </div>
+        {view === "chat" && (
           <button
-            key={id}
             type="button"
-            role="tab"
-            onClick={() => selectTab(id)}
-            aria-selected={view === id}
-            className={`rounded-md px-3 py-1 text-sm ${view === id ? "bg-sidebar font-medium text-text" : "text-text-secondary hover:bg-sidebar hover:text-text"}`}
+            onClick={() => setShowArtifacts((value) => !value)}
+            aria-expanded={showArtifacts}
+            className="rounded-md px-2 py-1 text-xs text-text-secondary hover:bg-sidebar hover:text-text"
           >
-            {id === "chat" ? "对话" : "轨迹"}
+            产物{artifacts.length > 0 ? ` (${artifacts.length})` : ""}
           </button>
-        ))}
+        )}
       </div>
       {modelConfig.status === "missing" && (
         <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pt-4">
@@ -159,39 +175,44 @@ function TaskChat({ taskId }: { taskId: string }) {
         </p>
       )}
       {view === "chat" ? (
-        <>
-          <MessageList
-            messages={messages}
-            taskId={taskId}
-            busy={busy}
-            onEditUser={handleEditUser}
-            onDeleteTurn={(messageId) => void deleteTurn(messageId)}
-            onPickSuggestion={(text) => {
-              void ensureModelReady().then((ready) => {
-                if (ready) void send(text);
-              });
-            }}
-            onApproval={(approvalId, approved) => void respondToApproval(approvalId, approved)}
-            onRegenerate={(messageId) => {
-              void ensureModelReady().then((ready) => {
-                if (ready) void regenerate(messageId);
-              });
-            }}
-          />
-          <div className="mx-auto w-full max-w-3xl">
-            <Composer
-              onSend={(text) => void handleSend(text)}
-              disabled={busy}
-              onStop={stop}
-              value={draft}
-              onChange={setDraft}
-              focusNonce={focusNonce}
-              agent={agent}
-              agents={agents}
-              onSelectAgent={handleSelectAgent}
+        <div className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <MessageList
+              messages={messages}
+              taskId={taskId}
+              busy={busy}
+              onEditUser={handleEditUser}
+              onDeleteTurn={(messageId) => void deleteTurn(messageId)}
+              onPickSuggestion={(text) => {
+                void ensureModelReady().then((ready) => {
+                  if (ready) void send(text);
+                });
+              }}
+              onApproval={(approvalId, approved) => void respondToApproval(approvalId, approved)}
+              onRegenerate={(messageId) => {
+                void ensureModelReady().then((ready) => {
+                  if (ready) void regenerate(messageId);
+                });
+              }}
             />
+            <div className="mx-auto w-full max-w-3xl">
+              <Composer
+                onSend={(text) => void handleSend(text)}
+                disabled={busy}
+                onStop={stop}
+                value={draft}
+                onChange={setDraft}
+                focusNonce={focusNonce}
+                agent={agent}
+                agents={agents}
+                onSelectAgent={handleSelectAgent}
+              />
+            </div>
           </div>
-        </>
+          {showArtifacts && (
+            <TaskArtifactsPanel messages={messages} onClose={() => setShowArtifacts(false)} />
+          )}
+        </div>
       ) : (
         <>
           {/* 轨迹就是本次 Agent 会话的关键信息：session 状态/用量/能力/事件与轮次轨迹同屏。 */}

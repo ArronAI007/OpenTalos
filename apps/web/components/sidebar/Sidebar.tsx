@@ -46,6 +46,12 @@ import {
 
 import { SidebarRail, TaskList } from "./SidebarClient";
 import { SidebarHeader } from "./SidebarHeader";
+import {
+  readUiMode,
+  UI_MODE_CHANGED_EVENT,
+  writeUiMode,
+  type UiMode,
+} from "@/lib/ui-mode";
 
 interface SidebarProps {
   collapsed: boolean;
@@ -93,6 +99,7 @@ export function Sidebar({
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
   const [agentRLOpen, setAgentRLOpen] = useState(false);
   const [agentsOpen, setAgentsOpen] = useState(true);
+  const [uiMode, setUiMode] = useState<UiMode>("simple");
   const navRef = useRef<HTMLElement | null>(null);
   useLocalizedDom(navRef, language);
   useEffect(() => {
@@ -112,6 +119,16 @@ export function Sidebar({
     setWorkbenchOpen(localStorage.getItem("opentalos.sidebarWorkbench") === "1");
     setAgentRLOpen(localStorage.getItem("opentalos.sidebarAgentRL") === "1");
     setAgentsOpen(localStorage.getItem("opentalos.sidebarAgents") !== "0");
+    setUiMode(readUiMode());
+  }, []);
+
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<UiMode>).detail;
+      setUiMode(detail === "advanced" ? "advanced" : readUiMode());
+    };
+    window.addEventListener(UI_MODE_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(UI_MODE_CHANGED_EVENT, onChange);
   }, []);
 
   useEffect(() => {
@@ -163,6 +180,19 @@ export function Sidebar({
   const showWorkbench = workbenchOpen;
   const agentsActive = useRest.some((item) => isNavigationItemActive(pathname, item.href));
   const showAgents = agentsOpen;
+  const simple = uiMode === "simple";
+  const simpleItems = [
+    useRest.find((item) => item.href === "/conversations"),
+    useRest.find((item) => item.href === "/resources"),
+    workbench?.items.find((item) => item.href === "/deepresearch"),
+    workbench?.items.find((item) => item.href === "/eval"),
+  ].filter((item): item is NonNullable<typeof item> => Boolean(item));
+
+  const toggleUiMode = () => {
+    const next: UiMode = uiMode === "advanced" ? "simple" : "advanced";
+    writeUiMode(next);
+    setUiMode(next);
+  };
 
   const toggleWorkbench = () => {
     const next = !workbenchOpen;
@@ -254,6 +284,12 @@ export function Sidebar({
           <div className="space-y-0.5">{newChat && renderNavItem(newChat)}</div>
         </div>
         <TaskList />
+        {simple ? (
+          <div className="shrink-0 px-0.5 pt-2">
+            <p className="px-2 pb-1 text-[11px] font-medium text-text-secondary">工作台</p>
+            <div className="space-y-0.5">{simpleItems.map(renderNavItem)}</div>
+          </div>
+        ) : (
         <div className="max-h-[45vh] shrink-0 overflow-y-auto border-t border-border/70 px-0.5 pt-2">
           <button
             type="button"
@@ -344,8 +380,21 @@ export function Sidebar({
             </div>
           )}
         </div>
+        )}
 
         <div className="mt-1 shrink-0 border-t border-border/70 px-0.5 pt-2">
+          <div className="mb-1 flex items-center justify-between gap-1">
+            <button
+              type="button"
+              onClick={toggleUiMode}
+              aria-pressed={uiMode === "advanced"}
+              title={simple ? "显示完整开发/管理功能" : "回到精简工作台"}
+              className="rounded-md px-2 py-1 text-xs text-text-secondary hover:bg-surface hover:text-text"
+            >
+              {simple ? "高级模式" : "简单模式"}
+            </button>
+            {simple && <span className="pr-1 text-[10px] text-text-secondary">精简工作台</span>}
+          </div>
           <div className="flex items-center gap-1">
             <button
               type="button"
