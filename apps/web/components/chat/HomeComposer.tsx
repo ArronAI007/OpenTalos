@@ -11,12 +11,7 @@ import {
   useModelConfig,
 } from "@/lib/use-model-config";
 import { ModelConfigNotice } from "./ModelConfigNotice";
-
-const TEMPLATES = [
-  { label: "总结要点", prompt: "请总结下面内容的要点：\n\n" },
-  { label: "分析数据", prompt: "请分析下面的数据并给出结论：\n\n" },
-  { label: "写周报", prompt: "帮我写一份本周周报，重点包括：\n\n" },
-] as const;
+import { WorkbenchTemplates } from "@/components/home/WorkbenchTemplates";
 
 export function HomeComposer() {
   const router = useRouter();
@@ -83,19 +78,13 @@ export function HomeComposer() {
       {error && (
         <p className="mx-auto mb-2 w-full max-w-3xl px-4 text-xs text-red-500">{error}</p>
       )}
-      <div className="mx-auto mb-2 flex w-full max-w-3xl flex-wrap items-center gap-2 px-4">
-        <span className="text-xs text-text-secondary">试试</span>
-        {TEMPLATES.map((template) => (
-          <button
-            key={template.label}
-            type="button"
-            onClick={() => setDraft(template.prompt)}
-            className="rounded-full border border-border bg-surface px-2.5 py-1 text-xs text-text-secondary hover:border-text-secondary hover:text-text"
-          >
-            {template.label}
-          </button>
-        ))}
-      </div>
+      <WorkbenchTemplates
+        onPick={(template) => {
+          setDraft(template.prompt);
+          setFocusNonce((n) => n + 1);
+        }}
+      />
+      <div className="h-3" />
       <Composer
         value={draft}
         onChange={setDraft}
