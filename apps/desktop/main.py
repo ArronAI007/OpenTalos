@@ -18,6 +18,7 @@ def _run_internal_service(args: list[str]) -> int:
             "api",
             "gateway",
             "agenteval",
+            "deepresearch",
         ),
     )
     parser.add_argument("--host", default="127.0.0.1")
@@ -35,6 +36,8 @@ def _run_internal_service(args: list[str]) -> int:
         app = importlib.import_module("apps.api.main").app
     elif service == "gateway":
         app = importlib.import_module("apps.gateway.main").app
+    elif service == "deepresearch":
+        app = importlib.import_module("deepresearch.main").app
     else:
         app = importlib.import_module("agenteval.service").app
 

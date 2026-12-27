@@ -20,10 +20,20 @@ if str(_PACKAGES_DIR) not in sys.path:
 from ai.model import ModelClient  # noqa: E402
 from websearch.client import TavilyClient  # noqa: E402
 
-from research import run_research, start_live_run, stream_run_events  # noqa: E402
-from store import DeepResearchStore  # noqa: E402
+try:
+    from .research import run_research, start_live_run, stream_run_events  # noqa: E402
+    from .store import DeepResearchStore  # noqa: E402
+except ImportError:  # 独立服务以 `--app-dir deepresearch` 启动时没有包上下文
+    from research import run_research, start_live_run, stream_run_events  # noqa: E402
+    from store import DeepResearchStore  # noqa: E402
 
-store = DeepResearchStore(_REPO_ROOT / ".data" / "deepresearch.db")
+
+def _data_dir() -> Path:
+    configured = os.environ.get("DEEPRESEARCH_DATA_DIR") or os.environ.get("OPENTALOS_DATA_DIR")
+    return Path(configured).expanduser() if configured else _REPO_ROOT / ".data"
+
+
+store = DeepResearchStore(_data_dir() / "deepresearch.db")
 
 # 懒加载：不在服务启动时构造，避免 MODEL_PROVIDER/TAVILY_API_KEY 未配置时服务直接起不来
 # （见 research.md Decision 3，和现状 apps/api ChatRuntime._client() 的取舍一致）。

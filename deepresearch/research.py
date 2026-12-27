@@ -18,7 +18,10 @@ if str(_PACKAGES_DIR) not in sys.path:
 from ai.model import ModelClient  # noqa: E402
 from websearch.client import TavilyClient  # noqa: E402
 
-from store import DeepResearchStore
+try:
+    from .store import DeepResearchStore
+except ImportError:  # 独立服务以 `--app-dir deepresearch` 启动时没有包上下文
+    from store import DeepResearchStore
 
 _MIN_TODOS = 3
 _MAX_TODOS = 5

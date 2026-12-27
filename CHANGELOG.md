@@ -21,6 +21,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and 
 - Removed the entire AgentRL module: its standalone service, GPU/capture workers, desktop supervision, scripts packaging, web routes/API client/navigation, environment configuration, tests and docs.
 - Removed the simple/advanced UI mode toggle and mode state (`ui-mode`); navigation is now unified.
 
+### Fixed
+- Desktop service supervision now includes the DeepResearch service (`:8441`), with configurable data directory, CORS, bundled package imports, and health supervision so the `/deepresearch` page works in packaged builds.
+
 ### Changed
 - Home is now a WorkBuddy-style workbench: centered greeting, scenario category tabs, large composer with local-first/model status footer, suggestion pills, and hidden breadcrumb/top bar on the home page.
 - Sidebar is unified into two clear groups — **工作台** and **控制台** (models/providers, local gateway, routing, usage/cost, eval) — with a compact dated recent-task list, hover actions, archived tasks, a local-first status card, and matching collapsed rail/breadcrumbs.

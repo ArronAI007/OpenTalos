@@ -38,6 +38,7 @@ for package in (
     "sandbox",
     "context",
     "agenteval",
+    "deepresearch",
 ):
     hiddenimports += collect_submodules(package)
 if importlib.util.find_spec("inspect_ai") is not None:

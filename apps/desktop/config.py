@@ -43,6 +43,7 @@ class DesktopConfig:
     api_port: int
     gateway_port: int
     agent_eval_port: int
+    deepresearch_port: int
     web_port: int
     host: str
     web_mode: str
@@ -79,6 +80,7 @@ class DesktopConfig:
         api_port = _read_int(source, "API_PORT", 8400)
         gateway_port = _read_int(source, "GATEWAY_PORT", 3421)
         agent_eval_port = _read_int(source, "AGENTEVAL_PORT", 8440)
+        deepresearch_port = _read_int(source, "DEEPRESEARCH_PORT", 8441)
         web_port = _read_int(source, "WEB_PORT", 3010)
         host = source.get("OPENTALOS_DESKTOP_HOST", "127.0.0.1")
 
@@ -97,6 +99,7 @@ class DesktopConfig:
                 and has_build
                 and api_port == 8400
                 and agent_eval_port == 8440
+                and deepresearch_port == 8441
             )
             else "dev"
             if requested_mode == "auto"
@@ -111,6 +114,7 @@ class DesktopConfig:
             api_port=api_port,
             gateway_port=gateway_port,
             agent_eval_port=agent_eval_port,
+            deepresearch_port=deepresearch_port,
             web_port=web_port,
             host=host,
             web_mode=web_mode,
@@ -136,6 +140,10 @@ class DesktopConfig:
     @property
     def agent_eval_url(self) -> str:
         return f"http://{self.host}:{self.agent_eval_port}"
+
+    @property
+    def deepresearch_url(self) -> str:
+        return f"http://{self.host}:{self.deepresearch_port}"
 
     @property
     def web_executable(self) -> Path:
@@ -246,6 +254,30 @@ class DesktopConfig:
             str(self.agent_eval_port),
         )
 
+    def deepresearch_command(self) -> tuple[str, ...]:
+        if self.frozen:
+            return (
+                sys.executable,
+                "--internal-service",
+                "deepresearch",
+                "--host",
+                self.host,
+                "--port",
+                str(self.deepresearch_port),
+            )
+        return (
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "main:app",
+            "--app-dir",
+            str(self.root / "deepresearch"),
+            "--host",
+            self.host,
+            "--port",
+            str(self.deepresearch_port),
+        )
+
     def api_environment(self) -> dict[str, str]:
         environment = os.environ.copy()
         pythonpath = str(self.root / "packages")
@@ -273,7 +305,7 @@ class DesktopConfig:
         environment["OPENTALOS_DATA_DIR"] = str(self.data_dir)
         environment["OPENTALOS_RESOURCE_ROOT"] = str(self.resource_root)
         environment["NEXT_PUBLIC_AGENTEVAL_URL"] = self.agent_eval_url
-        environment.setdefault("NEXT_PUBLIC_DEEPRESEARCH_URL", "http://localhost:8441")
+        environment["NEXT_PUBLIC_DEEPRESEARCH_URL"] = self.deepresearch_url
         return environment
 
     def gateway_environment(self) -> dict[str, str]:
@@ -319,6 +351,22 @@ class DesktopConfig:
         )
         return environment
 
+    def deepresearch_environment(self) -> dict[str, str]:
+        environment = os.environ.copy()
+        if not self.frozen:
+            project_path = str(self.root / "deepresearch")
+            current = environment.get("PYTHONPATH")
+            environment["PYTHONPATH"] = (
+                f"{project_path}{os.pathsep}{current}" if current else project_path
+            )
+        environment["DEEPRESEARCH_DATA_DIR"] = str(self.data_dir)
+        environment["OPENTALOS_DATA_DIR"] = str(self.data_dir)
+        environment["OPENTALOS_RESOURCE_ROOT"] = str(self.resource_root)
+        environment["CORS_ORIGINS"] = ",".join(
+            (self.web_url, f"http://localhost:{self.web_port}")
+        )
+        return environment
+
     def services(self) -> tuple[ServiceSpec, ...]:
         return (
             ServiceSpec(
@@ -345,6 +393,19 @@ class DesktopConfig:
                 cwd=self.root,
                 environment=self.agent_eval_environment(),
                 health_url=f"{self.agent_eval_url}/health",
+                expect_json=True,
+                startup_timeout=self.startup_timeout,
+            ),
+            ServiceSpec(
+                name="deepresearch",
+                command=self.deepresearch_command(),
+                cwd=(
+                    self.resource_root / "runtime" / "deepresearch"
+                    if self.frozen
+                    else self.root / "deepresearch"
+                ),
+                environment=self.deepresearch_environment(),
+                health_url=f"{self.deepresearch_url}/health",
                 expect_json=True,
                 startup_timeout=self.startup_timeout,
             ),
