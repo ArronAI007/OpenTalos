@@ -23,7 +23,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and 
 
 ### Changed
 - Home is now a WorkBuddy-style workbench: centered greeting, scenario category tabs, large composer with local-first/model status footer, suggestion pills, and hidden breadcrumb/top bar on the home page.
-- Sidebar is unified and lists all workbench, evaluation, and observability destinations in one place, with a compact dated recent-task list, hover actions, archived tasks, a local-first status card, and matching collapsed rail/breadcrumbs.
+- Sidebar is unified into two clear groups — **工作台** and **控制台** (models/providers, local gateway, routing, usage/cost, eval) — with a compact dated recent-task list, hover actions, archived tasks, a local-first status card, and matching collapsed rail/breadcrumbs.
+- Positioning converged on **Local-first AI Workbench & Control Plane**: README first screen, core feature copy, and default navigation de-emphasize MaaS/Team Edition and hide billing from the default sidebar/breadcrumb.
 - Scenario templates support one-click **直接开始**; top bar shows an automatic model-mode indicator; artifact panel supports type filters and responsive overlay on narrow screens.
 
 ## [1.0.0] - 2026-12-23

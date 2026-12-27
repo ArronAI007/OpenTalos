@@ -19,8 +19,8 @@ describe("breadcrumbForPath", () => {
 
   test("keeps other navigation labels unchanged", () => {
     expect(breadcrumbForPath("/usage", "ignored")).toEqual({
-      section: "评估与观测",
-      label: "用量",
+      section: "控制台",
+      label: "用量与成本",
     });
     expect(breadcrumbForPath("/conversations", null)).toEqual({
       section: "工作台",

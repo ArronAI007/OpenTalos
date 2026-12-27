@@ -28,8 +28,11 @@ test("collapsed rail exposes the unified navigation destinations", () => {
   expect(screen.getByRole("link", { name: "深度研究" })).toHaveAttribute("href", "/deepresearch");
   expect(screen.getByRole("link", { name: "历史会话" })).toHaveAttribute("href", "/conversations");
   expect(screen.getByRole("link", { name: "资源库" })).toHaveAttribute("href", "/resources");
+  expect(screen.getByRole("link", { name: "模型与供应商" })).toHaveAttribute("href", "/providers");
+  expect(screen.getByRole("link", { name: "本地网关" })).toHaveAttribute("href", "/gateway");
+  expect(screen.getByRole("link", { name: "路由" })).toHaveAttribute("href", "/routing");
+  expect(screen.getByRole("link", { name: "用量与成本" })).toHaveAttribute("href", "/usage");
   expect(screen.getByRole("link", { name: "评估中心" })).toHaveAttribute("href", "/eval");
-  expect(screen.getByRole("link", { name: "用量" })).toHaveAttribute("href", "/usage");
-  expect(screen.getByRole("link", { name: "计费" })).toHaveAttribute("href", "/billing");
+  expect(screen.queryByRole("link", { name: "计费" })).toBeNull();
   expect(screen.getByRole("link", { name: "设置" })).toHaveAttribute("href", "/settings");
 });

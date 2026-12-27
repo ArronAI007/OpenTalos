@@ -2,21 +2,21 @@
 
 # OpenTalos
 
-**本地优先的 AI 控制台 — 把模型、订阅账号、Agent 与评估收进一个私有工作台**
+**本地优先的 AI 工作台与控制面 — 把模型、Agent、知识库与用量统一放在本机**
 
 [English](README.en.md) · [快速开始](docs/quickstart.md) · [核心能力](#核心能力) · [社区与贡献](#社区与贡献) · [详细文档](#详细文档)
 
 </div>
 
-> 一个桌面应用与本地控制台，统一管理你的模型 Provider、API Key、订阅账号、本地 OpenAI 兼容 Gateway、外部 Agent、Skills/MCP 与评估观测；数据、密钥、会话和用量记录留在本机。
-> 不是云托管 SaaS；需要团队治理时，可按需启用自托管的租户/计费/配额/护栏等可选 Team Edition 能力。
+> 一个桌面应用与本地工作台/控制面：统一管理模型 Provider、API Key、本地 OpenAI 兼容 Gateway、Agent 任务、Skills/MCP、项目文件、本地知识库与用量观测；数据、密钥、会话和用量记录留在本机。
+> 默认体验聚焦 **工作台 + 控制台**；企业治理能力仅作为独立文档中的可选 Team Edition 扩展，不进入默认叙事。
 
 > **Demo GIF 占位**：发布前替换为真实录制的 10 秒演示（Provider 切换 + 流式对话 + 外部 Agent 会话）。
 
 ## 为什么是 OpenTalos
 
 - **一个入口管理所有模型**：Provider 预设、自定义 OpenAI/Anthropic 兼容端点、模型发现与本地路由。
-- **把订阅账号也用起来**：集中管理 Claude / ChatGPT / Copilot / Gemini 等订阅登录账号池；请遵守各厂商服务条款（合规评估见 [docs/subscription-compliance.md](docs/subscription-compliance.md)）。
+- **本地 AI 工作台**：用任务、项目文件、本地知识库、技能/MCP 与临时子 Agent 完成真实工作，并把结果导出为 Markdown / CSV / Word。
 - **统一多 Agent 工作区**：在一个界面查看 Codex、Claude Code、Pi、DSH 等本机会话，复制原生恢复命令。
 - **本地 Gateway**：暴露 OpenAI 兼容端点（`/v1/chat/completions`、`/v1/models` 等），让 IDE 和外部 Agent 直接复用平台的模型与用量统计。
 - **可扩展工具链**：Skills 市场、MCP 连接、A2A、DeepResearch、Agent 评估与纯 LLM Benchmark。
@@ -53,21 +53,20 @@ docker compose up -d --build
 | 能力 | 你可以做什么 |
 |---|---|
 | 对话与工具调用 | 多模型流式对话、推理内容、工具审批、MCP / Skill / 联网搜索 |
-| Provider 与订阅 | 统一保存 Provider、API Key、订阅账号与模型目录 |
+| 模型与 Provider | 统一保存 Provider、API Key、自定义端点与模型目录；本地 Gateway 与路由共享同一套配置 |
 | 本地 Gateway | 为外部 IDE/Agent 提供 OpenAI 兼容入口、路由与故障转移 |
 | 多 Agent 会话 | 聚合本机 Codex / Claude Code / Pi 等会话，查看历史与恢复命令 |
 | 评估与观测 | Agent 评估、LLM Benchmark、请求账本、用量、成本与 Trace |
 | 本地知识库（Local RAG） | 项目文件与任务附件自动切片索引，默认离线关键词检索；配置默认 embedding 模型后自动升级关键词 + 向量混合检索，对话中按任务/项目范围检索并附来源引用；`/knowledge` 可查看来源、重建索引与测试检索 |
 | 研究与人机协作 | DeepResearch、Skills、A2A、长程任务与会话恢复 |
-| 可选 Team Edition | 自托管租户、计费、套餐、OIDC、护栏与 Embeddings（高级模块） |
 
-与云端 MaaS、单点客户端、办公助手的定位差异见 [docs/comparison.md](docs/comparison.md)。
+OpenTalos 的定位是 **本地优先的 AI 工作台与控制面**：不追逐云端 MaaS 平台、消费级助手或内容生态；差异说明见 [docs/comparison.md](docs/comparison.md)。
 
 ## 隐私与数据边界
 
 - 本地数据目录、密钥存储、日志与 Trace 说明见 [docs/privacy.md](docs/privacy.md)；数据与密钥默认保留在本机。
 - 遥测默认关闭；任何外部上报都需显式同意并支持关闭。
-- 订阅账号池不绕过厂商认证/配额条款，公开宣传前需完成 [docs/subscription-compliance.md](docs/subscription-compliance.md) 评估。
+- 订阅账号池属于实验性可选能力，不进入默认工作台叙事，也不绕过厂商认证/配额条款；合规说明见 [docs/subscription-compliance.md](docs/subscription-compliance.md)。
 
 ## 社区与贡献
 

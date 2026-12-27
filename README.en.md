@@ -2,21 +2,21 @@
 
 # OpenTalos
 
-**Local-first AI Control Plane — manage your models, subscriptions, agents, and evals in one private workspace**
+**Local-first AI Workbench & Control Plane — bring your models, agents, knowledge, and usage together on your machine**
 
 [中文文档](README.md) · [Quickstart](#quickstart) · [Features](#features) · [Community](#community)
 
 </div>
 
-> A desktop app and local console that unifies model providers, API keys, subscription accounts, a local OpenAI-compatible gateway, and external coding agents — while keeping data, keys, sessions, and usage on your machine.
-> This is not a hosted SaaS; optional self-hosted Team Edition modules (tenants, billing, quotas, guardrails) can be enabled when a team needs governance.
+> A desktop app and local workbench/control plane that unifies model providers, API keys, a local OpenAI-compatible gateway, agent tasks, skills/MCP, project files, local knowledge, and usage observability — while keeping data, keys, sessions, and usage on your machine.
+> The default experience focuses on **Workbench + Console**; enterprise governance remains an optional Team Edition extension in separate docs, not part of the core narrative.
 
 > **Demo GIF placeholder**: replace with a real 10-second recording (provider switch + streaming chat + external agent sessions) before release.
 
 ## Why OpenTalos
 
 - **One entry for every model**: provider presets, custom OpenAI/Anthropic-compatible endpoints, model discovery, and local routing.
-- **Bring your subscriptions**: manage Claude / ChatGPT / Copilot / Gemini accounts in one pool (subject to each provider's terms; see [docs/subscription-compliance.md](docs/subscription-compliance.md)).
+- **Local AI workbench**: complete real tasks with tasks, project files, local knowledge, skills/MCP, and ephemeral subagents, then export results as Markdown / CSV / Word.
 - **One workspace for local agents**: browse and search sessions from Codex, Claude Code, Pi, and others, with one-click native resume commands.
 - **Local gateway**: expose OpenAI-compatible endpoints (`/v1/chat/completions`, `/v1/models`, ...) so IDEs and external agents reuse your models, routing, and usage accounting.
 - **Extensible toolchain**: Skills marketplace, MCP connections, A2A, DeepResearch, agent evals, and LLM benchmarks.
@@ -53,21 +53,20 @@ See [docs/quickstart.md](docs/quickstart.md) for detailed steps, Mock mode, and 
 | Capability | What you can do |
 |---|---|
 | Chat & tools | Streaming multi-model chat, reasoning, tool approvals, MCP / Skills / web search |
-| Providers & subscriptions | Keep provider presets, API keys, subscription accounts, and model catalog in one place |
+| Models & providers | Keep provider presets, API keys, custom endpoints, and model catalog in one place; local gateway and routing share the same configuration |
 | Local gateway | OpenAI-compatible endpoint for external IDEs/agents with routing and failover |
 | Multi-agent sessions | Aggregate local Codex / Claude Code / Pi sessions with history and resume commands |
 | Eval & observability | Agent evals, LLM benchmarks, request ledger, usage, cost, and traces |
 | Local knowledge base (Local RAG) | Project files and task attachments are chunked/indexed locally with offline keyword retrieval by default, upgraded to hybrid keyword + vector retrieval when a default embedding model is configured; chat retrieves within task/project scope with source citations, and `/knowledge` manages sources, rebuild, and scoped retrieval tests |
 | Research & collaboration | DeepResearch, Skills, A2A, long-running tasks, and session recovery |
-| Optional Team Edition | Self-hosted tenants, billing, plans, OIDC, guardrails, and Embeddings (advanced modules) |
 
-See [docs/comparison.md](docs/comparison.md) for positioning against cloud MaaS, single-purpose clients, office assistants, and self-hosting.
+OpenTalos is positioned as a **local-first AI workbench and control plane**: not a cloud MaaS platform, consumer assistant, or content ecosystem. See [docs/comparison.md](docs/comparison.md).
 
 ## Privacy & data boundary
 
 - Local data directories, key storage, logs, and traces are documented in [docs/privacy.md](docs/privacy.md); data and keys stay local by default.
 - Telemetry is off by default; any external reporting requires explicit opt-in and can be disabled.
-- Subscription account pooling never bypasses provider authentication or quota terms; see [docs/subscription-compliance.md](docs/subscription-compliance.md).
+- Subscription account pooling is an experimental optional capability outside the default workbench narrative and never bypasses provider authentication or quota terms; see [docs/subscription-compliance.md](docs/subscription-compliance.md).
 
 ## Community
 

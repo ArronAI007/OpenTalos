@@ -2099,6 +2099,10 @@ const EN: Record<string, string> = {
   "最近": "Recent",
   "数据、密钥与知识库保存在本机": "Data, keys and knowledge base stay on this device",
   "还没有任务。": "No tasks yet.",
+  "控制台": "Console",
+  "模型与供应商": "Models & providers",
+  "本地网关": "Local gateway",
+  "用量与成本": "Usage & cost",
 };
 
 const ATTRS = ["placeholder", "aria-label", "title"] as const;

@@ -45,12 +45,14 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
     ],
   },
   {
-    id: "observability",
-    label: "评估与观测",
+    id: "console",
+    label: "控制台",
     items: [
+      { href: "/providers", label: "模型与供应商", icon: "provider" },
+      { href: "/gateway", label: "本地网关", icon: "gateway" },
+      { href: "/routing", label: "路由", icon: "route" },
+      { href: "/usage", label: "用量与成本", icon: "usage" },
       { href: "/eval", label: "评估中心", icon: "eval" },
-      { href: "/usage", label: "用量", icon: "usage" },
-      { href: "/billing", label: "计费", icon: "usage" },
     ],
   },
 ];
@@ -109,34 +111,55 @@ export function navigationItemForPath(
   if (pathname === "/" || pathname.startsWith("/t/")) {
     return { section: "工作台", label: "新建任务" };
   }
+
+  // Exact matches win over prefix matches so /providers stays in 控制台 while
+  // /providers/import can still resolve to its dedicated 设置 entry.
   for (const group of NAVIGATION_GROUPS) {
-    const item = group.items.find(
-      (candidate) =>
-        pathname === candidate.href ||
-        pathname.startsWith(`${candidate.href}/`)
-    );
-    if (item) {
-      return {
-        section: group.label ?? "工作台",
-        label: item.label,
-      };
+    const item = group.items.find((candidate) => pathname === candidate.href);
+    if (item) return { section: group.label ?? "工作台", label: item.label };
+  }
+  for (const setting of SETTINGS_NAV_ITEMS) {
+    if (pathname === setting.href) return { section: "设置", label: setting.label };
+  }
+  for (const resource of RESOURCE_DETAIL_ITEMS) {
+    if (pathname === resource.href) return { section: "资源库", label: resource.label };
+  }
+
+  type Candidate = { href: string; section: string; label: string; setting: boolean };
+  const candidates: Candidate[] = [];
+  for (const group of NAVIGATION_GROUPS) {
+    for (const item of group.items) {
+      if (pathname.startsWith(`${item.href}/`)) {
+        candidates.push({
+          href: item.href,
+          section: group.label ?? "工作台",
+          label: item.label,
+          setting: false,
+        });
+      }
     }
   }
-  const resource = RESOURCE_DETAIL_ITEMS.find(
-    (item) =>
-      pathname === item.href || pathname.startsWith(`${item.href}/`)
-  );
-  if (resource) {
-    return { section: "资源库", label: resource.label };
+  for (const resource of RESOURCE_DETAIL_ITEMS) {
+    if (pathname.startsWith(`${resource.href}/`)) {
+      candidates.push({
+        href: resource.href,
+        section: "资源库",
+        label: resource.label,
+        setting: false,
+      });
+    }
   }
-  const setting = [...SETTINGS_NAV_ITEMS]
-    .sort((left, right) => right.href.length - left.href.length)
-    .find(
-      (item) =>
-        pathname === item.href || pathname.startsWith(`${item.href}/`)
-    );
-  if (setting) {
-    return { section: "设置", label: setting.label };
+  for (const setting of SETTINGS_NAV_ITEMS) {
+    if (pathname.startsWith(`${setting.href}/`)) {
+      candidates.push({
+        href: setting.href,
+        section: "设置",
+        label: setting.label,
+        setting: true,
+      });
+    }
   }
-  return null;
+  candidates.sort((a, b) => b.href.length - a.href.length || Number(b.setting) - Number(a.setting));
+  const match = candidates[0];
+  return match ? { section: match.section, label: match.label } : null;
 }

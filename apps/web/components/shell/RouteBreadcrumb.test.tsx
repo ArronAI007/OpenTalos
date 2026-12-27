@@ -17,6 +17,5 @@ test("renders the unified workbench breadcrumb and admin shortcuts", async () =>
   render(<RouteBreadcrumb />);
   expect(await screen.findByText("工作台")).toBeInTheDocument();
   expect(screen.getByText("新建任务")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "计费" })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "网关状态" })).toBeInTheDocument();
 });
