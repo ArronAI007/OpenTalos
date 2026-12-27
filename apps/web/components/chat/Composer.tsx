@@ -252,7 +252,11 @@ export function Composer({
             onClick={() => fileInputRef.current?.click()}
             className="mb-0.5 rounded-full p-1.5 text-text-secondary hover:bg-sidebar hover:text-text disabled:opacity-40"
           >
-            <UploadIcon width={16} height={16} />
+            {variant === "home" ? (
+              <span aria-hidden="true" className="block text-lg leading-none">＋</span>
+            ) : (
+              <UploadIcon width={16} height={16} />
+            )}
           </button>
         {agent ? (
           <span
