@@ -400,7 +400,7 @@ class DesktopConfig:
                 name="deepresearch",
                 command=self.deepresearch_command(),
                 cwd=(
-                    self.resource_root / "runtime" / "deepresearch"
+                    self.resource_root
                     if self.frozen
                     else self.root / "deepresearch"
                 ),

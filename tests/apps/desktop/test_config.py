@@ -147,6 +147,8 @@ def test_frozen_config_uses_bundled_node_and_internal_python_services(
         "--internal-service",
         "deepresearch",
     )
+    frozen_deepresearch = [s for s in config.services() if s.name == "deepresearch"][0]
+    assert frozen_deepresearch.cwd == resources
     assert config.deepresearch_environment()["DEEPRESEARCH_DATA_DIR"] == str(data)
     assert config.web_command() == (str(node), str(server))
     assert config.web_environment()["PORT"] == "3010"
