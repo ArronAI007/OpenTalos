@@ -63,7 +63,7 @@ export function SidebarRail({ onExpand, onOpenSearch, className }: SidebarRailPr
   const links: Array<{ href: string; label: string; icon: React.ReactNode }> = [
     { href: "/", label: "新建任务", icon: <MessageCircleIcon /> },
     { href: "/agents", label: "助理", icon: <TerminalIcon /> },
-    { href: "/skills", label: "专家·技能·连接器", icon: <SparklesIcon /> },
+    { href: "/experts", label: "专家·技能·连接器", icon: <SparklesIcon /> },
     { href: "/knowledge", label: "知识库", icon: <BrainIcon /> },
     { href: "/projects", label: "项目与文件", icon: <LibraryIcon /> },
     { href: "/deepresearch", label: "深度研究", icon: <TelescopeIcon /> },

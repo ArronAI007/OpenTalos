@@ -36,7 +36,7 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
     label: "工作台",
     items: [
       { href: "/agents", label: "助理", icon: "agent" },
-      { href: "/skills", label: "专家·技能·连接器", icon: "skills" },
+      { href: "/experts", label: "专家·技能·连接器", icon: "skills" },
       { href: "/knowledge", label: "知识库", icon: "memory" },
       { href: "/projects", label: "项目与文件", icon: "library" },
       { href: "/deepresearch", label: "深度研究", icon: "deepresearch" },
@@ -110,6 +110,9 @@ export function navigationItemForPath(
   }
   if (pathname === "/" || pathname.startsWith("/t/")) {
     return { section: "工作台", label: "新建任务" };
+  }
+  if (pathname === "/skills" || pathname.startsWith("/skills/")) {
+    return { section: "工作台", label: "专家·技能·连接器" };
   }
 
   // Exact matches win over prefix matches so /providers stays in 控制台 while

@@ -42,7 +42,7 @@ test("unified sidebar lists every workbench and observability destination", asyn
 
   expect(await screen.findByRole("link", { name: "新建任务" })).toHaveAttribute("href", "/");
   expect(screen.getByRole("link", { name: "助理" })).toHaveAttribute("href", "/agents");
-  expect(screen.getByRole("link", { name: "专家·技能·连接器" })).toHaveAttribute("href", "/skills");
+  expect(screen.getByRole("link", { name: "专家·技能·连接器" })).toHaveAttribute("href", "/experts");
   expect(screen.getByRole("link", { name: "知识库" })).toHaveAttribute("href", "/knowledge");
   expect(screen.getByRole("link", { name: "项目与文件" })).toHaveAttribute("href", "/projects");
   expect(screen.getByRole("link", { name: "深度研究" })).toHaveAttribute("href", "/deepresearch");

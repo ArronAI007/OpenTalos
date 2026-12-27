@@ -2103,6 +2103,9 @@ const EN: Record<string, string> = {
   "模型与供应商": "Models & providers",
   "本地网关": "Local gateway",
   "用量与成本": "Usage & cost",
+  "专家": "Experts",
+  "连接器": "Connectors",
+  "管理专属 Agent、可复用技能，以及 MCP 外部工具与数据源连接。": "Manage custom agents, reusable skills, and MCP connectors for external tools and data sources.",
 };
 
 const ATTRS = ["placeholder", "aria-label", "title"] as const;

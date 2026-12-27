@@ -26,6 +26,10 @@ describe("breadcrumbForPath", () => {
       section: "工作台",
       label: "历史会话",
     });
+    expect(breadcrumbForPath("/experts", null)).toEqual({
+      section: "工作台",
+      label: "专家·技能·连接器",
+    });
     expect(breadcrumbForPath("/skills/date", null)).toEqual({
       section: "工作台",
       label: "专家·技能·连接器",
