@@ -1,6 +1,6 @@
-"""DeepResearch 独立服务入口：FastAPI app + 5 个业务路由 + /health。镜像 agentrl/main.py
-的组织方式——不依赖本仓库其他 apps/* 的代码，模型/搜索能力通过 research.py 的 sys.path 注入
-复用 packages/ai、packages/websearch（见 research.md Decision 1）。"""
+"""DeepResearch 独立服务入口：FastAPI app + 5 个业务路由 + /health。不依赖本仓库其他
+apps/* 的代码，模型/搜索能力通过 research.py 的 sys.path 注入复用 packages/ai、
+packages/websearch（见 research.md Decision 1）。"""
 import asyncio
 import json
 import os

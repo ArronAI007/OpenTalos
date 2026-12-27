@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 
 import {
-  AGENTRL_NAV_ITEMS,
   NAVIGATION_GROUPS,
   isNavigationItemActive,
   navigationItemForPath,
@@ -23,7 +22,6 @@ describe("Magpie navigation", () => {
       "知识库",
       "资源库",
       "DeepResearch",
-      "AgentRL",
       "评估中心",
       "用量",
       "计费",
@@ -42,22 +40,6 @@ describe("Magpie navigation", () => {
   });
 
   test("resolves breadcrumb metadata for nested paths", () => {
-    expect(AGENTRL_NAV_ITEMS.map((item) => item.label)).toEqual([
-      "总览",
-      "轨迹接入",
-      "数据集与奖励",
-      "训练任务",
-      "评估与发布",
-      "运行环境",
-    ]);
-    expect(navigationItemForPath("/agentrl/evals")).toEqual({
-      section: "工作台",
-      label: "评估与发布",
-    });
-    expect(isNavigationItemActive("/eval", "/eval?scope=agentrl")).toBe(true);
-    expect(isNavigationItemActive("/agentrl", "/eval?scope=agentrl")).toBe(
-      false
-    );
     expect(navigationItemForPath("/eval")).toEqual({
       section: "工作台",
       label: "评估中心",
@@ -65,10 +47,6 @@ describe("Magpie navigation", () => {
     expect(navigationItemForPath("/billing")).toEqual({
       section: "观测",
       label: "计费",
-    });
-    expect(navigationItemForPath("/agentrl/capture")).toEqual({
-      section: "工作台",
-      label: "轨迹接入",
     });
     expect(navigationItemForPath("/routing-groups/demo")).toEqual({
       section: "设置",

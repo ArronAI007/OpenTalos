@@ -1,8 +1,8 @@
 # OpenTalos Agent Evaluation MVP
 
 This directory is the first slice of OpenTalos' evaluation service. It is
-intentionally independent from `packages/*` and `apps/api`, mirroring the
-process boundary already used by `agentrl/`.
+intentionally independent from `packages/*` and `apps/api`, using the same
+separate-service process boundary as the rest of OpenTalos.
 
 ## What this PR implements
 

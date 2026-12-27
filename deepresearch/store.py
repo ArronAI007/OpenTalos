@@ -1,4 +1,4 @@
-"""DeepResearch 研究任务的独立 SQLite 仓储——不依赖本仓库任何其他包，风格参照 agentrl/store.py。"""
+"""DeepResearch 研究任务的独立 SQLite 仓储——不依赖本仓库任何其他包。"""
 import datetime
 import json
 import sqlite3

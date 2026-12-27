@@ -123,7 +123,7 @@ Magpie parity 基线结果:
 3. 不能通过删除能力、扩大“兼容路径”定义或降低验收标准来达成完成率。
 4. 上游功能升级必须产生新的 baseline id、commit、差异报告和影响评估。
 5. 每个里程碑都要运行 OpenTalos 全量回归，确认现有聊天、SSE、Skills、MCP、Memory、
-   DeepResearch、AgentRL 和 A2A 不退化。
+   DeepResearch 和 A2A 不退化。
 
 ## M0 完成条件
 

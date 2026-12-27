@@ -167,15 +167,6 @@ type, so it still shows several agent types side by side.)
   are graded deterministically (option letter / final number / official test script); one
   model is the application's configured model and custom OpenAI-compatible or Anthropic
   endpoints can be added per run.
-- **AgentRL** (`/agentrl`) — a lightweight control plane for capturing real Harness episodes,
-  freezing token-aligned datasets, dispatching jobs to interchangeable verl/AReaL workers,
-  running regression gates, and publishing signed immutable artifacts. Agent Lightning
-  supports native RolloutHooks as well as a transparent OpenAI-compatible capture proxy; rLLM
-  uses its native AgentFlow/Episode types. The included verl/AReaL workers accept real GPU
-  commands or an explicitly marked simulation mode.
-  The legacy local SFT→GRPO demo remains available through the optional `local-demo` extra.
-  AgentRL has its own service, SQLite indexes and immutable dataset files; GPU dependencies do
-  not ship in the desktop bundle.
 - **DeepResearch** (`/deepresearch`) — give it a topic, it plans 3-5 sub-tasks, researches each
   one concurrently (reusing the same Tavily search integration as the chat agents), and
   synthesizes a cited markdown report. The research itself runs as a background task
@@ -243,7 +234,6 @@ flowchart TB
     SKILL[skill]
     API["apps/api :8400"]
     WEB["apps/web :3010"]
-    AGENTRL["agentrl :8420"]
     A2A["a2apeer :8430"]
 
     TOOL --> AGENTS
@@ -258,7 +248,6 @@ flowchart TB
     SKILL --> API
     API --> WEB
 
-    AGENTRL -. "no import relationship, called over HTTP" .-> WEB
     A2A -. "no import relationship, called over HTTP" .-> API
 ```
 
@@ -267,8 +256,8 @@ everything actually gets wired together: it constructs the real `WorkingMemory`/
 `RunRecorder`/`metrics`/`TokenBudget`/`OutputTrimmer` instances and injects them into `core.Agent`
 via the `typing.Protocol`s it declares (`HistoryStore`, `ToolExecutor`, `TraceRecorder`,
 `MetricsSink`, `TokenEstimator`, `OutputTrimmerLike`, `SteerQueue`) — no inheritance required,
-just a matching shape. `agentrl` and `a2apeer` are solid boxes with dotted arrows: real services
-with their own process/port, reached over HTTP rather than imported.
+just a matching shape. `a2apeer` is a solid box with a dotted arrow: a real service
+with its own process/port, reached over HTTP rather than imported.
 
 And `apps/` is what you actually run:
 
@@ -277,15 +266,9 @@ And `apps/` is what you actually run:
 | `apps/api` | FastAPI chat API: `config`/`tasks`/`messages`/`agents` REST endpoints (`agents/generate` builds a custom agent from one sentence) plus SSE streaming replies, with SQLite persistence (`.data/chat.db`) for tasks, messages and custom agents. This is the sole backend for the web frontend `apps/web`. |
 | `apps/web` | Next.js frontend: two-pane shell with a sidebar (new task / Agent / skills / task history), a top bar with the model name, an Agent page for generating custom agents, and a streaming chat view driven by the API's SSE replies. |
 
-`agentrl/` is a separate top-level project, not part of `apps/`: its own `pyproject.toml`,
-FastAPI control plane (`:8420`), SQLite store, and optional capture/GPU workers. Its default
-dependencies are lightweight; the legacy torch/TRL demo remains behind the `local-demo` extra.
-No import relationship with `packages/*` or `apps/api` — the web frontend talks to it directly.
-
-`packages/a2apeer` is a different kind of exception from `agentrl/`: it's a genuinely
-independent always-on service (own port, managed by `scripts/start.sh`) but — unlike
-`agentrl/` — it shares the root `pyproject.toml`/dependencies rather than needing its own,
-since its dependencies (`a2a-sdk` and friends) don't conflict with anything already here.
+`packages/a2apeer` is a genuinely independent always-on service (own port, managed by
+`scripts/start.sh`) that shares the root `pyproject.toml`/dependencies, since its
+dependencies (`a2a-sdk` and friends) don't conflict with anything already here.
 
 ## Repository Layout
 
@@ -293,9 +276,8 @@ since its dependencies (`a2a-sdk` and friends) don't conflict with anything alre
 opentalos/
 ├── packages/         # core, tool, context, observability, skill, agents
 ├── apps/             # api (FastAPI), web (Next.js)
-├── agentrl/          # independent SFT→GRPO training service, own pyproject.toml/venv
 ├── skills/           # skill content as filesystem directories (SKILL.md + scripts), read in-process
-├── tests/            # pytest, mirrors packages/ and apps/ (agentrl has its own tests/)
+├── tests/            # pytest, mirrors packages/ and apps/
 └── scripts/          # start.sh
 ```
 
@@ -311,16 +293,11 @@ cp .env.example .env   # fill in MODEL_PROVIDER/MODEL_API_KEY/MODEL_NAME, or lea
 
 uv run pytest tests/
 
-./scripts/start.sh   # chat API (:8400) + agentrl (:8420) + a2apeer (:8430) + web (:3010)
+./scripts/start.sh   # chat API (:8400) + a2apeer (:8430) + web (:3010)
                      # all of them spawn in the background, logs go to .data/logs/,
                      # and the terminal is handed back once everything is healthy
                      # (skills are read from ./skills in-process — no skill service)
 ```
-
-`start.sh` also syncs and starts `agentrl/`, a separate uv project with a lightweight control
-plane. It is best-effort and platform-restricted — see
-[Platform & environment notes](#platform--environment-notes) for the requirements and the
-`SKIP_AGENTRL` / `AUTO_SYNC_AGENTRL` knobs.
 
 Then open http://localhost:3010. A service already answering `{"status":"ok"}` on its port
 (or, for the web frontend, already serving its homepage) is reused rather than restarted —
@@ -351,7 +328,6 @@ environment-dependent. This is what can bite you per platform.
 | chat API (`:8400`), a2apeer (`:8430`) | Python ≥3.12, `uv` | Cross-platform. |
 | web (`:3010`) | Node.js ≥20.9, `pnpm` | Next.js 16 requires Node ≥20.9.0 (its `engines`). |
 | skills | — | Read from `./skills` **in-process**; no service and no extra runtime. The scripts the agent runs through the `bash` tool still need their own interpreter on `PATH` (e.g. `python3`, `node`). |
-| agentrl (`:8420`) | Python ≥3.12 + `uv` | The control plane is lightweight; GPU workers are separate. |
 
 ### Python / `uv`
 
@@ -369,38 +345,10 @@ environment-dependent. This is what can bite you per platform.
 - `start.sh` runs `pnpm install` on first start when `apps/web/node_modules/.bin/next` is
   missing/incomplete.
 
-### AgentRL workers
-
-The AgentRL control plane only installs FastAPI, Pydantic and Uvicorn, so it also runs on an
-Intel Mac. Harness and training workers are separate services:
-
-- The Agent Lightning adapter ships an OpenAI-compatible transparent capture proxy
-  (`agentrl/capture_proxy.py`). Install its extra with
-  `uv sync --directory agentrl --extra capture-proxy`.
-- Native Agent Lightning v1 RolloutHooks and rLLM AgentFlow bridges are in
-  `agentrl/integrations/`.
-- `AGENTRL_CAPTURE_PROXY_URL` lets the generated capture manifest display the proxy's
-  OpenAI base URL and finish endpoint.
-- `AGENTRL_VERL_WORKER_URL` selects a remote verl worker.
-- `AGENTRL_AREAL_WORKER_URL` selects a remote AReaL worker.
-- `AGENTRL_EVAL_WORKER_URL` enables before/after evaluation and artifact release.
-- `AGENTRL_AREAL_CONFIG` uses the shipped AReaL canonical-dataset entrypoint; alternatively
-  `AGENTRL_AREAL_COMMAND` launches an existing AReaL experiment.
-- Model publication supports a signed local content-addressed registry and Hugging Face model
-  repositories. Regression gates block approval or publication when configured quality limits
-  fail. See [`agentrl/RELEASES.md`](agentrl/RELEASES.md).
-- Optional bearer tokens use `AGENTRL_VERL_WORKER_TOKEN` and `AGENTRL_AREAL_WORKER_TOKEN`.
-- The included `workers.verl_worker` and `workers.eval_worker` skeletons validate the immutable
-  dataset, launch a configured GPU/evaluation command, and explicitly mark local simulation
-  output as simulated.
-- The remote HTTP contract is documented in `agentrl/WORKERS.md`.
-- Install `uv sync --directory agentrl --extra local-demo` only when the legacy local
-  torch/TRL demonstration is required.
-
 ### Ports, network, tools
 
-- Default ports `3010` / `8400` / `8420` / `8430` are overridable with `WEB_PORT` / `API_PORT`
-  / `AGENTRL_PORT` / `A2APEER_PORT`.
+- Default ports `3010` / `8400` / `8430` are overridable with `WEB_PORT` / `API_PORT`
+  / `A2APEER_PORT`.
 - `start.sh` requires `curl`. It uses `lsof` for port-based cleanup on `stop`; without `lsof`
   it falls back to the recorded pids only (a warning is printed).
 - Docker is **not** required to start anything. It matters only if you drive the library

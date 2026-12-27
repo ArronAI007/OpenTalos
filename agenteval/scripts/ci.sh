@@ -30,8 +30,6 @@ run_nightly_checks() {
     tests/apps/desktop/test_config.py \
     tests/apps/desktop/test_supervisor.py \
     tests/apps/desktop/test_controller.py
-  agentrl/.venv/bin/python -m pytest -p no:capture -q \
-    --rootdir agentrl agentrl/tests
   apps/web/node_modules/.bin/tsc --noEmit -p apps/web/tsconfig.json
   .venv/bin/python scripts/check_i18n_coverage.py
 }

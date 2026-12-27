@@ -4,7 +4,6 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
-import { AgentRLWorkspace } from "@/components/agentrl/AgentRLWorkspace";
 import {
   AGENTEVAL_URL,
   createAgentEvalBenchmarkRuns,
@@ -317,16 +316,6 @@ function Metric({
 
 function EvalScope() {
   const view = resolveEvalView(useSearchParams().get("scope"));
-  if (view === "agentrl") {
-    return (
-      <div>
-        <div className="px-6 pt-6">
-          <EvalTabs active="agent" />
-        </div>
-        <AgentRLWorkspace section="evals" />
-      </div>
-    );
-  }
   if (view === "llm") {
     return <LlmEvaluationCenter />;
   }

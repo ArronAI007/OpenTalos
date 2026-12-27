@@ -17,6 +17,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and 
 - Optional hybrid local RAG: when a default embedding model is configured, knowledge chunks/queries use embeddings combined with lexical scores, falling back to offline keyword retrieval when embeddings are unavailable.
 - Docker build accepts optional `UV_DEFAULT_INDEX` / `NPM_REGISTRY` build args for mirror-friendly builds; docs updated with local knowledge base and hybrid retrieval details.
 
+### Removed
+- Removed the entire AgentRL module: its standalone service, GPU/capture workers, desktop supervision, scripts packaging, web routes/API client/navigation, environment configuration, tests and docs.
+
 ### Changed
 - Sidebar defaults to a simplified workbench mode; full developer/admin navigation is available via the **高级模式** toggle; collapsed rail, breadcrumbs and bilingual labels follow the same mode.
 - Scenario templates support one-click **直接开始**; top bar shows an automatic model-mode indicator; artifact panel supports type filters and responsive overlay on narrow screens.

@@ -21,7 +21,7 @@ const ROUTES = [
   "/", "/settings", "/usage", "/resources", "/providers", "/routing",
   "/routing-groups", "/agents", "/memory", "/mcp", "/skills", "/eval",
   "/subscriptions", "/conversations", "/gateway", "/security",
-  "/privacy", "/plugins", "/deepresearch", "/agentrl", "/quick",
+  "/privacy", "/plugins", "/deepresearch", "/quick",
 ];
 
 async function settings(patch) {

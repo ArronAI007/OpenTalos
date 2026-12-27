@@ -14,7 +14,6 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { useLocalizedDom } from "@/lib/use-localized-dom";
 import {
   ActivityIcon,
-  BeakerIcon,
   BrainIcon,
   ChartBarIcon,
   ChevronDownIcon,
@@ -36,7 +35,6 @@ import {
   XIcon,
 } from "@/components/ui/icons";
 import {
-  AGENTRL_NAV_ITEMS,
   NAVIGATION_GROUPS,
   isNavigationItemActive,
   SETTINGS_NAV_ITEMS,
@@ -73,7 +71,6 @@ const ICONS: Record<NavigationIcon, ComponentType<SVGProps<SVGSVGElement>>> = {
   memory: BrainIcon,
   runs: ActivityIcon,
   eval: ChartBarIcon,
-  agentrl: BeakerIcon,
   deepresearch: TelescopeIcon,
   security: ShieldIcon,
   provider: KeyIcon,
@@ -97,7 +94,6 @@ export function Sidebar({
   const [language, setLanguage] = useState<"zh" | "en">("zh");
   const [version, setVersion] = useState<string | null>(null);
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
-  const [agentRLOpen, setAgentRLOpen] = useState(false);
   const [agentsOpen, setAgentsOpen] = useState(true);
   const [uiMode, setUiMode] = useState<UiMode>("simple");
   const navRef = useRef<HTMLElement | null>(null);
@@ -117,7 +113,6 @@ export function Sidebar({
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setWorkbenchOpen(localStorage.getItem("opentalos.sidebarWorkbench") === "1");
-    setAgentRLOpen(localStorage.getItem("opentalos.sidebarAgentRL") === "1");
     setAgentsOpen(localStorage.getItem("opentalos.sidebarAgents") !== "0");
     setUiMode(readUiMode());
   }, []);
@@ -173,10 +168,6 @@ export function Sidebar({
   const workbenchItems = [...(workbench?.items ?? []), ...usageItems];
   const workbenchActive =
     workbenchItems.some((item) => isNavigationItemActive(pathname, item.href));
-  const agentRLActive = AGENTRL_NAV_ITEMS.some((item) =>
-    isNavigationItemActive(pathname, item.href)
-  );
-  const showAgentRL = agentRLOpen || agentRLActive;
   const showWorkbench = workbenchOpen;
   const agentsActive = useRest.some((item) => isNavigationItemActive(pathname, item.href));
   const showAgents = agentsOpen;
@@ -221,12 +212,6 @@ export function Sidebar({
     localStorage.setItem("opentalos.sidebarWorkbench", next ? "1" : "0");
   };
 
-  const toggleAgentRL = () => {
-    const next = !agentRLOpen;
-    setAgentRLOpen(next);
-    localStorage.setItem("opentalos.sidebarAgentRL", next ? "1" : "0");
-  };
-
   const toggleAgents = () => {
     const next = !agentsOpen;
     setAgentsOpen(next);
@@ -235,10 +220,7 @@ export function Sidebar({
 
   const renderNavItem = (item: NonNullable<typeof newChat>) => {
     const Icon = ICONS[item.icon];
-    const active =
-      item.href === "/agentrl"
-        ? pathname === "/agentrl"
-        : isNavigationItemActive(pathname, item.href);
+    const active = isNavigationItemActive(pathname, item.href);
     return (
       <Link
         key={item.href}
@@ -373,41 +355,7 @@ export function Sidebar({
                   id="sidebar-workbench"
                   className="ml-3 space-y-0.5 border-l border-border/70 pb-1 pl-1"
                 >
-                  {workbenchItems.map((item) =>
-                    item.href === "/agentrl" ? (
-                      <div key="agentrl-group">
-                        <button
-                          type="button"
-                          onClick={toggleAgentRL}
-                          aria-expanded={showAgentRL}
-                          aria-controls="sidebar-agentrl"
-                          className={`flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs font-medium ${
-                            agentRLActive
-                              ? "text-text"
-                              : "text-text-secondary"
-                          } hover:bg-surface`}
-                        >
-                          {showAgentRL ? (
-                            <ChevronDownIcon width={13} height={13} />
-                          ) : (
-                            <ChevronRightIcon width={13} height={13} />
-                          )}
-                          <BeakerIcon width={14} height={14} />
-                          AgentRL
-                        </button>
-                        {showAgentRL && (
-                          <div
-                            id="sidebar-agentrl"
-                            className="ml-3 space-y-0.5 border-l border-border/70 pb-1 pl-1"
-                          >
-                            {AGENTRL_NAV_ITEMS.map(renderNavItem)}
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      renderNavItem(item)
-                    )
-                  )}
+                  {workbenchItems.map(renderNavItem)}
                 </div>
               )}
             </div>

@@ -27,25 +27,11 @@ def test_default_config_builds_loopback_services(tmp_path: Path) -> None:
     assert config.api_url == "http://127.0.0.1:8400"
     assert config.gateway_url == "http://127.0.0.1:3421"
     assert config.agent_eval_url == "http://127.0.0.1:8440"
-    assert config.agentrl_url == "http://127.0.0.1:8420"
     assert config.web_url == "http://127.0.0.1:3010"
     assert config.web_mode == "start"
     assert config.api_command()[-2:] == ("--port", "8400")
     assert config.gateway_command()[-2:] == ("--port", "3421")
     assert config.agent_eval_command()[-2:] == ("--port", "8440")
-    assert config.agentrl_command()[-2:] == ("--port", "8420")
-    assert config.agentrl_capture_proxy_url == "http://127.0.0.1:8423"
-    assert config.agentrl_verl_worker_url == "http://127.0.0.1:8421"
-    assert config.agentrl_eval_worker_url == "http://127.0.0.1:8424"
-    assert config.agentrl_capture_proxy_command()[-2:] == ("-m", "capture_proxy")
-    assert config.agentrl_verl_worker_command()[-2:] == (
-        "-m",
-        "workers.verl_worker",
-    )
-    assert config.agentrl_eval_worker_command()[-2:] == (
-        "-m",
-        "workers.eval_worker",
-    )
     assert config.web_command()[-5:] == ("start", "-H", "127.0.0.1", "-p", "3010")
 
     api_env = config.api_environment()
@@ -55,25 +41,6 @@ def test_default_config_builds_loopback_services(tmp_path: Path) -> None:
     web_env = config.web_environment()
     assert web_env["NEXT_PUBLIC_API_URL"] == config.api_url
     assert web_env["NEXT_PUBLIC_AGENTEVAL_URL"] == config.agent_eval_url
-    assert web_env["NEXT_PUBLIC_AGENTRL_URL"] == config.agentrl_url
-    agentrl_env = config.agentrl_environment()
-    assert agentrl_env["AGENTRL_DATA_DIR"] == str(tmp_path / ".data" / "agentrl")
-    assert agentrl_env["OPENTALOS_BASE_URL"] == config.api_url
-    assert agentrl_env["CORS_ORIGINS"] == "http://127.0.0.1:3010,http://localhost:3010"
-    assert agentrl_env["AGENTRL_VERL_WORKER_URL"] == config.agentrl_verl_worker_url
-    assert agentrl_env["AGENTRL_EVAL_WORKER_URL"] == config.agentrl_eval_worker_url
-    assert (
-        agentrl_env["AGENTRL_CAPTURE_PROXY_URL"]
-        == config.agentrl_capture_proxy_url
-    )
-    capture_env = config.agentrl_capture_proxy_environment()
-    assert capture_env["AGENTRL_DYNAMIC_CAPTURE"] == "1"
-    assert capture_env["AGENTRL_TOKENIZER_URL"] == "local"
-    verl_env = config.agentrl_verl_worker_environment()
-    assert "local_demo.py" in verl_env["AGENTRL_VERL_COMMAND"]
-    assert verl_env["AGENTRL_VERL_ALLOW_SIMULATION"] == "1"
-    eval_env = config.agentrl_eval_worker_environment()
-    assert "local_demo.py" in eval_env["AGENTRL_EVAL_COMMAND"]
     agent_eval_env = config.agent_eval_environment()
     assert agent_eval_env["OPENTALOS_BASE_URL"] == config.api_url
     assert str(tmp_path / "agenteval") in agent_eval_env["PYTHONPATH"].split(":")
@@ -102,17 +69,6 @@ def test_custom_agent_eval_port_forces_dev_mode_for_baked_next_build(
     assert config.web_mode == "dev"
 
 
-def test_custom_agentrl_port_forces_dev_mode_for_baked_next_build(
-    tmp_path: Path,
-) -> None:
-    _write_next(tmp_path)
-    _write_build(tmp_path)
-    config = DesktopConfig.from_env(root=tmp_path, env={"AGENTRL_PORT": "18420"})
-
-    assert config.agentrl_url == "http://127.0.0.1:18420"
-    assert config.web_mode == "dev"
-
-
 def test_explicit_web_mode_is_honored(tmp_path: Path) -> None:
     _write_next(tmp_path)
     _write_build(tmp_path)
@@ -123,7 +79,7 @@ def test_explicit_web_mode_is_honored(tmp_path: Path) -> None:
     )
 
     assert config.web_mode == "dev"
-    assert config.services()[7].command[1] == "dev"
+    assert config.services()[3].command[1] == "dev"
 
 
 def test_config_requires_installed_next_executable(tmp_path: Path) -> None:
@@ -168,31 +124,6 @@ def test_frozen_config_uses_bundled_node_and_internal_python_services(
         "--internal-service",
         "agenteval",
     )
-    assert config.agentrl_command()[:3] == (
-        sys.executable,
-        "--internal-service",
-        "agentrl",
-    )
-    assert config.agentrl_capture_proxy_command()[:3] == (
-        sys.executable,
-        "--internal-service",
-        "agentrl-capture-proxy",
-    )
-    assert config.agentrl_verl_worker_command()[:3] == (
-        sys.executable,
-        "--internal-service",
-        "agentrl-verl-worker",
-    )
-    assert config.agentrl_eval_worker_command()[:3] == (
-        sys.executable,
-        "--internal-service",
-        "agentrl-eval-worker",
-    )
-    assert "--internal-python-script" in config.agentrl_verl_worker_environment()[
-        "AGENTRL_VERL_COMMAND"
-    ]
-    assert config.web_environment()["NEXT_PUBLIC_AGENTRL_URL"] == config.agentrl_url
-    assert config.agentrl_environment()["AGENTRL_DATA_DIR"] == str(data / "agentrl")
     assert config.web_command() == (str(node), str(server))
     assert config.web_environment()["PORT"] == "3010"
     assert config.web_environment()["NEXT_PUBLIC_AGENTEVAL_URL"] == config.agent_eval_url

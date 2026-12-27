@@ -3,7 +3,7 @@
 import Link from "next/link";
 
 export type EvalTabKey = "agent" | "llm";
-export type EvalView = "llm" | "agent" | "agentrl" | "custom" | "advanced";
+export type EvalView = "llm" | "agent" | "custom" | "advanced";
 
 const TABS: Array<{ key: EvalTabKey; href: string; label: string }> = [
   { key: "llm", href: "/eval", label: "大模型评估" },
@@ -12,7 +12,6 @@ const TABS: Array<{ key: EvalTabKey; href: string; label: string }> = [
 
 /** /eval defaults to 大模型评估; ?scope=agent selects Agent 评估. */
 export function resolveEvalView(scope: string | null): EvalView {
-  if (scope === "agentrl") return "agentrl";
   if (scope === "custom") return "custom";
   if (scope === "advanced") return "advanced";
   if (scope === "agent") return "agent";

@@ -17,10 +17,6 @@ def _run_internal_service(args: list[str]) -> int:
         choices=(
             "api",
             "gateway",
-            "agentrl",
-            "agentrl-capture-proxy",
-            "agentrl-verl-worker",
-            "agentrl-eval-worker",
             "agenteval",
         ),
     )
@@ -34,29 +30,11 @@ def _run_internal_service(args: list[str]) -> int:
         service_dir = resource_root() / "apps" / service
         if str(service_dir) not in sys.path:
             sys.path.insert(0, str(service_dir))
-    if service.startswith("agentrl"):
-        service_dir = resource_root() / "runtime" / "agentrl"
-        if not service_dir.is_dir():
-            service_dir = resource_root() / "agentrl"
-        if str(service_dir) not in sys.path:
-            sys.path.insert(0, str(service_dir))
 
     if service == "api":
         app = importlib.import_module("apps.api.main").app
     elif service == "gateway":
         app = importlib.import_module("apps.gateway.main").app
-    elif service == "agentrl":
-        app = importlib.import_module("main").app
-    elif service == "agentrl-capture-proxy":
-        app = importlib.import_module("capture_proxy").create_app()
-    elif service == "agentrl-verl-worker":
-        from workers.verl_worker import WorkerConfig, create_app
-
-        app = create_app(config=WorkerConfig.from_env("verl"))
-    elif service == "agentrl-eval-worker":
-        from workers.eval_worker import EvalWorkerConfig, create_app
-
-        app = create_app(config=EvalWorkerConfig.from_env())
     else:
         app = importlib.import_module("agenteval.service").app
 
@@ -69,10 +47,9 @@ def _run_internal_service(args: list[str]) -> int:
     return 0
 
 
-# Isolated candidate-code execution for HumanEval grading and bundled local
-# AgentRL demo workers in packaged builds. Keep these branches before the
-# heavyweight desktop imports so each subprocess starts quickly and never
-# touches the GUI or service state.
+# Isolated candidate-code execution for HumanEval grading in packaged builds.
+# Keep these branches before the heavyweight desktop imports so each subprocess
+# starts quickly and never touches the GUI or service state.
 if len(sys.argv) >= 3 and sys.argv[1] == "--internal-python-script":
     import runpy
     from pathlib import Path

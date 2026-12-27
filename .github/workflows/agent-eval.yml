@@ -72,7 +72,6 @@ jobs:
           cache-dependency-path: apps/web/pnpm-lock.yaml
       - run: uv sync
       - run: uv sync --directory agenteval --extra inspect
-      - run: uv sync --directory agentrl
       - run: pnpm -C apps/web install --frozen-lockfile
       - run: bash agenteval/scripts/ci.sh nightly
 

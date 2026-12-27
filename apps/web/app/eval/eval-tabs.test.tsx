@@ -12,7 +12,6 @@ describe("evaluation center tabs", () => {
     expect(resolveEvalView("agent")).toBe("agent");
     // Legacy links keep resolving.
     expect(resolveEvalView("custom")).toBe("custom");
-    expect(resolveEvalView("agentrl")).toBe("agentrl");
     expect(resolveEvalView("advanced")).toBe("advanced");
   });
 
