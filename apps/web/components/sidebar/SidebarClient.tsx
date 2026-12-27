@@ -7,6 +7,8 @@ import { createProject, deleteTask, listProjects, listTasks, updateTask, type Pr
 import { copyText } from "@/lib/clipboard";
 import { isNavigationItemActive } from "@/lib/navigation";
 import { partitionTasks, visibleUngrouped } from "@/lib/task-projects";
+import { formatTaskTime } from "@/lib/task-groups";
+import { sortTasks } from "@/lib/task-sort";
 import { TASK_TITLE_UPDATED_EVENT, type TaskTitleUpdatedDetail } from "@/lib/task-events";
 import { requestTaskSearch } from "@/lib/task-search-events";
 import {
@@ -150,7 +152,7 @@ function ConfirmDeleteTaskDialog({
   );
 }
 
-export function TaskList() {
+export function TaskList({ simple = false }: { simple?: boolean } = {}) {
   const tasks = useTasks() ?? [];
   const [projects, setProjects] = useState<Project[]>([]);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -342,6 +344,77 @@ export function TaskList() {
   const recentActive = pathname.startsWith("/t/");
   const showRecent = recentOpen || recentActive;
 
+  const renderSimpleTaskRow = (task: Task) => {
+    const active = pathname === `/t/${task.id}`;
+    return (
+      <li key={task.id} className="group relative" data-task-row={task.id}>
+        <Link
+          href={`/t/${task.id}`}
+          className={`flex items-center justify-between gap-2 rounded-lg py-2 pl-3 pr-3 text-[13px] hover:bg-surface ${
+            active ? "bg-surface font-medium" : ""
+          }`}
+        >
+          <span className="truncate" data-no-i18n={task.title ? true : undefined}>
+            {task.title || "（未命名任务）"}
+          </span>
+          <span className="shrink-0 text-[11px] text-text-secondary group-hover:hidden">
+            {formatTaskTime(new Date(task.updated_at), new Date())}
+          </span>
+        </Link>
+        <button
+          type="button"
+          aria-label="更多选项"
+          aria-haspopup="menu"
+          aria-expanded={openMenuId === task.id}
+          onClick={() => setOpenMenuId(openMenuId === task.id ? null : task.id)}
+          className="absolute right-2 top-1.5 hidden rounded px-1.5 text-text-secondary hover:bg-sidebar hover:text-text group-hover:block group-focus-within:block focus-visible:block"
+        >
+          ⋯
+        </button>
+        {openMenuId === task.id && (
+          <TaskListMenu
+            task={task}
+            projects={projects}
+            onShare={() => copyText(`${window.location.origin}/t/${task.id}`)}
+            onClose={() => setOpenMenuId(null)}
+            onRename={() => {
+              setOpenMenuId(null);
+              startEdit(task);
+            }}
+            onOpenInNewTab={() => {
+              window.open(`/t/${task.id}`, "_blank", "noopener,noreferrer");
+              setOpenMenuId(null);
+            }}
+            onTogglePin={() => {
+              setOpenMenuId(null);
+              void handleToggleFlag(task, "pinned");
+            }}
+            onToggleStar={() => {
+              setOpenMenuId(null);
+              void handleToggleFlag(task, "starred");
+            }}
+            onMoveToProject={(projectId) => {
+              setOpenMenuId(null);
+              void handleMoveToProject(task, projectId);
+            }}
+            onCreateProjectAndMove={(name) => {
+              setOpenMenuId(null);
+              void handleCreateProjectAndMove(task, name);
+            }}
+            onArchive={() => {
+              setOpenMenuId(null);
+              void handleArchive(task);
+            }}
+            onDelete={() => {
+              setOpenMenuId(null);
+              setPendingDelete({ task, archived: false });
+            }}
+          />
+        )}
+      </li>
+    );
+  };
+
   const toggleRecent = () => {
     const next = !recentOpen;
     setRecentOpen(next);
@@ -459,7 +532,10 @@ export function TaskList() {
   };
 
   return (
-    <section aria-label="任务历史" className="flex min-h-0 flex-1 flex-col border-t border-border pt-2">
+    <section
+      aria-label="任务历史"
+      className={`flex min-h-0 flex-1 flex-col pt-2 ${simple ? "border-t border-border/60" : "border-t border-border"}`}
+    >
       <div className="flex shrink-0 items-center justify-between px-3 py-2">
         <button
           type="button"
@@ -469,40 +545,50 @@ export function TaskList() {
         >
           {showRecent ? <ChevronDownIcon width={13} height={13} /> : <ChevronRightIcon width={13} height={13} />}
           <ClockIcon width={14} height={14} />
-          最近对话
+          {simple ? "最近" : "最近对话"}
         </button>
-        <button
-          type="button"
-          onClick={requestTaskSearch}
-          className="rounded px-2 py-1 text-xs text-text-secondary hover:bg-surface hover:text-text"
-        >
-          搜索全部
-        </button>
+        {!simple && (
+          <button
+            type="button"
+            onClick={requestTaskSearch}
+            className="rounded px-2 py-1 text-xs text-text-secondary hover:bg-surface hover:text-text"
+          >
+            搜索全部
+          </button>
+        )}
       </div>
       {showRecent && (
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {visible.length === 0 && projects.length === 0 && (
-          <p className="px-3 py-2 text-xs text-text-secondary">还没有对话。</p>
-        )}
-        <ul>
-          {visible.map(renderTaskRow)}
-        </ul>
-        {showProjects && projects.map((project) => (
-          <ProjectFolder
-            key={project.id}
-            project={project}
-            tasks={byProject.get(project.id) ?? []}
-            renderTask={renderTaskRow}
-          />
-        ))}
-        <ArchivedSection
-          expanded={archOpen}
-          tasks={archived}
-          onToggle={toggleArchivedSection}
-          onRestore={(task) => void handleRestore(task)}
-          onDelete={(task) => setPendingDelete({ task, archived: true })}
-        />
-      </div>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {simple ? (
+            sortTasks(tasks).length === 0 ? (
+              <p className="px-3 py-2 text-xs text-text-secondary">还没有任务。</p>
+            ) : (
+              <ul>{sortTasks(tasks).map(renderSimpleTaskRow)}</ul>
+            )
+          ) : (
+            <>
+              {visible.length === 0 && projects.length === 0 && (
+                <p className="px-3 py-2 text-xs text-text-secondary">还没有对话。</p>
+              )}
+              <ul>{visible.map(renderTaskRow)}</ul>
+              {showProjects && projects.map((project) => (
+                <ProjectFolder
+                  key={project.id}
+                  project={project}
+                  tasks={byProject.get(project.id) ?? []}
+                  renderTask={renderTaskRow}
+                />
+              ))}
+              <ArchivedSection
+                expanded={archOpen}
+                tasks={archived}
+                onToggle={toggleArchivedSection}
+                onRestore={(task) => void handleRestore(task)}
+                onDelete={(task) => setPendingDelete({ task, archived: true })}
+              />
+            </>
+          )}
+        </div>
       )}
       <ConfirmDeleteTaskDialog
         open={pendingDelete !== null}

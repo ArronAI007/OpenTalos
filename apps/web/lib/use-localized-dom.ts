@@ -2098,6 +2098,9 @@ const EN: Record<string, string> = {
   "代码开发": "Code",
   "调研分析": "Research",
   "最近任务": "Recent tasks",
+  "最近": "Recent",
+  "数据、密钥与知识库保存在本机": "Data, keys and knowledge base stay on this device",
+  "还没有任务。": "No tasks yet.",
 };
 
 const ATTRS = ["placeholder", "aria-label", "title"] as const;

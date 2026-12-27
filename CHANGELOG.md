@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and 
 
 ### Changed
 - Simple mode home is now a WorkBuddy-style workbench: centered greeting, scenario category tabs, large composer with local-first/model status footer, suggestion pills, cleaner simple sidebar navigation, and hidden breadcrumb/top bar on the simple home.
+- Simple mode sidebar now shows a compact dated recent-task list (with hover actions), hides duplicate search/project/archive sections, adds a local-first status card, and keeps project management available in advanced mode.
 - Sidebar defaults to a simplified workbench mode; full developer/admin navigation is available via the **高级模式** toggle; collapsed rail, breadcrumbs and bilingual labels follow the same mode.
 - Scenario templates support one-click **直接开始**; top bar shows an automatic model-mode indicator; artifact panel supports type filters and responsive overlay on narrow screens.
 

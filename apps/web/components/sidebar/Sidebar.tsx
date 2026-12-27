@@ -304,7 +304,7 @@ export function Sidebar({
             <div className="shrink-0 space-y-0.5 px-0.5 pt-2">
               {simpleItems.map(renderSimpleNavItem)}
             </div>
-            <TaskList />
+            <TaskList simple />
           </>
         ) : (
           <>
@@ -368,6 +368,17 @@ export function Sidebar({
           </>
         )}
 
+        {simple && (
+          <div className="mx-0.5 mt-2 shrink-0 rounded-xl border border-border bg-surface p-2.5">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-text">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              本地优先
+            </div>
+            <p className="mt-1 text-[11px] leading-4 text-text-secondary">
+              数据、密钥与知识库保存在本机
+            </p>
+          </div>
+        )}
         <div className="mt-1 shrink-0 border-t border-border/70 px-0.5 pt-2">
           <div className="mb-2 grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface p-0.5 text-xs">
             <button

@@ -42,6 +42,7 @@ const task: Task = {
 };
 
 beforeEach(() => {
+  localStorage.clear();
   vi.mocked(listTasks).mockResolvedValue([task]);
   vi.mocked(listProjects).mockResolvedValue([]);
   vi.mocked(createTask).mockReset();
@@ -64,4 +65,12 @@ test("renders recent conversations with a new-task entry", async () => {
   await userEvent.setup().click(toggle);
   expect(toggle).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByText("任务一")).not.toBeInTheDocument();
+});
+
+test("simple mode renders a compact recent list with dates", async () => {
+  render(<TaskList simple />);
+
+  expect(await screen.findByText("最近")).toBeInTheDocument();
+  expect(await screen.findByText("任务一")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "搜索全部" })).toBeNull();
 });
