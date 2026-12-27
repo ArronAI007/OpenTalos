@@ -1,5 +1,3 @@
-import type { UiMode } from "./ui-mode";
-
 export type NavigationIcon =
   | "agent"
   | "chat"
@@ -34,28 +32,23 @@ export interface NavigationGroup {
 
 export const NAVIGATION_GROUPS: NavigationGroup[] = [
   {
-    id: "use",
-    label: "使用",
+    id: "workbench",
+    label: "工作台",
     items: [
-      { href: "/", label: "新对话", icon: "chat" },
-      { href: "/agents", label: "Agent", icon: "agent" },
-      { href: "/conversations", label: "本机会话", icon: "conversation" },
+      { href: "/agents", label: "助理", icon: "agent" },
+      { href: "/skills", label: "专家·技能·连接器", icon: "skills" },
       { href: "/knowledge", label: "知识库", icon: "memory" },
+      { href: "/projects", label: "项目与文件", icon: "library" },
+      { href: "/deepresearch", label: "深度研究", icon: "deepresearch" },
+      { href: "/conversations", label: "历史会话", icon: "conversation" },
       { href: "/resources", label: "资源库", icon: "library" },
     ],
   },
   {
-    id: "workbench",
-    label: "工作台",
-    items: [
-      { href: "/deepresearch", label: "DeepResearch", icon: "deepresearch" },
-      { href: "/eval", label: "评估中心", icon: "eval" },
-    ],
-  },
-  {
     id: "observability",
-    label: "观测",
+    label: "评估与观测",
     items: [
+      { href: "/eval", label: "评估中心", icon: "eval" },
       { href: "/usage", label: "用量", icon: "usage" },
       { href: "/billing", label: "计费", icon: "usage" },
     ],
@@ -99,42 +92,22 @@ export function isNavigationItemActive(
 }
 
 const RESOURCE_DETAIL_ITEMS = [
-  { href: "/skills", label: "技能" },
   { href: "/mcp", label: "MCP" },
   { href: "/memory", label: "记忆" },
   { href: "/plugins", label: "OpenTalos 插件" },
 ] as const;
 
-const SIMPLE_NAV_ITEMS = [
-  { href: "/agents", label: "助理" },
-  { href: "/skills", label: "专家·技能·连接器" },
-  { href: "/deepresearch", label: "深度研究" },
-  { href: "/knowledge", label: "知识库" },
-  { href: "/projects", label: "项目与文件" },
-  { href: "/conversations", label: "历史会话" },
-] as const;
-
 export function navigationItemForPath(
   pathname: string,
-  mode: UiMode = "advanced",
 ): {
   section: string;
   label: string;
 } | null {
-  if (mode === "simple") {
-    if (pathname === "/" || pathname.startsWith("/t/")) {
-      return { section: "工作台", label: "新建任务" };
-    }
-    const simple = SIMPLE_NAV_ITEMS.find(
-      (item) => pathname === item.href || pathname.startsWith(`${item.href}/`)
-    );
-    if (simple) return { section: "工作台", label: simple.label };
-  }
   if (pathname === SETTINGS_NAV_ITEM.href) {
     return { section: "设置", label: SETTINGS_NAV_ITEM.label };
   }
   if (pathname === "/" || pathname.startsWith("/t/")) {
-    return { section: "使用", label: "新对话" };
+    return { section: "工作台", label: "新建任务" };
   }
   for (const group of NAVIGATION_GROUPS) {
     const item = group.items.find(
@@ -144,7 +117,7 @@ export function navigationItemForPath(
     );
     if (item) {
       return {
-        section: group.label ?? "使用",
+        section: group.label ?? "工作台",
         label: item.label,
       };
     }

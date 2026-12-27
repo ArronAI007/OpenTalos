@@ -51,26 +51,17 @@ beforeEach(() => {
   vi.mocked(createProject).mockReset();
 });
 
-test("renders recent conversations with a new-task entry", async () => {
+test("renders a compact recent-task list with dates and hover actions", async () => {
   render(<TaskList />);
-
-  expect(await screen.findByText("最近对话")).toBeInTheDocument();
-  expect(await screen.findByText("任务一")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "搜索全部" })).toBeInTheDocument();
-  // “对话”导航本身就是新对话入口，历史区不再重复放“新建任务”按钮。
-  expect(screen.queryByRole("button", { name: /新建任务/ })).not.toBeInTheDocument();
-
-  const toggle = screen.getByRole("button", { name: /最近对话/ });
-  expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await userEvent.setup().click(toggle);
-  expect(toggle).toHaveAttribute("aria-expanded", "false");
-  expect(screen.queryByText("任务一")).not.toBeInTheDocument();
-});
-
-test("simple mode renders a compact recent list with dates", async () => {
-  render(<TaskList simple />);
 
   expect(await screen.findByText("最近")).toBeInTheDocument();
   expect(await screen.findByText("任务一")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "搜索全部" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /新建任务/ })).not.toBeInTheDocument();
+
+  const toggle = screen.getByRole("button", { name: /最近/ });
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await userEvent.setup().click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByText("任务一")).not.toBeInTheDocument();
 });

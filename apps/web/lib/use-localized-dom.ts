@@ -2034,8 +2034,6 @@ const EN: Record<string, string> = {
   "历史会话": "Session history",
   "深度研究": "Deep research",
   "技能与模板": "Skills & templates",
-  "简单模式": "Simple mode",
-  "高级模式": "Advanced mode",
   "精简工作台": "Simple workbench",
   "显示完整开发/管理功能": "Show full developer/admin features",
   "回到精简工作台": "Back to simple workbench",

@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
@@ -31,7 +30,7 @@ beforeEach(() => {
   localStorage.clear();
 });
 
-test("simple mode hides developer/admin groups and can switch to advanced mode", async () => {
+test("unified sidebar lists every workbench and observability destination", async () => {
   render(
     <Sidebar
       collapsed={false}
@@ -43,23 +42,16 @@ test("simple mode hides developer/admin groups and can switch to advanced mode",
 
   expect(await screen.findByRole("link", { name: "新建任务" })).toHaveAttribute("href", "/");
   expect(screen.getByRole("link", { name: "助理" })).toHaveAttribute("href", "/agents");
-  expect(screen.getByRole("link", { name: "历史会话" })).toHaveAttribute("href", "/conversations");
   expect(screen.getByRole("link", { name: "专家·技能·连接器" })).toHaveAttribute("href", "/skills");
-  expect(screen.getByRole("link", { name: "项目与文件" })).toHaveAttribute("href", "/projects");
   expect(screen.getByRole("link", { name: "知识库" })).toHaveAttribute("href", "/knowledge");
+  expect(screen.getByRole("link", { name: "项目与文件" })).toHaveAttribute("href", "/projects");
   expect(screen.getByRole("link", { name: "深度研究" })).toHaveAttribute("href", "/deepresearch");
-  expect(screen.queryByRole("link", { name: "计费" })).toBeNull();
-  expect(screen.queryByRole("link", { name: "Agent" })).toBeNull();
-  expect(screen.queryByRole("link", { name: "评估中心" })).toBeNull();
-
-  await userEvent.click(screen.getByRole("button", { name: "高级模式" }));
-  expect(localStorage.getItem("opentalos.uiMode")).toBe("advanced");
-  expect(screen.getByRole("link", { name: "新对话" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Agent" })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: /工作台与观测/ }));
-  expect(screen.getByRole("link", { name: "计费" })).toBeInTheDocument();
-
-  await userEvent.click(screen.getByRole("button", { name: "简单模式" }));
-  expect(localStorage.getItem("opentalos.uiMode")).toBe("simple");
-  expect(screen.queryByRole("link", { name: "计费" })).toBeNull();
+  expect(screen.getByRole("link", { name: "历史会话" })).toHaveAttribute("href", "/conversations");
+  expect(screen.getByRole("link", { name: "资源库" })).toHaveAttribute("href", "/resources");
+  expect(screen.getByRole("link", { name: "评估中心" })).toHaveAttribute("href", "/eval");
+  expect(screen.getByRole("link", { name: "用量" })).toHaveAttribute("href", "/usage");
+  expect(screen.getByRole("link", { name: "计费" })).toHaveAttribute("href", "/billing");
+  expect(screen.queryByRole("button", { name: "简单模式" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "高级模式" })).toBeNull();
+  expect(screen.getByText("本地优先")).toBeInTheDocument();
 });

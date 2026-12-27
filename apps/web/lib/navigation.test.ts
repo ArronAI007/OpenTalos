@@ -6,22 +6,22 @@ import {
   navigationItemForPath,
 } from "./navigation";
 
-describe("Magpie navigation", () => {
-  test("covers all requested sidebar groups", () => {
+describe("unified sidebar navigation", () => {
+  test("lists every workbench and observability destination", () => {
     expect(NAVIGATION_GROUPS.map((group) => group.label)).toEqual([
-      "使用",
       "工作台",
-      "观测",
+      "评估与观测",
     ]);
     expect(
       NAVIGATION_GROUPS.flatMap((group) => group.items.map((item) => item.label))
     ).toEqual([
-      "新对话",
-      "Agent",
-      "本机会话",
+      "助理",
+      "专家·技能·连接器",
       "知识库",
+      "项目与文件",
+      "深度研究",
+      "历史会话",
       "资源库",
-      "DeepResearch",
       "评估中心",
       "用量",
       "计费",
@@ -34,18 +34,18 @@ describe("Magpie navigation", () => {
     expect(isNavigationItemActive("/", "/")).toBe(true);
     expect(isNavigationItemActive("/conversations", "/conversations")).toBe(true);
     expect(navigationItemForPath("/t/task-123")).toEqual({
-      section: "使用",
-      label: "新对话",
+      section: "工作台",
+      label: "新建任务",
     });
   });
 
   test("resolves breadcrumb metadata for nested paths", () => {
     expect(navigationItemForPath("/eval")).toEqual({
-      section: "工作台",
+      section: "评估与观测",
       label: "评估中心",
     });
     expect(navigationItemForPath("/billing")).toEqual({
-      section: "观测",
+      section: "评估与观测",
       label: "计费",
     });
     expect(navigationItemForPath("/routing-groups/demo")).toEqual({
@@ -65,12 +65,12 @@ describe("Magpie navigation", () => {
       label: "订阅账号",
     });
     expect(navigationItemForPath("/skills/date")).toEqual({
-      section: "资源库",
-      label: "技能",
+      section: "工作台",
+      label: "专家·技能·连接器",
     });
     expect(navigationItemForPath("/")).toEqual({
-      section: "使用",
-      label: "新对话",
+      section: "工作台",
+      label: "新建任务",
     });
     expect(navigationItemForPath("/privacy")).toEqual({
       section: "设置",

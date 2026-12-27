@@ -18,18 +18,18 @@ vi.mock("@/components/ui/icons", async (importOriginal) => {
 
 import { SidebarRail } from "./SidebarClient";
 
-test("simple rail only exposes simple workbench destinations", () => {
-  const { rerender } = render(<SidebarRail onExpand={() => {}} onOpenSearch={() => {}} uiMode="simple" />);
+test("collapsed rail exposes the unified navigation destinations", () => {
+  render(<SidebarRail onExpand={() => {}} onOpenSearch={() => {}} />);
   expect(screen.getByRole("link", { name: "新建任务" })).toHaveAttribute("href", "/");
   expect(screen.getByRole("link", { name: "助理" })).toHaveAttribute("href", "/agents");
-  expect(screen.getByRole("link", { name: "历史会话" })).toHaveAttribute("href", "/conversations");
-  expect(screen.getByRole("link", { name: "深度研究" })).toHaveAttribute("href", "/deepresearch");
   expect(screen.getByRole("link", { name: "专家·技能·连接器" })).toHaveAttribute("href", "/skills");
+  expect(screen.getByRole("link", { name: "知识库" })).toHaveAttribute("href", "/knowledge");
   expect(screen.getByRole("link", { name: "项目与文件" })).toHaveAttribute("href", "/projects");
-  expect(screen.queryByRole("link", { name: "Agent" })).toBeNull();
-  expect(screen.queryByRole("link", { name: "计费" })).toBeNull();
-
-  rerender(<SidebarRail onExpand={() => {}} onOpenSearch={() => {}} uiMode="advanced" />);
-  expect(screen.getByRole("link", { name: "Agent" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "计费" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "深度研究" })).toHaveAttribute("href", "/deepresearch");
+  expect(screen.getByRole("link", { name: "历史会话" })).toHaveAttribute("href", "/conversations");
+  expect(screen.getByRole("link", { name: "资源库" })).toHaveAttribute("href", "/resources");
+  expect(screen.getByRole("link", { name: "评估中心" })).toHaveAttribute("href", "/eval");
+  expect(screen.getByRole("link", { name: "用量" })).toHaveAttribute("href", "/usage");
+  expect(screen.getByRole("link", { name: "计费" })).toHaveAttribute("href", "/billing");
+  expect(screen.getByRole("link", { name: "设置" })).toHaveAttribute("href", "/settings");
 });
