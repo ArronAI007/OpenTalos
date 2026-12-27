@@ -10,8 +10,13 @@ export function ThemeToggle() {
   const [dark, setDark] = useState(false);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 挂载后读 DOM 上的实际主题（SSR 不可用）
-    setDark(document.documentElement.classList.contains("dark"));
+    const sync = () => {
+      // 挂载后/设置变更后读 DOM 上的实际主题（SSR 不可用）
+      setDark(document.documentElement.classList.contains("dark"));
+    };
+    sync();
+    window.addEventListener("opentalos-settings-changed", sync);
+    return () => window.removeEventListener("opentalos-settings-changed", sync);
   }, []);
 
   const toggle = () => {

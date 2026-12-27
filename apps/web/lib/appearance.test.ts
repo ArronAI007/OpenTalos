@@ -101,6 +101,14 @@ describe("cache shape", () => {
     expect(localStorage.getItem("opentalos.theme")).toBe("dark");
     expect(localStorage.getItem("opentalos.language")).toBe("en");
   });
+
+  test("stores the effective light theme when theme is system on a light OS", async () => {
+    const { rememberAppearance } = await import("@/lib/appearance");
+    rememberAppearance({
+      theme: "system", language: "zh", accent: "", text_size: "normal", ui_font: "", code_font: "", wallpaper: "", reduce_motion: false, contrast: "system",
+    });
+    expect(localStorage.getItem("opentalos.theme")).toBe("light");
+  });
 });
 
   test("accepts the 'normal' contrast option used by the settings page", async () => {

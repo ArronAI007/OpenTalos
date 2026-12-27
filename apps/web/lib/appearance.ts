@@ -110,8 +110,15 @@ export function applyAppearance(settings: AppearanceSettings): void {
 
 export function rememberAppearance(settings: AppearanceSettings): void {
   try {
+    const prefersDark =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const effectiveDark =
+      settings.theme === "dark" ||
+      (settings.theme === "system" && prefersDark);
     localStorage.setItem(APPEARANCE_CACHE_KEY, JSON.stringify({ v: 1, ...settings }));
-    localStorage.setItem("opentalos.theme", settings.theme === "light" ? "light" : "dark");
+    localStorage.setItem("opentalos.theme", effectiveDark ? "dark" : "light");
     localStorage.setItem("opentalos.language", settings.language);
     window.dispatchEvent(new CustomEvent("opentalos-settings-changed"));
   } catch {
