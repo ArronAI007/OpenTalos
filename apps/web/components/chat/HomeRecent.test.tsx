@@ -36,7 +36,7 @@ beforeEach(() => {
 test("links the home page to recent conversations", async () => {
   render(<HomeRecent />);
 
-  expect(await screen.findByText("最近对话")).toBeInTheDocument();
+  expect(await screen.findByText("最近任务")).toBeInTheDocument();
   expect(await screen.findByRole("link", { name: /继续排查登录问题/ })).toHaveAttribute(
     "href",
     "/t/task-1"

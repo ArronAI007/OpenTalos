@@ -21,9 +21,10 @@ import { SidebarRail } from "./SidebarClient";
 test("simple rail only exposes simple workbench destinations", () => {
   const { rerender } = render(<SidebarRail onExpand={() => {}} onOpenSearch={() => {}} uiMode="simple" />);
   expect(screen.getByRole("link", { name: "新建任务" })).toHaveAttribute("href", "/");
+  expect(screen.getByRole("link", { name: "助理" })).toHaveAttribute("href", "/agents");
   expect(screen.getByRole("link", { name: "历史会话" })).toHaveAttribute("href", "/conversations");
   expect(screen.getByRole("link", { name: "深度研究" })).toHaveAttribute("href", "/deepresearch");
-  expect(screen.getByRole("link", { name: "技能与模板" })).toHaveAttribute("href", "/skills");
+  expect(screen.getByRole("link", { name: "专家·技能·连接器" })).toHaveAttribute("href", "/skills");
   expect(screen.getByRole("link", { name: "项目与文件" })).toHaveAttribute("href", "/projects");
   expect(screen.queryByRole("link", { name: "Agent" })).toBeNull();
   expect(screen.queryByRole("link", { name: "计费" })).toBeNull();

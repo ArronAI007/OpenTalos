@@ -7,6 +7,7 @@ import { TopBar } from "@/components/TopBar";
 import { MenuIcon } from "@/components/ui/icons";
 import { RouteBreadcrumb } from "./RouteBreadcrumb";
 import { useLocalizedDom } from "@/lib/use-localized-dom";
+import { useUiMode } from "@/lib/ui-mode";
 import { hydrateAppearance } from "@/lib/appearance";
 import { getAppSettings } from "@/lib/settings-api";
 import { ensureUsageOverview } from "@/lib/usage-cache";
@@ -20,6 +21,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [language, setLanguage] = useState<"zh" | "en">("zh");
   useLocalizedDom(null, language);
   const pathname = usePathname();
+  const uiMode = useUiMode();
+  const simpleHome = uiMode === "simple" && pathname === "/";
   // TopBar 是"下一次新建任务用什么 agent 类型"的全局偏好选择器（HomeComposer 和侧栏
   // "新建任务"都读它），只在会用到它的页面显示：首页（创建新任务）和任务页（查看当前任务）；
   // /agents /skills /eval 等管理页与"新建任务"无关，不显示。
@@ -93,8 +96,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
           <span className="text-sm font-semibold tracking-tight">OpenTalos</span>
         </header>
-        <RouteBreadcrumb />
-        {showTopBar && <TopBar />}
+        {!simpleHome && <RouteBreadcrumb />}
+        {showTopBar && !simpleHome && <TopBar />}
         <main className="flex-1 overflow-y-auto">{children}</main>
       </div>
     </div>

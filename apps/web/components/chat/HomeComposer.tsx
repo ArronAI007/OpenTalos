@@ -8,10 +8,12 @@ import { clearDraft, HOME_DRAFT_KEY, readDraft, writeDraft } from "@/lib/draft-s
 import { stashPendingMessage, takeHomeDraft } from "@/lib/pending-message";
 import {
   MODEL_REQUIRED_MESSAGE,
+  modelConfigLabel,
   useModelConfig,
 } from "@/lib/use-model-config";
 import { ModelConfigNotice } from "./ModelConfigNotice";
-import { WorkbenchTemplates } from "@/components/home/WorkbenchTemplates";
+import { WorkbenchCategories, WorkbenchSuggestions } from "@/components/home/WorkbenchTemplates";
+import { WORKBENCH_CATEGORIES } from "@/lib/workbench-templates";
 import { formatMessageWithAttachments, type ChatAttachment } from "@/lib/attachments";
 
 export function HomeComposer() {
@@ -25,6 +27,9 @@ export function HomeComposer() {
   // 首页可直接 @ 指定自建 Agent，建任务时按其 id 绑定；null = 默认 Agent
   const [agent, setAgent] = useState<AgentOption | null>(null);
   const [agents, setAgents] = useState<AgentOption[]>([]);
+  const [categoryId, setCategoryId] = useState(WORKBENCH_CATEGORIES[0].id);
+  const activeCategory =
+    WORKBENCH_CATEGORIES.find((category) => category.id === categoryId) ?? WORKBENCH_CATEGORIES[0];
   const modelConfig = useModelConfig();
 
   // 挂载时优先恢复技能详情带来的草稿，其次恢复本地未发送草稿；避免刷新/误跳转丢输入。
@@ -48,7 +53,9 @@ export function HomeComposer() {
         if (!cancelled) setAgents(list.map((a) => ({ id: a.id, name: a.name })));
       })
       .catch(() => undefined);
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleSend = async (text: string, files: ChatAttachment[] = []) => {
@@ -75,22 +82,20 @@ export function HomeComposer() {
   };
 
   return (
-    <>
+    <div className="w-full">
       {modelConfig.status === "missing" && (
-        <ModelConfigNotice className="mx-auto mb-2 w-full max-w-3xl" />
+        <ModelConfigNotice className="mx-auto mb-3 w-full max-w-3xl" />
       )}
       {error && (
         <p className="mx-auto mb-2 w-full max-w-3xl px-4 text-xs text-red-500">{error}</p>
       )}
-      <WorkbenchTemplates
-        onPick={(template) => {
-          setDraft(template.prompt);
-          setFocusNonce((n) => n + 1);
-        }}
-        onStart={(template) => void handleSend(template.prompt)}
-      />
-      <div className="h-3" />
+      <div className="mx-auto w-full max-w-3xl">
+        <WorkbenchCategories activeId={activeCategory.id} onChange={setCategoryId} />
+      </div>
       <Composer
+        variant="home"
+        modelLabel={modelConfigLabel(modelConfig.status, modelConfig.modelName)}
+        modelConfigured={modelConfig.status === "configured"}
         value={draft}
         onChange={setDraft}
         onSend={(text) => void handleSend(text)}
@@ -102,6 +107,16 @@ export function HomeComposer() {
         attachments={attachments}
         onAttachmentsChange={setAttachments}
       />
-    </>
+      <div className="mx-auto w-full max-w-3xl">
+        <WorkbenchSuggestions
+          category={activeCategory}
+          onPick={(template) => {
+            setDraft(template.prompt);
+            setFocusNonce((n) => n + 1);
+          }}
+          onStart={(template) => void handleSend(template.prompt)}
+        />
+      </div>
+    </div>
   );
 }

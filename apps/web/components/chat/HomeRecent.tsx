@@ -24,7 +24,7 @@ export function HomeRecent() {
   return (
     <section aria-label="最近对话" className="mx-auto w-full max-w-3xl px-4">
       <div className="mb-2 flex items-center justify-between">
-        <p className="text-xs font-medium text-text-secondary">最近对话</p>
+        <p className="text-xs font-medium text-text-secondary">最近任务</p>
         <button
           type="button"
           onClick={requestTaskSearch}
@@ -33,12 +33,12 @@ export function HomeRecent() {
           全部
         </button>
       </div>
-      <ul className="grid gap-2 sm:grid-cols-2">
+      <ul className="flex flex-wrap gap-2">
         {recent.map((task) => (
-          <li key={task.id}>
+          <li key={task.id} className="max-w-full">
             <Link
               href={`/t/${task.id}`}
-              className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface px-3 py-2 text-sm hover:border-text-secondary"
+              className="flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-sm hover:border-text-secondary"
             >
               <span className="min-w-0 truncate" data-no-i18n={task.title ? true : undefined}>
                 {task.title || "（未命名任务）"}

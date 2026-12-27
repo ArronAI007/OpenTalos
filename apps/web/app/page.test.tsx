@@ -28,6 +28,7 @@ describe("new chat home", () => {
     render(<Home />);
 
     expect(await screen.findByTestId("composer")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "OpenTalos，我帮你" })).toBeInTheDocument();
     expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.queryByText("对话")).toBeNull();

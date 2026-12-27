@@ -36,18 +36,16 @@ export default function Home() {
   }
 
   return (
-    <section className="flex h-full min-h-0 flex-col">
+    <section className="flex h-full min-h-0 flex-col overflow-y-auto">
       <OnboardingWizard />
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 overflow-y-auto py-6">
+      <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center gap-5 px-4 py-8">
         <div className="px-4 text-center">
-          <h1 className="text-2xl font-semibold">今天想完成什么？</h1>
-          <p className="mt-1 text-sm text-text-secondary">
-            选择一个场景模板，或直接描述任务；结果可预览并导出为 Markdown / CSV / Word。
-          </p>
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">OpenTalos，我帮你</h1>
+          <p className="mt-2 text-sm text-text-secondary">从一句话开始，把任务变成可交付的结果</p>
         </div>
+        <HomeComposer />
         <HomeRecent />
       </div>
-      <HomeComposer />
     </section>
   );
 }

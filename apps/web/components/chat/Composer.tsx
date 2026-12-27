@@ -34,9 +34,15 @@ export function Composer({
   onSelectAgent,
   attachments,
   onAttachmentsChange,
+  variant = "default",
+  modelLabel,
+  modelConfigured,
 }: {
   onSend: (text: string, attachments?: ChatAttachment[]) => void;
   disabled: boolean;
+  variant?: "default" | "home";
+  modelLabel?: string;
+  modelConfigured?: boolean;
   // 流式进行中可中断（busy 时发送按钮变 ■）；首页建任务不可中断，不传
   onStop?: () => void;
   value?: string;
@@ -192,7 +198,11 @@ export function Composer({
       }}
     >
       <div
-        className={`mx-auto max-w-3xl rounded-composer border bg-surface px-4 py-2 transition-colors ${
+        className={`mx-auto max-w-3xl border bg-surface transition-colors ${
+          variant === "home"
+            ? "rounded-3xl px-4 py-3 shadow-[0_2px_24px_rgba(15,23,42,0.06)]"
+            : "rounded-composer px-4 py-2"
+        } ${
           dragActive ? "border-accent ring-2 ring-accent/20" : "border-border"
         }`}
       >
@@ -266,7 +276,7 @@ export function Composer({
         ) : null}
         <textarea
           ref={textareaRef}
-          rows={1}
+          rows={variant === "home" ? 2 : 1}
           value={value}
           onChange={(event) => {
             const el = event.target;
@@ -308,8 +318,18 @@ export function Composer({
             submit();
           }}
           disabled={disabled && !steering}
-          placeholder={steering ? "补充指令以纠偏…" : `给 ${agent?.name ?? "OpenTalos"} 发任务…`}
-          className="max-h-40 flex-1 resize-none overflow-y-auto bg-transparent text-base leading-6 outline-none disabled:opacity-50"
+          placeholder={
+            steering
+              ? "补充指令以纠偏…"
+              : variant === "home"
+                ? agent
+                  ? `@${agent.name} 今天帮你做些什么？`
+                  : "今天帮你做些什么？ @ 选择智能体，+ 添加附件"
+                : `给 ${agent?.name ?? "OpenTalos"} 发任务…`
+          }
+          className={`max-h-40 flex-1 resize-none overflow-y-auto bg-transparent text-base leading-6 outline-none disabled:opacity-50 ${
+            variant === "home" ? "min-h-[56px]" : ""
+          }`}
           aria-label="输入消息"
         />
         {steering && !value.trim() && currentAttachments.length === 0 ? (
@@ -326,12 +346,23 @@ export function Composer({
             type="submit"
             disabled={(!value.trim() && currentAttachments.length === 0) || (disabled && !steering)}
             aria-label={steering ? "发送纠偏" : "发送"}
-            className="rounded-full bg-user-bubble px-3 py-1.5 text-sm text-white disabled:opacity-30"
+            className="rounded-full bg-user-bubble p-2 text-sm leading-none text-white disabled:opacity-30"
           >
-            ➤
+            ↑
           </button>
         )}
         </div>
+        {variant === "home" && (
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/60 pt-2 text-[11px] text-text-secondary">
+            <span className="truncate">本地优先 · 拖入文件或 @ 选择助理</span>
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-sidebar px-2 py-0.5">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${modelConfigured ? "bg-emerald-500" : "bg-amber-500"}`}
+              />
+              {modelLabel ?? "正在检测模型"}
+            </span>
+          </div>
+        )}
       </div>
       {dragActive && (
         <div className="pointer-events-none absolute inset-4 flex items-center justify-center rounded-composer border-2 border-dashed border-accent bg-surface/85 text-sm text-text-secondary">

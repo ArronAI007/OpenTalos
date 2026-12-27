@@ -51,13 +51,16 @@ export function SidebarRail({ onExpand, onOpenSearch, className, uiMode = "advan
           <Link href="/" aria-label="新建任务" title="新建任务" className={navCls("/")}>
             <MessageCircleIcon />
           </Link>
+          <Link href="/agents" aria-label="助理" title="助理" className={navCls("/agents")}>
+            <TerminalIcon />
+          </Link>
           <Link href="/conversations" aria-label="历史会话" title="历史会话" className={navCls("/conversations")}>
             <MessageSquareIcon />
           </Link>
           <Link href="/deepresearch" aria-label="深度研究" title="深度研究" className={navCls("/deepresearch")}>
             <TelescopeIcon />
           </Link>
-          <Link href="/skills" aria-label="技能与模板" title="技能与模板" className={navCls("/skills")}>
+          <Link href="/skills" aria-label="专家·技能·连接器" title="专家·技能·连接器" className={navCls("/skills")}>
             <SparklesIcon />
           </Link>
           <Link href="/projects" aria-label="项目与文件" title="项目与文件" className={navCls("/projects")}>

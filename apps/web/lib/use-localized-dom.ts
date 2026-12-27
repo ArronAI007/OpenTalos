@@ -2086,6 +2086,18 @@ const EN: Record<string, string> = {
   "管理项目文件": "Manage project files",
   "混合检索（关键词 + 向量）": "Hybrid retrieval (keyword + vector)",
   "本地关键词检索": "Local keyword retrieval",
+  "OpenTalos，我帮你": "OpenTalos, at your service",
+  "从一句话开始，把任务变成可交付的结果": "Start with one sentence and turn it into a deliverable",
+  "任务场景": "Task scenarios",
+  "试试这些": "Try these",
+  "本地优先 · 拖入文件或 @ 选择助理": "Local-first · drop files or @ an assistant",
+  "今天帮你做些什么？ @ 选择智能体，+ 添加附件": "What can I help you with today? @ pick an assistant, + add attachments",
+  "助理": "Assistants",
+  "专家·技能·连接器": "Experts, skills & connectors",
+  "创作文档": "Writing",
+  "代码开发": "Code",
+  "调研分析": "Research",
+  "最近任务": "Recent tasks",
 };
 
 const ATTRS = ["placeholder", "aria-label", "title"] as const;
@@ -2093,6 +2105,7 @@ const ATTRS = ["placeholder", "aria-label", "title"] as const;
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
 const PATTERNS: Array<[RegExp, string]> = [
+  [/^直接开始：(.+)$/, "Start now: $1"],
   [/^索引已重建：(.+)$/, "Index rebuilt: $1"],
   [/^引用 (.+)$/, "Reference $1"],
   [/^移除附件 (.+)$/, "Remove attachment $1"],

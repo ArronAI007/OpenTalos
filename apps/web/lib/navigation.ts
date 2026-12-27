@@ -106,11 +106,12 @@ const RESOURCE_DETAIL_ITEMS = [
 ] as const;
 
 const SIMPLE_NAV_ITEMS = [
-  { href: "/conversations", label: "历史会话" },
+  { href: "/agents", label: "助理" },
+  { href: "/skills", label: "专家·技能·连接器" },
   { href: "/deepresearch", label: "深度研究" },
-  { href: "/skills", label: "技能与模板" },
-  { href: "/projects", label: "项目与文件" },
   { href: "/knowledge", label: "知识库" },
+  { href: "/projects", label: "项目与文件" },
+  { href: "/conversations", label: "历史会话" },
 ] as const;
 
 export function navigationItemForPath(

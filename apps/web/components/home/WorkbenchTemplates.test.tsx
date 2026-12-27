@@ -4,26 +4,36 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 
-import { WORKBENCH_TEMPLATES } from "@/lib/workbench-templates";
-import { WorkbenchTemplates } from "./WorkbenchTemplates";
+import { WORKBENCH_CATEGORIES } from "@/lib/workbench-templates";
+import { WorkbenchCategories, WorkbenchSuggestions } from "./WorkbenchTemplates";
 
-test("renders workbench scenario templates and reports picks", async () => {
-  const onPick = vi.fn();
-  render(<WorkbenchTemplates onPick={onPick} />);
+test("renders workbench categories and switches the active category", async () => {
+  const onChange = vi.fn();
+  const { rerender } = render(
+    <WorkbenchCategories activeId="doc" onChange={onChange} />
+  );
 
-  expect(screen.getByText("场景模板")).toBeInTheDocument();
-  expect(screen.getAllByRole("button")).toHaveLength(WORKBENCH_TEMPLATES.length);
-  await userEvent.click(screen.getByRole("button", { name: /调研报告/ }));
-  expect(onPick).toHaveBeenCalledWith(WORKBENCH_TEMPLATES[0]);
+  expect(screen.getAllByRole("tab")).toHaveLength(WORKBENCH_CATEGORIES.length);
+  expect(screen.getByRole("tab", { name: "创作文档" })).toHaveAttribute("aria-selected", "true");
+  await userEvent.click(screen.getByRole("tab", { name: "分析数据" }));
+  expect(onChange).toHaveBeenCalledWith("data");
+
+  rerender(<WorkbenchCategories activeId="data" onChange={onChange} />);
+  expect(screen.getByRole("tab", { name: "分析数据" })).toHaveAttribute("aria-selected", "true");
 });
 
-test("supports starting a template directly when onStart is provided", async () => {
+test("renders suggestion prompts and reports picks and direct starts", async () => {
+  const category = WORKBENCH_CATEGORIES[0];
   const onPick = vi.fn();
   const onStart = vi.fn();
-  render(<WorkbenchTemplates onPick={onPick} onStart={onStart} />);
+  render(<WorkbenchSuggestions category={category} onPick={onPick} onStart={onStart} />);
 
-  expect(screen.getAllByRole("button", { name: "直接开始" })).toHaveLength(WORKBENCH_TEMPLATES.length);
-  await userEvent.click(screen.getAllByRole("button", { name: "直接开始" })[0]);
-  expect(onStart).toHaveBeenCalledWith(WORKBENCH_TEMPLATES[0]);
-  expect(onPick).not.toHaveBeenCalled();
+  expect(screen.getByText("试试这些")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: `填入：${category.templates[0].example}` }));
+  expect(onPick).toHaveBeenCalledWith(category.templates[0]);
+
+  await userEvent.click(
+    screen.getByRole("button", { name: `直接开始：${category.templates[0].example}` })
+  );
+  expect(onStart).toHaveBeenCalledWith(category.templates[0]);
 });
