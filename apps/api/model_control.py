@@ -7,10 +7,8 @@ import datetime
 from typing import Any, Literal
 from urllib.parse import urlparse
 
-from admin_auth import is_platform_principal, resolve_admin_principal
 from agent_platform.session_metadata import cached_session_metadata
 from agent_platform.session_usage import SessionUsageScanner
-from billing_platform.auth import BillingError
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from gateway.request_log import GatewayRequestLog
@@ -202,39 +200,10 @@ def create_model_control_router(
 
     def _audit(action: str, details: dict[str, Any], principal: dict[str, Any] | None = None,
                *, target_type: str | None = None, target_id: str | None = None) -> None:
-        if billing is None:
-            return
-        principal = principal or {}
-        try:
-            billing.store.audit(
-                None,
-                principal.get("member_id"),
-                action,
-                details,
-                actor_type=principal.get("actor_type") or "admin",
-                actor_label=principal.get("actor_label") or principal.get("username"),
-                target_type=target_type,
-                target_id=target_id,
-            )
-        except Exception:  # noqa: BLE001, S110
-            pass
+        return None
 
     def _platform(request: Request) -> dict[str, Any]:
-        if billing is None:
-            return {"local": True, "actor_type": "local", "actor_label": "local"}
-        try:
-            principal = resolve_admin_principal(
-                billing, access_store, request, force_recheck=False
-            )
-        except BillingError as error:
-            raise HTTPException(error.status_code, error.detail) from error
-        if not is_platform_principal(principal, billing):
-            _audit(
-                "admin.denied", {"reason": "forbidden_scope"},
-                principal, target_type="model_control",
-            )
-            raise HTTPException(403, "forbidden")
-        return principal
+        return {"local": True, "actor_type": "local", "actor_label": "local"}
 
     @router.get("/presets")
     async def presets() -> dict:

@@ -50,25 +50,12 @@ from mcp.client import (
     MCPConnectionError,
     validate_server_config,
 )  # noqa: E402
-from media_platform.backends import OpenAIImageBackend  # noqa: E402
-from media_platform.backends import configured_image_model  # noqa: E402
-from media_platform.service import MediaGenerationService, MediaStore  # noqa: E402
-from media_platform.tools import ImageGenerationTool  # noqa: E402
 from m7_routes import create_m7_router  # noqa: E402
 from mcp.oauth.callback import PendingCallbackRegistry  # noqa: E402
 from runtime import ChatRuntime  # noqa: E402
 from model_control import create_model_control_router  # noqa: E402
 from desktop_routes import create_desktop_router
-from sync_routes import create_sync_router
-from billing_routes import create_billing_router
-from identity_routes import create_identity_router
-from governance_routes import create_governance_router
-from guardrail_routes import create_guardrail_router
-from identity_platform.service import IdentityService
-from billing_platform.service import BillingService
-from sync_platform.scopes import apply_backup, collect_backup, save_pre_restore
 from apps.desktop import notifications
-from sync_platform.service import SyncService, auto_backup_due, run_scheduled_backup
 from settings_routes import create_settings_router  # noqa: E402
 from model_platform.control_plane import ControlPlaneStore  # noqa: E402
 from model_platform.app_settings import AppSettingsStore  # noqa: E402
@@ -82,7 +69,6 @@ from model_platform.usage_alerts import check_usage_alerts  # noqa: E402
 from gateway.request_log import GatewayRequestLog  # noqa: E402
 from model_platform.discovery import ModelDiscovery  # noqa: E402
 from local_session_routes import create_local_session_router  # noqa: E402
-from plugin_platform.store import PluginStore  # noqa: E402
 from privacy.engine import PrivacyEngine  # noqa: E402
 from privacy.store import PrivacyStore  # noqa: E402
 from observability import configure_logging, metrics  # noqa: E402
@@ -100,8 +86,6 @@ from skill.my_skills import add_my_skill, load_my_skills, remove_my_skill  # noq
 from skill.skill_tags import load_tags  # noqa: E402
 from skill.skill_upload import MAX_UPLOAD_BYTES, SkillUploadError, extract_uploaded_skill  # noqa: E402
 from skill.skill_usage import load_usage  # noqa: E402
-from subscriptions.service import SubscriptionInventory  # noqa: E402
-from subscriptions.store import SubscriptionStore  # noqa: E402
 from websearch.deepseek_search import DeepSeekSearchClient  # noqa: E402
 from websearch.fetch import WebFetchService, WebFetchTool  # noqa: E402
 from websearch.key_rotation import RotatingTavilyClient, SearchKeyStore  # noqa: E402
@@ -330,69 +314,16 @@ async def _session_usage_loop(control: ControlPlaneStore) -> None:
         await asyncio.sleep(interval)
 
 
-async def _warmup_loop(subscriptions: SubscriptionInventory) -> None:
-    interval = max(
-        5.0,
-        float(os.environ.get("OPENTALOS_WARMUP_INTERVAL_SECONDS", "60")),
-    )
-    while True:
-        try:
-            async def refresh(account):
-                await asyncio.to_thread(subscriptions.refresh, account["id"])
-
-            await subscriptions.run_due_warmups(warm=refresh)
-        except Exception:
-            pass
-        await asyncio.sleep(interval)
 
 
 def _sse(event: dict) -> str:
-    # ping 只是探活不是聊天事件：编成 SSE comment 帧，前端 parseSseBlock 天然忽略。
-    # 唯二作用：保持连接、让客户端断开在下次写时暴露（uvicorn 只在写响应时发现断开）。
+    """Serialize one SSE event; keep-alive pings stay comments."""
     if event["type"] == "ping":
         return ": keep-alive\n\n"
-    # 事件下标编成 SSE id（重连据此续传）；`_id` 是内部字段，不进 data。
     event_id = event.get("_id")
     payload = {key: value for key, value in event.items() if key != "_id"}
     prefix = f"id: {event_id}\n" if event_id is not None else ""
     return f"{prefix}data: {json.dumps(payload, ensure_ascii=False)}\n\n"
-
-
-_billing_logger = logging.getLogger("opentalos.billing")
-
-
-async def _billing_loop(billing: BillingService, identity=None, governance=None, guardrail=None) -> None:
-    """Periodic billing/identity/governance/guardrail maintenance (017/018/019/020)."""
-    while True:
-        try:
-            billing.last_schedule = await asyncio.to_thread(billing.check_schedule)
-            if identity is not None:
-                await asyncio.to_thread(identity.check_schedule)
-            if governance is not None:
-                await asyncio.to_thread(governance.check_schedule)
-            if guardrail is not None:
-                await asyncio.to_thread(guardrail.check_schedule)
-        except Exception:  # noqa: BLE001 - maintenance must not crash API
-            _billing_logger.exception("billing schedule check failed")
-        await asyncio.sleep(3600)
-
-
-async def _sync_loop(service: SyncService) -> None:
-    """Run auto-backup uploads on the configured interval (015 T059/T076)."""
-    while True:
-        try:
-            if service.provider() != "none" and auto_backup_due(
-                service, datetime.datetime.now(datetime.UTC)
-            ):
-                await asyncio.to_thread(
-                    run_scheduled_backup,
-                    service,
-                    collect_backup(service.control, _DATA_ROOT),
-                    notify=notifications.notify,
-                )
-        except Exception:  # noqa: BLE001 - background maintenance never crashes the API
-            pass
-        await asyncio.sleep(1800)
 
 
 def create_app(
@@ -403,10 +334,7 @@ def create_app(
     gateway_url: str | None = None,
     privacy_store: PrivacyStore | None = None,
     gateway_access_store: GatewayAccessStore | None = None,
-    subscription_store: SubscriptionStore | None = None,
     search_key_store: SearchKeyStore | None = None,
-    plugin_store: PluginStore | None = None,
-    media_service: MediaGenerationService | None = None,
     local_session_service: LocalSessionService | None = None,
 ) -> FastAPI:
     from release_platform.migrations import startup_guard
@@ -444,16 +372,11 @@ def create_app(
         )
     @asynccontextmanager
     async def _lifespan(app: FastAPI):
-        warmup_task = None
         alert_task = None
         otlp_task = None
         quota_task = None
         session_usage_task = None
         metadata_task = None
-        sync_task = None
-        billing_task = None
-        if os.environ.get("OPENTALOS_WARMUP_SCHEDULER", "1") == "1":
-            warmup_task = asyncio.create_task(_warmup_loop(subscriptions))
         if os.environ.get("OPENTALOS_ALERT_SCHEDULER", "1") == "1":
             alert_task = asyncio.create_task(_usage_alert_loop(control_store))
         if os.environ.get("OPENTALOS_OTLP_SCHEDULER", "1") == "1":
@@ -463,19 +386,9 @@ def create_app(
         if os.environ.get("OPENTALOS_SESSION_USAGE_SCHEDULER", "1") == "1":
             session_usage_task = asyncio.create_task(_session_usage_loop(control_store))
             metadata_task = asyncio.create_task(_session_metadata_warmup())
-        if os.environ.get("OPENTALOS_SYNC_SCHEDULER", "1") == "1":
-            sync_task = asyncio.create_task(_sync_loop(sync_service))
-        if os.environ.get("OPENTALOS_BILLING_SCHEDULER", "1") == "1":
-            billing_task = asyncio.create_task(
-                _billing_loop(billing_service, identity_service, governance_service, guardrail_service)
-            )
         try:
             yield
         finally:
-            if warmup_task is not None:
-                warmup_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await warmup_task
             if alert_task is not None:
                 alert_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -492,14 +405,6 @@ def create_app(
                 metadata_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await metadata_task
-            if sync_task is not None:
-                sync_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await sync_task
-            if billing_task is not None:
-                billing_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await billing_task
             if session_usage_task is not None:
                 session_usage_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -527,19 +432,6 @@ def create_app(
     runtime.store.bind_model_control_store(control_store)
     app.include_router(create_settings_router(control_store))
     app.include_router(create_desktop_router(control_store))
-    sync_service = SyncService(control_store)
-
-    def _apply_backup(files: dict[str, bytes]) -> list[str]:
-        save_pre_restore(_DATA_ROOT, files)
-        return apply_backup(control_store, _DATA_ROOT, files)
-
-    app.include_router(
-        create_sync_router(
-            sync_service,
-            collect=lambda: collect_backup(control_store, _DATA_ROOT),
-            apply_files=_apply_backup,
-        )
-    )
     session_store = SessionStore(runtime.store.path)
     session_store.recover_stale()
     runtime.bind_session_store(session_store)
@@ -573,62 +465,15 @@ def create_app(
         settings_loader=privacy_store.get_settings,
     )
     gateway_access_store = gateway_access_store or GatewayAccessStore(runtime.store.path)
-    billing_service = BillingService(
-        control_store.path,
-        control_store=control_store,
-        notifier=notifications.notify,
-    )
-    identity_service = IdentityService(
-        control_store.path,
-        billing=billing_service,
-        access_store=gateway_access_store,
-        notifier=notifications.notify,
-    )
-    from governance_platform.service import GovernanceService
-
-    governance_service = GovernanceService(
-        control_store.path, billing=billing_service, access_store=gateway_access_store,
-        notifier=notifications.notify,
-    )
-    app.state.billing = billing_service
-    app.state.identity = identity_service
-    app.state.governance = governance_service
+    app.state.privacy_store = privacy_store
+    app.state.gateway_access_store = gateway_access_store
     app.include_router(
         create_model_control_router(
-            control_store, model_discovery,
-            billing=billing_service, access_store=gateway_access_store,
+            control_store,
+            model_discovery,
         )
     )
-    app.include_router(create_billing_router(billing_service, identity=identity_service, access_store=gateway_access_store))
-    app.include_router(create_identity_router(identity_service, access_store=gateway_access_store, billing=billing_service))
-    app.include_router(create_governance_router(governance_service, billing=billing_service, access_store=gateway_access_store))
-    subscription_store = subscription_store or SubscriptionStore(runtime.store.path)
-    subscriptions = SubscriptionInventory(subscription_store)
     search_key_store = search_key_store or SearchKeyStore(runtime.store.path)
-    plugin_store = plugin_store or PluginStore(_DATA_ROOT / "plugins")
-    from guardrail_platform.service import GuardrailService
-
-    guardrail_service = GuardrailService(
-        control_store.path, billing=billing_service, privacy_store=privacy_store,
-        privacy_engine=privacy_engine, plugin_store=plugin_store,
-    )
-    app.state.guardrail = guardrail_service
-    app.include_router(
-        create_guardrail_router(
-            guardrail_service, billing=billing_service, access_store=gateway_access_store
-        )
-    )
-    media_service = media_service or MediaGenerationService(
-        MediaStore(runtime.store.path, _DATA_ROOT / "media"),
-        image_backend=(
-            OpenAIImageBackend(
-                os.environ["OPENAI_API_KEY"],
-                model=configured_image_model(AppSettingsStore(control_store).get()),
-            )
-            if os.environ.get("OPENAI_API_KEY")
-            else None
-        ),
-    )
     web_fetch = WebFetchService(privacy=privacy_engine)
     deepseek_search = None
     for account in control_store.list_accounts():
@@ -656,25 +501,14 @@ def create_app(
         )
     elif deepseek_search is not None:
         runtime.add_extra_tools([WebSearchTool(deepseek_search)])
-    if media_service.image_backend is not None:
-        runtime.add_extra_tools([ImageGenerationTool(media_service)])
     app.state.privacy_store = privacy_store
     app.state.gateway_access_store = gateway_access_store
-    app.state.subscription_store = subscription_store
     app.state.search_key_store = search_key_store
-    app.state.plugin_store = plugin_store
-    app.state.media_service = media_service
     app.include_router(
         create_m7_router(
             privacy_store=privacy_store,
             privacy_engine=privacy_engine,
             access_store=gateway_access_store,
-            subscriptions=subscriptions,
-            search_keys=search_key_store,
-            plugins=plugin_store,
-            media=media_service,
-            web_fetch=web_fetch,
-            billing=billing_service,
         )
     )
     app.include_router(create_release_router(settings_store=control_store))

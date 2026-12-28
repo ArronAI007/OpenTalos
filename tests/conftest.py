@@ -374,7 +374,6 @@ def guardrail_env(tmp_path):
     from model_platform.control_plane import ControlPlaneStore
     from privacy.store import PrivacyStore
     from privacy.engine import PrivacyEngine
-    from plugin_platform.store import PluginStore
     from guardrail_platform.service import GuardrailService
 
     db = tmp_path / "guardrail.db"
@@ -383,7 +382,7 @@ def guardrail_env(tmp_path):
     access = _GatewayAccessStore(db)
     privacy_store = PrivacyStore(db)
     privacy_engine = PrivacyEngine(privacy_store, settings_loader=privacy_store.get_settings)
-    plugin_store = PluginStore(tmp_path / "plugins")
+    plugin_store = None
     guardrail = GuardrailService(
         db, billing=billing, privacy_store=privacy_store, privacy_engine=privacy_engine,
         plugin_store=plugin_store,

@@ -120,16 +120,9 @@ class GuardrailService:
         return True
 
     def _default_plugin_loader(self, plugin_id: str):
-        if self.plugin_store is None:
-            return None
-        from plugin_platform.provider import PluginCommandRunner
-
-        record = self.plugin_store.get_plugin(plugin_id)
-        if not record.get("enabled"):
-            return None
-        self.plugin_store.verify(plugin_id)
-        runner = PluginCommandRunner(self.plugin_store.root / plugin_id, timeout_seconds=10.0)
-        return record["manifest"], runner
+        # Plugin platform was removed from the core product; custom provider
+        # plugins are no longer supported here.
+        return None
 
     # ---- policy/template/config wrappers ------------------------------
     def list_policies(self, tenant_id: str):

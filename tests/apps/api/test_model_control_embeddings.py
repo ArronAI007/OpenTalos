@@ -1,4 +1,4 @@
-"""Model-control embedding endpoints, config, routing-group purpose and admin auth (021)."""
+"""Model-control embedding endpoints, config and routing-group purpose (021)."""
 
 from __future__ import annotations
 
@@ -93,21 +93,6 @@ async def test_embedding_model_endpoints_config_and_routing_purpose(control_api)
         "members": [{"target": "openai/Primary/gpt-4o"}],
     })
     assert bad.status_code == 400
-    # tenant member is rejected on admin endpoint and gets admin.denied audit
-    billing = app.state.billing
-    billing.auth.create_tenant(name="Tenant", owner_username="owner", owner_password="secret1")
-    token = billing.auth.login("owner", "secret1")["token"]
-    denied = await client.post(
-        f"/api/model-control/accounts/{account['id']}/models",
-        headers={"Authorization": f"Bearer {token}"},
-        json={"model_id": "other-embed", "purpose": "embedding"},
-    )
-    assert denied.status_code == 403
-    with billing.store._connect() as connection:
-        rows = connection.execute(
-            "SELECT action FROM tenant_audit_log WHERE action = 'admin.denied'"
-        ).fetchall()
-    assert rows
     # embedding-config malformed value types
     bad_bool = await client.put("/api/model-control/embedding-config",
                                 json={"max_inputs": True})

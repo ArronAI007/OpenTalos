@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 import os
 import re
-import sys
 import uuid
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -36,12 +36,6 @@ from gateway_access.store import (  # noqa: E402
     GatewayAccessStore,
 )
 from model_platform.control_plane import ControlPlaneStore  # noqa: E402
-from plugin_platform.middleware import PluginMiddleware  # noqa: E402
-from plugin_platform.provider import (  # noqa: E402
-    PluginCommandRunner,
-    PluginProviderUpstream,
-)
-from plugin_platform.store import PluginIntegrityError, PluginStore  # noqa: E402
 from privacy.engine import PrivacyEngine  # noqa: E402
 from privacy.store import PrivacyStore  # noqa: E402
 
@@ -153,37 +147,13 @@ def create_app(
 
     startup_guard(database.parent)
     privacy_store = PrivacyStore(database)
-    plugin_store = PluginStore(
-        Path(os.environ.get("OPENTALOS_PLUGINS_DIR", _DATA_ROOT / "plugins"))
-    )
-    middleware_plugins = []
-    plugin_upstreams = {}
-    for plugin in plugin_store.list_plugins(enabled_only=True):
-        try:
-            plugin_store.verify(plugin["id"])
-        except PluginIntegrityError:
-            continue
-        runner = PluginCommandRunner(plugin_store.root / plugin["id"])
-        if plugin["type"] == "middleware":
-            middleware_plugins.append(PluginMiddleware(plugin, runner=runner))
-        elif plugin["type"] == "provider":
-            plugin_upstreams[f"plugin:{plugin['id']}"] = PluginProviderUpstream(
-                plugin,
-                runner=runner,
-            )
     privacy_engine = PrivacyEngine(
         privacy_store,
         settings_loader=privacy_store.get_settings,
     )
     gateway = service or GatewayService(
         ControlPlaneStore(database),
-        upstreams=plugin_upstreams,
         privacy=privacy_engine,
-        middleware=GatewayMiddlewarePipeline(
-            middleware_plugins,
-            timeout_seconds=float(os.environ.get("OPENTALOS_PLUGIN_TIMEOUT", "2")),
-            fail_open=True,
-        ),
     )
     access = access_store or GatewayAccessStore(database)
     app = FastAPI(title="OpenTalos Gateway")
@@ -218,14 +188,12 @@ def create_app(
         guardrail = GuardrailService(
             database, billing=billing, privacy_store=privacy_store,
             privacy_engine=getattr(gateway, "privacy", None) or privacy_engine,
-            plugin_store=plugin_store,
         )
     if guardrail is not None and getattr(gateway, "guardrail", None) is None:
         gateway.guardrail = guardrail
     app.state.gateway = gateway
     app.state.access_store = access
     app.state.privacy_store = privacy_store
-    app.state.plugin_store = plugin_store
     app.state.billing = billing
     app.state.governance = governance
     app.state.guardrail = guardrail
