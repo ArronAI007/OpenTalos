@@ -19,7 +19,7 @@
 - **Local AI workbench**: complete real tasks with tasks, project files, local knowledge, skills/MCP, and ephemeral subagents, then export results as Markdown / CSV / Word.
 - **One workspace for local agents**: browse and search sessions from Codex, Claude Code, Pi, and others, with one-click native resume commands.
 - **Local gateway**: expose OpenAI-compatible endpoints (`/v1/chat/completions`, `/v1/models`, ...) so IDEs and external agents reuse your models, routing, and usage accounting.
-- **Extensible toolchain**: Skills marketplace, MCP connections, A2A, DeepResearch, agent evals, and LLM benchmarks.
+- **Extensible toolchain**: Skills marketplace, MCP connections, DeepResearch, and agent evals; A2A is an optional extension (not started by default).
 - **Local-first privacy**: data, keys, and logs stay local; telemetry is off by default.
 
 ## Quickstart
@@ -56,9 +56,9 @@ See [docs/quickstart.md](docs/quickstart.md) for detailed steps, Mock mode, and 
 | Models & providers | Keep provider presets, API keys, custom endpoints, and model catalog in one place; local gateway and routing share the same configuration |
 | Local gateway | OpenAI-compatible endpoint for external IDEs/agents with routing and failover |
 | Multi-agent sessions | Aggregate local Codex / Claude Code / Pi sessions with history and resume commands |
-| Eval & observability | Agent evals, LLM benchmarks, request ledger, usage, cost, and traces |
+| Eval & observability | Agent evals, request ledger, usage, cost, and traces |
 | Local knowledge base (Local RAG) | Project files and task attachments are chunked/indexed locally with offline keyword retrieval by default, upgraded to hybrid keyword + vector retrieval when a default embedding model is configured; chat retrieves within task/project scope with source citations, and `/knowledge` manages sources, rebuild, and scoped retrieval tests |
-| Research & collaboration | DeepResearch, Skills, A2A, long-running tasks, and session recovery |
+| Research & collaboration | DeepResearch, Skills, long-running tasks, and session recovery; optional A2A |
 
 OpenTalos is positioned as a **local-first AI workbench and control plane**: not a cloud MaaS platform, consumer assistant, or content ecosystem. See [docs/comparison.md](docs/comparison.md).
 

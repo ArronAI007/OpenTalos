@@ -45,7 +45,6 @@ import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { TrashIcon } from "@/components/ui/icons";
 import { DatasetHelp } from "./dataset-help";
 import { EvalTabs, resolveEvalView } from "./eval-tabs";
-import { LlmEvaluationCenter } from "./llm-eval";
 import { ScoreMatrix } from "./score-matrix";
 import {
   cachedEvalBenchmarks,
@@ -316,9 +315,6 @@ function Metric({
 
 function EvalScope() {
   const view = resolveEvalView(useSearchParams().get("scope"));
-  if (view === "llm") {
-    return <LlmEvaluationCenter />;
-  }
   if (view === "custom") {
     return <EvaluationCenterPage mode="custom" />;
   }

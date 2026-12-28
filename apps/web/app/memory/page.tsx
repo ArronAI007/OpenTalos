@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import {
-  consolidateMemories,
   deleteMemory,
   forgetMemories,
   listMemories,
@@ -66,7 +65,6 @@ export default function MemoryPage() {
   const [memories, setMemories] = useState<Memory[] | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
   const [pendingForget, setPendingForget] = useState<ForgetMemoriesInput | null>(null);
-  const [pendingConsolidate, setPendingConsolidate] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -96,19 +94,6 @@ export default function MemoryPage() {
     }
   };
 
-  const handleConsolidate = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await consolidateMemories();
-      refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "整合失败");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   if (memories === null) return <PageSkeleton />;
 
   return (
@@ -128,15 +113,6 @@ export default function MemoryPage() {
               {item.label}
             </button>
           ))}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setPendingConsolidate(true)}
-            className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar disabled:opacity-50"
-            title="把语义高度相似的记忆合并成一条"
-          >
-            整合相似记忆
-          </button>
         </div>
         {error && <p className="mt-2 text-xs text-red-500">{error}</p>}
       </div>
@@ -189,16 +165,6 @@ export default function MemoryPage() {
           const input = pendingForget;
           setPendingForget(null);
           if (input) void handleForget(input);
-        }}
-      />
-      <ConfirmDialog
-        open={pendingConsolidate}
-        title="确认整合相似记忆？"
-        description="会用模型把语义高度相似的记忆合并成更简洁的一条，原记录会被删除。"
-        onCancel={() => setPendingConsolidate(false)}
-        onConfirm={() => {
-          setPendingConsolidate(false);
-          void handleConsolidate();
         }}
       />
     </section>

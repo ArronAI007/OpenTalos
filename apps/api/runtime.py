@@ -24,7 +24,6 @@ from core.agent import Agent
 from core.cancellation import CancellationToken
 from core.errors import SettingsError
 from core.protocol import AgentEvent, ChatMessage, EventKind, ToolInvocation
-from memory import build_consolidation_messages, build_extraction_messages, parse_consolidation, parse_extraction
 from observability import metrics
 from skill.discovery import discover_skills
 from skill.my_skills import load_my_skills
@@ -175,7 +174,6 @@ class ChatRuntime:
         circuit_recovery_seconds: float = 300.0,
         approval_timeout_seconds: float = 300.0,
         run_ttl_seconds: float = 300.0,
-        memory_enabled: bool = False,
         budget_tokens: int | None = None,
         bash_requires_approval: bool = False,
         settings=None,
@@ -223,8 +221,6 @@ class ChatRuntime:
         # 每 task 的活动运行：事件日志/停止信号与连接解耦（断连不中止、可续传）。
         self._runs: dict[str, _LiveRun] = {}
         self._run_ttl_seconds = run_ttl_seconds
-        # 长期记忆（跨会话）：默认关闭，避免给所有会话平添一次提取模型调用。
-        self._memory_enabled = memory_enabled
         # 每轮 token 预算：超过即中止该轮（默认无限制）。
         self._budget_tokens = budget_tokens
         # bash 技能工具是否需要人工审批（默认否：技能是用户自己装的，直接执行）。
@@ -675,50 +671,6 @@ class ChatRuntime:
         run.steering.put_nowait(content)
         return True
 
-    async def _recall_memories(self, query: str) -> list[str]:
-        if not self._memory_enabled:
-            return []
-        try:
-            return await self._store.semantic.recall(query)
-        except Exception:  # noqa: BLE001 - 召回失败不影响对话主流程（embedding 调用可能因为网络/配置问题失败）
-            return []
-
-    async def _extract_and_remember(
-        self,
-        model_client: ModelClient,
-        user_text: str,
-        assistant_text: str,
-    ) -> None:
-        # 记忆是锦上添花：任何失败静默吞掉，不影响对话主流程。
-        try:
-            completion = await model_client.acomplete(build_extraction_messages(user_text, assistant_text))
-            extracted = parse_extraction(completion.text)
-            if extracted:
-                await self._store.semantic.remember(extracted.content, importance=extracted.importance)
-        except Exception:  # noqa: BLE001 - 提取失败不影响本轮
-            pass
-
-    async def consolidate_memories(self, similarity_threshold: float = 0.9) -> int:
-        """扫描语义记忆，把相似的合并，返回"减少的条目数"。单个分组合并失败（模型调用异常、
-        返回无法解析）不影响其它分组，静默跳过继续下一组——和 _extract_and_remember 同样的
-        "记忆是锦上添花"容错哲学。"""
-        groups = self._store.semantic.find_similar_groups(similarity_threshold)
-        reduced = 0
-        for group in groups:
-            try:
-                contents = [m["content"] for m in group]
-                completion = await self._client().acomplete(build_consolidation_messages(contents))
-                merged = parse_consolidation(completion.text)
-                if merged:
-                    importance = max(m["importance"] for m in group)
-                    await self._store.semantic.replace_with_merged(
-                        [m["id"] for m in group], merged, importance
-                    )
-                    reduced += len(group) - 1
-            except Exception:  # noqa: BLE001 - 这一组合并失败不影响其它组
-                continue
-        return reduced
-
     def _sweep_runs(self) -> None:
         now = time.monotonic()
         for task_id, run in list(self._runs.items()):
@@ -868,14 +820,12 @@ class ChatRuntime:
             nonlocal error, reply
             unsubscribe = agent.subscribe(handle_event)
             try:
-                recalled = await self._recall_memories(content)
                 reply = await agent.arespond_with_callbacks(
                     content,
                     stream=True,
                     cancellation=cancellation,
                     drain_steer=lambda: _drain_queue(run.steering),
                     drain_followup=lambda: _drain_queue(run.followup),
-                    recalled=recalled,
                     on_usage=record_usage,
                 )
             except Exception as exc:  # noqa: BLE001 - 转成 error 事件交给前端
@@ -975,9 +925,6 @@ class ChatRuntime:
                     await agent.maybe_compress_history()
                 except Exception:  # noqa: BLE001 - 摘要失败静默跳过，下轮继续
                     pass
-                # 长期记忆提取（默认关闭）：客户端已收到 done，这里多一次模型调用不影响其体验。
-                if self._memory_enabled:
-                    await self._extract_and_remember(agent.model_client, content, final_reply)
         except Exception as exc:  # noqa: BLE001 - 兜底：任何异常都转成 error 事件，保证 run 收敛
             await self._append(run, {"type": "error", "message": str(exc)})
         finally:

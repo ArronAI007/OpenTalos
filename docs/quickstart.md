@@ -28,7 +28,7 @@ cp .env.example .env   # 可选：不配置真实 Key 也可用 Mock 模式
 # 打开 http://localhost:3010
 ```
 
-`start.sh` 会拉起 API（:8400）、本地 Gateway（:3421）、AgentEval（:8440）、DeepResearch（:8441）、A2A peer（:8430）与 Web（:3010）；日志在 `.data/logs/`。详细环境变量见根 README 的 Environment Variables 段。
+`start.sh` 会拉起 API（:8400）、本地 Gateway（:3421）、AgentEval（:8440）、DeepResearch（:8441）与 Web（:3010）；日志在 `.data/logs/`。详细环境变量见根 README 的 Environment Variables 段。
 
 ## 3. 一条命令自托管（Docker Compose）
 

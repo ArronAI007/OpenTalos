@@ -202,10 +202,6 @@ class CreateMemoryBody(BaseModel):
     importance: float = 0.5
 
 
-class ConsolidateMemoriesBody(BaseModel):
-    similarity_threshold: float = 0.9
-
-
 # 任务的布尔 flag 字段：PATCH 端点按下表统一装配，新增 flag 只需在此处与模型各加一行。
 _FLAG_FIELDS = ("pinned", "starred", "archived")
 
@@ -365,7 +361,6 @@ def create_app(
             circuit_failure_threshold=int(os.environ.get("TOOL_CIRCUIT_FAILURE_THRESHOLD") or 3),
             circuit_recovery_seconds=float(os.environ.get("TOOL_CIRCUIT_RECOVERY_SECONDS") or 300),
             approval_timeout_seconds=float(os.environ.get("APPROVAL_TIMEOUT_SECONDS") or 300),
-            memory_enabled=os.environ.get("MEMORY_ENABLED", "0") == "1",
             budget_tokens=int(os.environ["TASK_TOKEN_BUDGET"]) if os.environ.get("TASK_TOKEN_BUDGET") else None,
             bash_requires_approval=os.environ.get("BASH_REQUIRES_APPROVAL", "0") == "1",
             settings=AppSettingsStore(ControlPlaneStore(_DATA_ROOT / "chat.db")),
@@ -1181,11 +1176,6 @@ def create_app(
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
         return {"deleted": deleted}
-
-    @app.post("/api/memories/consolidate")
-    async def consolidate_memories_route(request: ConsolidateMemoriesBody) -> dict:
-        merged = await runtime.consolidate_memories(request.similarity_threshold)
-        return {"merged": merged}
 
     @app.get("/api/runs")
     async def list_runs_route(limit: int = Query(50, ge=1, le=200)) -> dict:

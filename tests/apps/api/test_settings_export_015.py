@@ -27,7 +27,6 @@ async def test_get_includes_new_keys_status_and_capabilities(api) -> None:
     client, _ = api
     payload = (await client.get("/api/settings")).json()
     settings = payload["settings"]
-    assert settings["sync_provider"] == "none"
     assert settings["tray_windows"] == "usage"
     assert payload["quick_panel_shortcut_status"] == "unset"
     assert "open_at_login" in payload["capabilities"]
@@ -59,14 +58,12 @@ async def test_import_ignores_readonly_and_secret_fields(api) -> None:
             "settings": {
                 "tray_click": "window",
                 "quick_panel_shortcut_status": "ok",
-                "sync_github_token": "leak",
             }
         },
     )
     assert response.status_code == 200
     applied = response.json()["settings"]
     assert applied["tray_click"] == "window"
-    assert "sync_github_token" not in applied
     assert "quick_panel_shortcut_status" not in applied
 
 

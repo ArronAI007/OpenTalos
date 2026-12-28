@@ -48,15 +48,6 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   },
   { id: "network", label: "网络代理", keys: ["proxy", "update_proxy", "named_proxies", "active_named_proxy"] },
   { id: "updates", label: "更新", keys: ["auto_check_updates", "update_source", "update_source_url"] },
-  {
-    id: "sync",
-    label: "同步与备份",
-    keys: [
-      "auto_backup", "backup_interval_hours", "backup_scopes", "sync_provider",
-      "sync_webdav_url", "sync_webdav_user", "sync_s3_endpoint", "sync_s3_region",
-      "sync_s3_bucket", "sync_s3_prefix", "sync_github_repo", "sync_github_path",
-    ],
-  },
   { id: "quota", label: "配额刷新", keys: ["quota_refresh_mode", "quota_refresh_minutes"] },
   {
     id: "gateway",

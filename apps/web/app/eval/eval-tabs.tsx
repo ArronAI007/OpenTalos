@@ -2,20 +2,18 @@
 
 import Link from "next/link";
 
-export type EvalTabKey = "agent" | "llm";
-export type EvalView = "llm" | "agent" | "custom" | "advanced";
+export type EvalTabKey = "agent";
+export type EvalView = "agent" | "custom" | "advanced";
 
 const TABS: Array<{ key: EvalTabKey; href: string; label: string }> = [
-  { key: "llm", href: "/eval", label: "大模型评估" },
-  { key: "agent", href: "/eval?scope=agent", label: "Agent 评估" },
+  { key: "agent", href: "/eval", label: "Agent 评估" },
 ];
 
-/** /eval defaults to 大模型评估; ?scope=agent selects Agent 评估. */
+/** /eval defaults to Agent evaluation; legacy ?scope=llm falls back to Agent evaluation. */
 export function resolveEvalView(scope: string | null): EvalView {
   if (scope === "custom") return "custom";
   if (scope === "advanced") return "advanced";
-  if (scope === "agent") return "agent";
-  return "llm";
+  return "agent";
 }
 
 export function EvalTabs({ active }: { active: EvalTabKey }) {

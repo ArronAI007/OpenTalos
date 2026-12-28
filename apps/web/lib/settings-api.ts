@@ -6,10 +6,7 @@ export const SETTINGS_KEYS = [
   "accent",
   "active_named_proxy",
   "allowance_display",
-  "auto_backup",
   "auto_check_updates",
-  "backup_interval_hours",
-  "backup_scopes",
   "bare_model_ids",
   "code_font",
   "colorblind_safe",
@@ -48,15 +45,6 @@ export const SETTINGS_KEYS = [
   "show_projects",
   "show_provider_search",
   "startup_animation",
-  "sync_github_path",
-  "sync_github_repo",
-  "sync_provider",
-  "sync_s3_bucket",
-  "sync_s3_endpoint",
-  "sync_s3_prefix",
-  "sync_s3_region",
-  "sync_webdav_url",
-  "sync_webdav_user",
   "text_size",
   "theme",
   "timezone",
@@ -134,18 +122,6 @@ export interface AppSettings {
   auto_check_updates: boolean;
   update_source: "auto" | "github" | "mirror";
   update_source_url: string;
-  auto_backup: boolean;
-  backup_interval_hours: number;
-  backup_scopes: string;
-  sync_provider: "none" | "webdav" | "s3" | "github";
-  sync_webdav_url: string;
-  sync_webdav_user: string;
-  sync_s3_endpoint: string;
-  sync_s3_region: string;
-  sync_s3_bucket: string;
-  sync_s3_prefix: string;
-  sync_github_repo: string;
-  sync_github_path: string;
   gateway_max_failover_attempts: number;
   gateway_candidate_failure_threshold: number;
   gateway_candidate_cooldown_seconds: number;
@@ -209,18 +185,6 @@ export const SETTINGS_DEFAULTS: AppSettings = {
   auto_check_updates: true,
   update_source: "auto",
   update_source_url: "",
-  auto_backup: false,
-  backup_interval_hours: 24,
-  backup_scopes: "settings,providers,agents",
-  sync_provider: "none",
-  sync_webdav_url: "",
-  sync_webdav_user: "",
-  sync_s3_endpoint: "",
-  sync_s3_region: "us-east-1",
-  sync_s3_bucket: "",
-  sync_s3_prefix: "opentalos/",
-  sync_github_repo: "",
-  sync_github_path: "backups/",
   gateway_max_failover_attempts: 3,
   gateway_candidate_failure_threshold: 3,
   gateway_candidate_cooldown_seconds: 60,
@@ -244,14 +208,12 @@ const ENUMS: { [K in keyof AppSettings]?: readonly unknown[] } = {
   model_card_details: ["compact", "full"],
   reply_style: ["concise", "balanced", "detailed"],
   update_source: ["auto", "github", "mirror"],
-  sync_provider: ["none", "webdav", "s3", "github"],
 };
 
 const INT_RANGES: { [K in keyof AppSettings]?: readonly [number, number] } = {
   tray_refresh_minutes: [1, 1440],
   quota_refresh_minutes: [1, 1440],
   day_start: [0, 6],
-  backup_interval_hours: [1, 720],
   gateway_max_failover_attempts: [1, 10],
   gateway_candidate_failure_threshold: [1, 20],
   gateway_candidate_cooldown_seconds: [1, 3600],

@@ -61,18 +61,6 @@ const DEFAULTS = {
   auto_check_updates: true,
   update_source: "auto",
   update_source_url: "",
-  auto_backup: false,
-  backup_interval_hours: 24,
-  backup_scopes: "settings,providers,agents",
-  sync_provider: "none",
-  sync_webdav_url: "",
-  sync_webdav_user: "",
-  sync_s3_endpoint: "",
-  sync_s3_region: "us-east-1",
-  sync_s3_bucket: "",
-  sync_s3_prefix: "opentalos/",
-  sync_github_repo: "",
-  sync_github_path: "backups/",
   gateway_max_failover_attempts: 3,
   gateway_candidate_failure_threshold: 3,
   gateway_candidate_cooldown_seconds: 60,
@@ -94,8 +82,6 @@ describe("settings contract", () => {
 
   test("isAppSettings rejects wrong enum values", () => {
     expect(isAppSettings(DEFAULTS)).toBe(true);
-    expect(isAppSettings({ ...DEFAULTS, sync_provider: "ftp" })).toBe(false);
-    expect(isAppSettings({ ...DEFAULTS, backup_interval_hours: 0 })).toBe(false);
     expect(isAppSettings({ ...DEFAULTS, gateway_max_failover_attempts: 0 })).toBe(false);
     expect(isAppSettings({ ...DEFAULTS, gateway_max_failover_attempts: 11 })).toBe(false);
     expect(isAppSettings({ ...DEFAULTS, desktop_restart_window_seconds: 29 })).toBe(false);

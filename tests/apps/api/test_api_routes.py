@@ -738,12 +738,6 @@ async def test_forget_rejects_unknown_strategy(api) -> None:
     assert resp.status_code == 400
 
 
-async def test_consolidate_returns_zero_when_nothing_to_merge(api) -> None:
-    resp = await api.post("/api/memories/consolidate", json={})
-    assert resp.status_code == 200
-    assert resp.json() == {"merged": 0}
-
-
 async def test_list_runs_returns_empty_when_no_traces_exist(api) -> None:
     resp = await api.get("/api/runs")
     assert resp.status_code == 200

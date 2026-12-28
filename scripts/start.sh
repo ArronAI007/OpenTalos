@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# OpenTalos 一键管理（后台模式）：聊天 API + 评测 + A2A peer + Web 前端。
+# OpenTalos 一键管理（后台模式）：聊天 API + 评测 + DeepResearch + Web 前端。
 # （技能已进程内化：直接读仓库 skills/ 目录，不再有独立的 skill 服务）
 #
 #   ./scripts/start.sh          拉起到后台（日志 .data/logs/，pid 记录 .data/pids/），
@@ -29,7 +29,6 @@ WEB_PORT="${WEB_PORT:-${PORT:-3010}}"     # 兼容旧的 PORT 变量
 API_PORT="${API_PORT:-8400}"
 GATEWAY_PORT="${GATEWAY_PORT:-3421}"
 AGENTEVAL_PORT="${AGENTEVAL_PORT:-8440}"
-A2APEER_PORT="${A2APEER_PORT:-8430}"
 DEEPRESEARCH_PORT="${DEEPRESEARCH_PORT:-8441}"
 HOST="${HOST:-0.0.0.0}"
 AGENTEVAL_HOST="${AGENTEVAL_HOST:-127.0.0.1}"
@@ -50,7 +49,6 @@ LOG_TAIL_LINES="${LOG_TAIL_LINES:-30}"          # 失败时回显日志尾部的
 API_URL="http://localhost:${API_PORT}"
 GATEWAY_URL="http://localhost:${GATEWAY_PORT}"
 AGENTEVAL_URL="http://localhost:${AGENTEVAL_PORT}"
-A2APEER_URL="http://localhost:${A2APEER_PORT}"
 DEEPRESEARCH_URL="http://localhost:${DEEPRESEARCH_PORT}"
 WEB_URL="http://localhost:${WEB_PORT}"
 
@@ -323,9 +321,6 @@ else
   AGENTEVAL_UP=0
 fi
 
-ensure_service "a2apeer" "$A2APEER_PORT" "$A2APEER_URL/health" healthy_status "$LOG_DIR/a2apeer.log" 1 \
-  env PYTHONPATH="$SERVICE_PYTHONPATH" uv run --no-sync uvicorn a2apeer.main:app --host "$HOST" --port "$A2APEER_PORT"
-
 if [ "$DEEPRESEARCH_ENABLED" = "1" ]; then
   # deepresearch 启动失败也只降级（DEEPRESEARCH_UP=0），不影响其余服务。
   ensure_service "deepresearch" "$DEEPRESEARCH_PORT" "$DEEPRESEARCH_URL/health" healthy_status "$LOG_DIR/deepresearch.log" 0 \
@@ -397,11 +392,10 @@ if [ "$AGENTEVAL_UP" = "1" ]; then
 else
   echo "  agenteval  (skipped)"
 fi
-echo "  a2apeer  $A2APEER_URL"
 if [ "$DEEPRESEARCH_UP" = "1" ]; then
   echo "  deepresearch  $DEEPRESEARCH_URL"
 else
   echo "  deepresearch  (skipped)"
 fi
 echo "  skills   in-process (repo ./skills, no separate service)"
-echo "logs: tail -f $LOG_DIR/{api,gateway,agenteval,a2apeer,deepresearch,web}.log    stop: ./scripts/start.sh stop"
+echo "logs: tail -f $LOG_DIR/{api,gateway,agenteval,deepresearch,web}.log    stop: ./scripts/start.sh stop"

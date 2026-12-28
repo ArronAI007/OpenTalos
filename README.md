@@ -19,7 +19,7 @@
 - **本地 AI 工作台**：用任务、项目文件、本地知识库、技能/MCP 与临时子 Agent 完成真实工作，并把结果导出为 Markdown / CSV / Word。
 - **统一多 Agent 工作区**：在一个界面查看 Codex、Claude Code、Pi、DSH 等本机会话，复制原生恢复命令。
 - **本地 Gateway**：暴露 OpenAI 兼容端点（`/v1/chat/completions`、`/v1/models` 等），让 IDE 和外部 Agent 直接复用平台的模型与用量统计。
-- **可扩展工具链**：Skills 市场、MCP 连接、A2A、DeepResearch、Agent 评估与纯 LLM Benchmark。
+- **可扩展工具链**：Skills 市场、MCP 连接、DeepResearch 与 Agent 评估；A2A 作为可选扩展（默认不启动）。
 - **本地优先与隐私**：数据、密钥、日志保留在本机；遥测默认关闭。
 
 ## 60 秒快速开始
@@ -56,9 +56,9 @@ docker compose up -d --build
 | 模型与 Provider | 统一保存 Provider、API Key、自定义端点与模型目录；本地 Gateway 与路由共享同一套配置 |
 | 本地 Gateway | 为外部 IDE/Agent 提供 OpenAI 兼容入口、路由与故障转移 |
 | 多 Agent 会话 | 聚合本机 Codex / Claude Code / Pi 等会话，查看历史与恢复命令 |
-| 评估与观测 | Agent 评估、LLM Benchmark、请求账本、用量、成本与 Trace |
+| 评估与观测 | Agent 评估、请求账本、用量、成本与 Trace |
 | 本地知识库（Local RAG） | 项目文件与任务附件自动切片索引，默认离线关键词检索；配置默认 embedding 模型后自动升级关键词 + 向量混合检索，对话中按任务/项目范围检索并附来源引用；`/knowledge` 可查看来源、重建索引与测试检索 |
-| 研究与人机协作 | DeepResearch、Skills、A2A、长程任务与会话恢复 |
+| 研究与人机协作 | DeepResearch、Skills、长程任务与会话恢复；A2A 可选 |
 
 OpenTalos 的定位是 **本地优先的 AI 工作台与控制面**：不追逐云端 MaaS 平台、消费级助手或内容生态；差异说明见 [docs/comparison.md](docs/comparison.md)。
 
@@ -177,7 +177,7 @@ type, so it still shows several agent types side by side.)
   or HTTP) and expose their tools to agents like any other tool. Connections are probed for
   real on add/refresh (tool list is cached for display) and opened fresh per call rather than
   held open, so a crashed or restarted server never leaves a stale connection behind.
-- **A2A Peer** (`:8430`) — an independent, always-on service wrapping a real OpenTalos agent as
+- **A2A Peer** (`:8430`, optional — not started by default) — an independent service wrapping a real OpenTalos agent as
   a genuine A2A (Agent2Agent Protocol) peer, reachable at its `/.well-known/agent-card.json`
   discovery endpoint. Any chat agent gets an `ask_peer_agent` tool once `A2A_PEER_URL` is
   configured, letting it delegate a question to this separate agent instance over the real
@@ -292,7 +292,7 @@ cp .env.example .env   # fill in MODEL_PROVIDER/MODEL_API_KEY/MODEL_NAME, or lea
 
 uv run pytest tests/
 
-./scripts/start.sh   # chat API (:8400) + a2apeer (:8430) + web (:3010)
+./scripts/start.sh   # chat API (:8400) + gateway (:3421) + eval (:8440) + deepresearch (:8441) + web (:3010)
                      # all of them spawn in the background, logs go to .data/logs/,
                      # and the terminal is handed back once everything is healthy
                      # (skills are read from ./skills in-process — no skill service)
@@ -324,7 +324,7 @@ environment-dependent. This is what can bite you per platform.
 
 | Component | Needs | Notes |
 |---|---|---|
-| chat API (`:8400`), a2apeer (`:8430`) | Python ≥3.12, `uv` | Cross-platform. |
+| chat API (`:8400`), gateway (`:3421`) | Python ≥3.12, `uv` | Cross-platform. |
 | web (`:3010`) | Node.js ≥20.9, `pnpm` | Next.js 16 requires Node ≥20.9.0 (its `engines`). |
 | skills | — | Read from `./skills` **in-process**; no service and no extra runtime. The scripts the agent runs through the `bash` tool still need their own interpreter on `PATH` (e.g. `python3`, `node`). |
 
@@ -346,8 +346,7 @@ environment-dependent. This is what can bite you per platform.
 
 ### Ports, network, tools
 
-- Default ports `3010` / `8400` / `8430` are overridable with `WEB_PORT` / `API_PORT`
-  / `A2APEER_PORT`.
+- Default ports `3010` / `8400` / `3421` / `8440` / `8441` are overridable with the corresponding `*_PORT` variables.
 - `start.sh` requires `curl`. It uses `lsof` for port-based cleanup on `stop`; without `lsof`
   it falls back to the recorded pids only (a warning is printed).
 - Docker is **not** required to start anything. It matters only if you drive the library

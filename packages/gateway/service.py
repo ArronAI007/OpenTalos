@@ -262,16 +262,6 @@ class GatewayService:
     def _record_candidate_success(self, resolved: Any) -> None:
         self.request_log.record_candidate_success(resolved.account_id, resolved.model_id)
 
-    async def _guardrail_request_eval(
-        self, payload: dict[str, Any], ctx: dict[str, Any], model: str | None,
-    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        return payload, []
-
-    async def _guardrail_response_eval(
-        self, payload: dict[str, Any], ctx: dict[str, Any], model: str | None,
-    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        return payload, []
-
     def _decide(
         self,
         requested_model: str,
@@ -434,13 +424,7 @@ class GatewayService:
         decision = None
         settings = self.settings.get()
         max_attempts = int(settings.get("gateway_max_failover_attempts") or 3)
-        guardrail_warnings: list[dict[str, Any]] = []
         try:
-            paying_payload, guardrail_warnings = await self._guardrail_request_eval(
-                validated, ctx, requested_model
-            )
-            if guardrail_warnings:
-                ctx["warnings"] = guardrail_warnings
             try:
                 decision = self._decide(
                     requested_model,
@@ -469,14 +453,14 @@ class GatewayService:
                 try:
                     upstream = self._embedding_upstream(resolved.backend)
                     raw_response = await upstream.embed(
-                        resolved, {**paying_payload, "model": resolved.model_id}
+                        resolved, {**validated, "model": resolved.model_id}
                     )
                     response, usage, estimated = normalize_embedding_response(
                         raw_response,
                         requested_model=requested_model,
-                        input_count=len(input_texts(paying_payload["input"])),
+                        input_count=len(input_texts(validated["input"])),
                         encoding_format=validated["encoding_format"],
-                        input_texts=input_texts(paying_payload["input"]),
+                        input_texts=input_texts(validated["input"]),
                     )
                 except EmbeddingResponseError as error:
                     error = GatewayUpstreamError(
@@ -517,7 +501,7 @@ class GatewayService:
                     ) from error
                 attempts.append(_attempt(resolved, duration_ms=int((time.monotonic() - attempt_started) * 1000)))
                 self._record_candidate_success(resolved)
-                warnings = list(guardrail_warnings)
+                warnings: list[dict[str, Any]] = []
                 ctx["warnings"] = warnings
                 self.request_log.set_routing_trace(
                     logged["id"],
@@ -635,11 +619,9 @@ class GatewayService:
         privacy_scope = session_key or logged["id"]
         settings = self.settings.get()
         max_attempts = int(settings.get("gateway_max_failover_attempts") or 3)
-        guardrail_warnings: list[dict[str, Any]] = []
         try:
             context = _middleware_context(logged, client=client, protocol=protocol)
             canonical = await self.middleware.before_request(canonical, context)
-            canonical, guardrail_warnings = await self._guardrail_request_eval(canonical, ctx, requested_model)
             if self.privacy is not None:
                 canonical = self.privacy.mask_payload(
                     canonical,
@@ -712,9 +694,6 @@ class GatewayService:
                         response,
                         scope=privacy_scope,
                     )
-                response, response_guardrail_warnings = await self._guardrail_response_eval(
-                    response, ctx, requested_model
-                )
                 response = _response_from_chat(response, protocol, requested_model)
                 attempts.append(
                     _attempt(
@@ -723,10 +702,7 @@ class GatewayService:
                     )
                 )
                 self._remember_session(decision, resolved, session_key)
-                warnings = (
-                    self._warnings_for(resolved, reasoning_effort)
-                    + guardrail_warnings + response_guardrail_warnings
-                )
+                warnings = self._warnings_for(resolved, reasoning_effort)
                 ctx["warnings"] = warnings
                 self.request_log.set_routing_trace(
                     logged["id"],
@@ -851,11 +827,9 @@ class GatewayService:
         privacy_scope = session_key or logged["id"]
         settings = self.settings.get()
         max_attempts = int(settings.get("gateway_max_failover_attempts") or 3)
-        guardrail_warnings: list[dict[str, Any]] = []
         try:
             context = _middleware_context(logged, client=client, protocol=protocol)
             canonical = await self.middleware.before_request(canonical, context)
-            canonical, guardrail_warnings = await self._guardrail_request_eval(canonical, ctx, requested_model)
             if self.privacy is not None:
                 canonical = self.privacy.mask_payload(
                     canonical,
@@ -961,7 +935,7 @@ class GatewayService:
                     "no_eligible_candidate", "no routing candidate was available", attempts=attempts
                 )
             self._remember_session(decision, resolved, session_key)
-            warnings = self._warnings_for(resolved, reasoning_effort) + guardrail_warnings
+            warnings = self._warnings_for(resolved, reasoning_effort)
             ctx["warnings"] = warnings
             self.request_log.set_routing_trace(
                 logged["id"],

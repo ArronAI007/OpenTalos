@@ -109,19 +109,6 @@ SETTINGS_SPEC: dict[str, SettingSpec] = {
     "auto_check_updates": SettingSpec("bool", True),
     "update_source": SettingSpec("enum", "auto", ("auto", "github", "mirror")),
     "update_source_url": SettingSpec("str", ""),
-    # sync (015 US4)
-    "auto_backup": SettingSpec("bool", False),
-    "backup_interval_hours": SettingSpec("int", 24, minimum=1, maximum=720),
-    "backup_scopes": SettingSpec("str", "settings,providers,agents"),
-    "sync_provider": SettingSpec("enum", "none", ("none", "webdav", "s3", "github")),
-    "sync_webdav_url": SettingSpec("str", ""),
-    "sync_webdav_user": SettingSpec("str", ""),
-    "sync_s3_endpoint": SettingSpec("str", ""),
-    "sync_s3_region": SettingSpec("str", "us-east-1"),
-    "sync_s3_bucket": SettingSpec("str", ""),
-    "sync_s3_prefix": SettingSpec("str", "opentalos/"),
-    "sync_github_repo": SettingSpec("str", ""),
-    "sync_github_path": SettingSpec("str", "backups/"),
     # gateway reliability (016)
     "gateway_max_failover_attempts": SettingSpec("int", 3, minimum=1, maximum=10),
     "gateway_candidate_failure_threshold": SettingSpec("int", 3, minimum=1, maximum=20),
@@ -200,20 +187,6 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "active_named_proxy",
     ),
     "updates": ("auto_check_updates", "update_source", "update_source_url"),
-    "sync": (
-        "auto_backup",
-        "backup_interval_hours",
-        "backup_scopes",
-        "sync_provider",
-        "sync_webdav_url",
-        "sync_webdav_user",
-        "sync_s3_endpoint",
-        "sync_s3_region",
-        "sync_s3_bucket",
-        "sync_s3_prefix",
-        "sync_github_repo",
-        "sync_github_path",
-    ),
     "quota": ("quota_refresh_mode", "quota_refresh_minutes"),
 }
 
@@ -339,16 +312,12 @@ def _coerce(key: str, spec: SettingSpec, value: Any, *, strict: bool) -> Any:
             )
         if key == "tray_windows":
             return _csv_subset(text, _TRAY_WINDOWS, key)
-        if key == "backup_scopes":
-            return _csv_subset(text, _BACKUP_SCOPES, key)
         if key == "quick_panel_shortcut":
             _validate_shortcut(text, key)
         if key == "timezone":
             _validate_timezone(text, key)
-        if key in {"sync_webdav_url", "sync_s3_endpoint", "update_source_url"}:
+        if key == "update_source_url":
             _validate_url(text, key)
-        if key == "sync_github_repo" and text and not _GITHUB_REPO.fullmatch(text):
-            raise ControlPlaneValidationError("sync_github_repo must be owner/repo")
         return text
     except ControlPlaneValidationError:
         if strict:

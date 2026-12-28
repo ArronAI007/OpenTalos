@@ -54,10 +54,3 @@ export async function forgetMemories(input: ForgetMemoriesInput): Promise<number
   }).then((d) => d.deleted);
 }
 
-export async function consolidateMemories(similarityThreshold = 0.9): Promise<number> {
-  return fetchJson<{ merged: number }>(`${API_URL}/api/memories/consolidate`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ similarity_threshold: similarityThreshold }),
-  }).then((d) => d.merged);
-}

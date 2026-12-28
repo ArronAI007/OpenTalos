@@ -2,7 +2,7 @@
 
 复用 openai SDK（和 core/model.py 的 OpenAICompatibleBackend 同构，只是调 embeddings 而非
 chat completions）。构造时**不**校验配置是否齐全——ChatStore 任何时候都会无条件构造一个
-EmbeddingClient，即使长期记忆功能关闭（MEMORY_ENABLED 默认关闭）也不该因为没配 EMBED_* 就报错；
+EmbeddingClient，即使没有配置 EMBED_* 也不该在构造时报错；
 只有真正调用 embed() 且配置缺失时才报错。同理，底层的 AsyncOpenAI 客户端也要推迟到 embed()
 内部才构造——AsyncOpenAI(api_key=None) 本身会立即抛错，不能放进 __init__。
 """
