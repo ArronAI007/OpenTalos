@@ -58,7 +58,7 @@ export function SidebarRail({ onExpand, onOpenSearch, className }: SidebarRailPr
   const iconBtn = "rounded-lg p-1.5 text-text-secondary hover:bg-surface hover:text-text";
   const navCls = (href: string) =>
     isNavigationItemActive(pathname, href)
-      ? "rounded-lg bg-surface p-1.5 text-text"
+      ? "rounded-xl bg-accent/10 p-1.5 text-accent ring-1 ring-accent/20"
       : iconBtn;
   const links: Array<{ href: string; label: string; icon: React.ReactNode }> = [
     { href: "/", label: "新建任务", icon: <MessageCircleIcon /> },
