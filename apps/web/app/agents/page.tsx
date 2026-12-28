@@ -29,31 +29,15 @@ const TEMPLATES = [
 
 const RESOURCE_LINKS = [
   {
-    label: "指令",
-    href: "/resources?tab=instructions",
-    description: "可分配给 Agent 的指令集合",
+    label: "MCP 服务器",
+    href: "/mcp",
+    description: "外部工具与数据源",
   },
-  {
-    label: "记忆",
-    href: "/resources?tab=memory",
-    description: "跨会话共享的长期记忆",
-  },
-  { label: "MCP 服务器", href: "/mcp", description: "外部工具与数据源" },
   { label: "技能", href: "/skills", description: "可复用的技能与脚本" },
   {
-    label: "Hooks",
-    href: "/resources?tab=hooks",
-    description: "Agent 运行时钩子",
-  },
-  {
-    label: "环境变量",
-    href: "/resources?tab=environment",
-    description: "可应用的 Agent 环境变量",
-  },
-  {
-    label: "跨 Agent Library",
-    href: "/resources?tab=agents",
-    description: "共享给多个 Agent 的资源",
+    label: "记忆",
+    href: "/memory",
+    description: "跨会话共享的长期记忆",
   },
 ];
 
@@ -373,7 +357,7 @@ export default function AgentsPage() {
                       用它开始新任务
                     </button>
                     <Link
-                      href="/resources"
+                      href="/experts"
                       className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-sidebar"
                     >
                       资源

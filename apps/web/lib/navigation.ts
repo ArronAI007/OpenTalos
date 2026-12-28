@@ -41,7 +41,6 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
       { href: "/projects", label: "项目与文件", icon: "library" },
       { href: "/deepresearch", label: "深度研究", icon: "deepresearch" },
       { href: "/conversations", label: "历史会话", icon: "conversation" },
-      { href: "/resources", label: "资源库", icon: "library" },
     ],
   },
   {
@@ -72,13 +71,11 @@ export const SETTINGS_MODEL_NAV_ITEMS = [
 
 export const SETTINGS_SECURITY_NAV_ITEMS = [
   { href: "/privacy", label: "隐私与脱敏", icon: "privacy" },
-  { href: "/security", label: "安全与共享", icon: "security" },
 ] as const;
 
 export const SETTINGS_NAV_ITEMS = [
   ...SETTINGS_MODEL_NAV_ITEMS,
   ...SETTINGS_SECURITY_NAV_ITEMS,
-  { href: "/subscriptions", label: "订阅账号", icon: "provider" },
 ] as const;
 
 export function isNavigationItemActive(
@@ -96,7 +93,6 @@ export function isNavigationItemActive(
 const RESOURCE_DETAIL_ITEMS = [
   { href: "/mcp", label: "MCP" },
   { href: "/memory", label: "记忆" },
-  { href: "/plugins", label: "OpenTalos 插件" },
 ] as const;
 
 export function navigationItemForPath(

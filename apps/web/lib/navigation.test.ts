@@ -21,7 +21,6 @@ describe("unified sidebar navigation", () => {
       "项目与文件",
       "深度研究",
       "历史会话",
-      "资源库",
       "模型与供应商",
       "本地网关",
       "路由",
@@ -71,10 +70,6 @@ describe("unified sidebar navigation", () => {
       section: "设置",
       label: "Provider 导入",
     });
-    expect(navigationItemForPath("/subscriptions")).toEqual({
-      section: "设置",
-      label: "订阅账号",
-    });
     expect(navigationItemForPath("/skills/date")).toEqual({
       section: "工作台",
       label: "专家·技能·连接器",
@@ -86,10 +81,6 @@ describe("unified sidebar navigation", () => {
     expect(navigationItemForPath("/privacy")).toEqual({
       section: "设置",
       label: "隐私与脱敏",
-    });
-    expect(navigationItemForPath("/plugins")).toEqual({
-      section: "资源库",
-      label: "OpenTalos 插件",
     });
   });
 });

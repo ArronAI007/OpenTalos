@@ -68,7 +68,6 @@ export function SidebarRail({ onExpand, onOpenSearch, className }: SidebarRailPr
     { href: "/projects", label: "项目与文件", icon: <LibraryIcon /> },
     { href: "/deepresearch", label: "深度研究", icon: <TelescopeIcon /> },
     { href: "/conversations", label: "历史会话", icon: <MessageSquareIcon /> },
-    { href: "/resources", label: "资源库", icon: <LayoutGridIcon /> },
     { href: "/providers", label: "模型与供应商", icon: <TerminalIcon /> },
     { href: "/gateway", label: "本地网关", icon: <LayoutGridIcon /> },
     { href: "/routing", label: "路由", icon: <LayoutGridIcon /> },

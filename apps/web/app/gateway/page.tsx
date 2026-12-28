@@ -3,7 +3,6 @@
 import { compactNumber } from "@/lib/number-format";
 import { useEffect, useState } from "react";
 
-import { SecurityCenter } from "@/components/security/SecurityCenter";
 import {
   ManagementPageHeader,
   MetricCard,
@@ -140,15 +139,6 @@ export default function GatewayPage() {
         )}
       </div>
 
-      <div className="border-t border-border pt-6">
-        <SecurityCenter
-          initialTab="sharing"
-          visibleTabs={["sharing"]}
-          title="网关共享与访问"
-          description="控制网络暴露、命名 Key、预算和访问范围。"
-          embedded
-        />
-      </div>
     </section>
   );
 }

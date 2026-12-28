@@ -23,19 +23,7 @@ import {
 import { applyDesktopSetting, applyShortcut, desktopBridge, getDesktopCapabilities } from "@/lib/desktop-api";
 import { parseTrayWindows, toggleTrayWindow } from "@/lib/desktop-preferences";
 import { GATEWAY_URL } from "@/lib/gateway-api";
-import { SecurityCenter } from "@/components/security/SecurityCenter";
-import {
-  downloadBackup,
-  getSyncStatus,
-  latestAutoConflictRun,
-  listSyncRuns,
-  saveSecret,
-  SyncConflictError,
-  testSyncProvider,
-  uploadBackup,
-  type SyncRun,
-  type SyncStatus,
-} from "@/lib/sync-api";
+import { PrivacyPanel } from "@/components/privacy/PrivacyPanel";
 import { Switch } from "@/components/ui/Switch";
 import {
   exportUsageOtlp,
@@ -86,7 +74,7 @@ const TABS = [
   { id: "models", label: "模型", icon: SparklesIcon },
   { id: "privacy", label: "隐私", icon: ShieldIcon },
   { id: "observability", label: "可观测性", icon: ActivityIcon },
-  { id: "backup", label: "同步与备份", icon: ArchiveRestoreIcon },
+  { id: "backup", label: "备份与导入", icon: ArchiveRestoreIcon },
   { id: "about", label: "关于", icon: InfoIcon },
 ] satisfies Array<{ id: TabId; label: string; icon: typeof SettingsIcon }>;
 
@@ -104,11 +92,6 @@ export default function SettingsPage() {
   const [shortcutSaved, setShortcutSaved] = useState("");
   const [shortcutStatus, setShortcutStatus] = useState<string | null>(null);
   const [desktopCaps, setDesktopCaps] = useState<Record<string, { available: boolean; reason?: string }>>({});
-  const [sync, setSync] = useState<SyncStatus | null>(null);
-  const [syncRuns, setSyncRuns] = useState<SyncRun[]>([]);
-  const [syncMessage, setSyncMessage] = useState<string | null>(null);
-  const [syncConflict, setSyncConflict] = useState<SyncConflictError | null>(null);
-  const [secrets, setSecrets] = useState({ sync_webdav_password: "", sync_s3_access_key: "", sync_s3_secret_key: "", sync_github_token: "", sync_passphrase: "" });
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const settingsInitialized = useRef(false);
@@ -146,7 +129,6 @@ export default function SettingsPage() {
       setLoaded(true);
     });
     void getDesktopCapabilities().then(setDesktopCaps);
-    void refreshSync();
   }, []);
 
   useEffect(() => {
@@ -201,79 +183,9 @@ export default function SettingsPage() {
     rememberSidebarPrefs(draft.show_projects, draft.show_provider_search);
   }, [draft]);
 
-  useEffect(() => {
-    if (!loaded) return;
-    const timer = window.setInterval(() => {
-      void Promise.allSettled([getSyncStatus(), listSyncRuns()]).then(
-        ([statusResult, runsResult]) => {
-          if (statusResult.status === "fulfilled") setSync(statusResult.value);
-          if (runsResult.status === "fulfilled") setSyncRuns(runsResult.value.runs);
-        }
-      );
-    }, 30000);
-    return () => window.clearInterval(timer);
-  }, [loaded]);
-
   const patch = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
   };
-
-  async function refreshSync() {
-    const [status, runs] = await Promise.allSettled([getSyncStatus(), listSyncRuns()]);
-    if (status.status === "fulfilled") setSync(status.value);
-    if (runs.status === "fulfilled") setSyncRuns(runs.value.runs);
-  }
-
-  async function handleSaveSecrets() {
-    setSyncMessage(null);
-    try {
-      for (const [name, value] of Object.entries(secrets)) {
-        if (value) await saveSecret(name, value);
-      }
-      setSecrets({ sync_webdav_password: "", sync_s3_access_key: "", sync_s3_secret_key: "", sync_github_token: "", sync_passphrase: "" });
-      setSyncMessage("凭据已保存");
-      await refreshSync();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "保存凭据失败");
-    }
-  }
-
-  async function handleSyncUpload(force?: "local") {
-    setSyncMessage(null);
-    setSyncConflict(null);
-    try {
-      const result = await uploadBackup(force);
-      setSyncMessage(`已上传 ${result.version}（${result.bytes} 字节）`);
-      await refreshSync();
-    } catch (err) {
-      if (err instanceof SyncConflictError) {
-        setSyncConflict(err);
-        return;
-      }
-      setError(err instanceof Error ? err.message : "上传失败");
-    }
-  }
-
-  async function handleSyncDownload() {
-    setSyncMessage(null);
-    try {
-      const result = await downloadBackup();
-      setSyncMessage(`已恢复 ${result.version}：${result.restored.join(", ")}`);
-      await refreshSync();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "下载恢复失败");
-    }
-  }
-
-  async function handleSyncTest() {
-    setSyncMessage(null);
-    try {
-      const result = await testSyncProvider();
-      setSyncMessage(`连接正常（${result.latency_ms}ms）`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "连接失败");
-    }
-  }
 
   async function applyDesktop(key: keyof AppSettings, value: AppSettings[keyof AppSettings]) {
     patch(key, value as never);
@@ -421,8 +333,6 @@ export default function SettingsPage() {
       setMessage(err instanceof Error ? err.message : "启动安装失败");
     }
   }
-
-  const autoConflictRun = latestAutoConflictRun(syncRuns);
 
   return (
     <section className="p-6">
@@ -739,7 +649,6 @@ export default function SettingsPage() {
 
           <SettingsCard title="共享与网关" description="本地网络安全和访问入口。">
             <LinkRow label="Gateway" value="端口、Token、局域网访问" href="/gateway" />
-            <LinkRow label="安全与共享" value="局域网分享、密钥和权限" href="/security" />
           </SettingsCard>
         </div>
       )}
@@ -805,18 +714,12 @@ export default function SettingsPage() {
 
       {activeTab === "privacy" && (
         <div className="space-y-5">
-          <SecurityCenter
-            embedded
-            initialTab="privacy"
-            visibleTabs={["privacy", "sharing"]}
-            title="隐私与共享"
-            description="请求离开本机前的脱敏、规则、审计，以及 Gateway 共享控制。"
-          />
-          <SettingsCard title="更多隐私控制" description="Magpie 隐私页中对应到 OpenTalos 的入口。">
-            <LinkRow label="订阅账号发现" value="扫描本机 Claude / ChatGPT / Copilot 等登录态" href="/subscriptions" />
+          <SettingsCard title="隐私与共享" description="请求离开本机前的脱敏、规则与审计。">
+            <PrivacyPanel embedded />
+          </SettingsCard>
+          <SettingsCard title="更多隐私控制" description="相关入口。">
             <LinkRow label="Agent 会话历史" value="查看本地 Agent 会话和来源" href="/conversations" />
             <LinkRow label="Gateway 请求记录" value="请求账本、保留与访问控制" href="/gateway" />
-            <LinkRow label="安全与共享" value="Gateway Keys、局域网共享、TLS/mTLS" href="/security" />
           </SettingsCard>
         </div>
       )}
@@ -885,131 +788,6 @@ export default function SettingsPage() {
 
       {activeTab === "backup" && (
         <div className="space-y-5">
-          <SettingsCard title="同步与备份" description="WebDAV / S3 / GitHub 真实上传与恢复；凭据单独保存，不进入导出。">
-            <SettingRow label="同步提供方" description="关闭时不安排自动备份。">
-              <select value={draft.sync_provider} onChange={(event) => patch("sync_provider", event.target.value as AppSettings["sync_provider"])} className={inputCls}>
-                <option value="none">未启用</option>
-                <option value="webdav">WebDAV</option>
-                <option value="s3">S3 兼容</option>
-                <option value="github">GitHub</option>
-              </select>
-            </SettingRow>
-            {draft.sync_provider === "webdav" && (
-              <>
-                <SettingRow label="WebDAV 地址"><input value={draft.sync_webdav_url} onChange={(e) => patch("sync_webdav_url", e.target.value)} placeholder="https://dav.example/backups" className={inputCls} /></SettingRow>
-                <SettingRow label="WebDAV 用户"><input value={draft.sync_webdav_user} onChange={(e) => patch("sync_webdav_user", e.target.value)} className={inputCls} /></SettingRow>
-              </>
-            )}
-            {draft.sync_provider === "s3" && (
-              <>
-                <SettingRow label="S3 Endpoint"><input value={draft.sync_s3_endpoint} onChange={(e) => patch("sync_s3_endpoint", e.target.value)} placeholder="https://s3.example" className={inputCls} /></SettingRow>
-                <SettingRow label="Region / Bucket">
-                  <div className="flex gap-2">
-                    <input value={draft.sync_s3_region} onChange={(e) => patch("sync_s3_region", e.target.value)} className={`${inputCls} w-32`} />
-                    <input value={draft.sync_s3_bucket} onChange={(e) => patch("sync_s3_bucket", e.target.value)} className={inputCls} />
-                  </div>
-                </SettingRow>
-                <SettingRow label="对象前缀"><input value={draft.sync_s3_prefix} onChange={(e) => patch("sync_s3_prefix", e.target.value)} className={inputCls} /></SettingRow>
-              </>
-            )}
-            {draft.sync_provider === "github" && (
-              <>
-                <SettingRow label="仓库" description="owner/repo。"><input value={draft.sync_github_repo} onChange={(e) => patch("sync_github_repo", e.target.value)} placeholder="owner/repo" className={inputCls} /></SettingRow>
-                <SettingRow label="目录"><input value={draft.sync_github_path} onChange={(e) => patch("sync_github_path", e.target.value)} className={inputCls} /></SettingRow>
-              </>
-            )}
-            <SettingRow label="自动备份 / 间隔 / 范围">
-              <div className="flex flex-wrap items-center gap-2">
-                <Switch label="自动备份" checked={draft.auto_backup} onChange={(value) => patch("auto_backup", value)} />
-                <input type="number" min={1} max={720} value={draft.backup_interval_hours} onChange={(e) => patch("backup_interval_hours", Number(e.target.value))} className={`${inputCls} w-20`} />
-                <input value={draft.backup_scopes} onChange={(e) => patch("backup_scopes", e.target.value)} className={`${inputCls} w-56`} />
-              </div>
-            </SettingRow>
-            <SettingRow label="凭据" description="留空表示不修改；保存后只显示是否已设置。">
-              <div className="grid gap-2 md:grid-cols-2">
-                {([
-                  ["sync_webdav_password", "WebDAV 密码"],
-                  ["sync_s3_access_key", "S3 Access Key"],
-                  ["sync_s3_secret_key", "S3 Secret Key"],
-                  ["sync_github_token", "GitHub Token"],
-                  ["sync_passphrase", "加密口令"],
-                ] as const).map(([name, label]) => (
-                  <input key={name} type="password" value={secrets[name]} placeholder={label} onChange={(e) => setSecrets((current) => ({ ...current, [name]: e.target.value }))} className={inputCls} />
-                ))}
-              </div>
-            </SettingRow>
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button type="button" onClick={() => void handleSaveSecrets()} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">保存凭据</button>
-              <button type="button" onClick={() => void handleSyncTest()} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">测试连接</button>
-              <button type="button" onClick={() => void handleSyncUpload()} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">立即上传</button>
-              <button type="button" onClick={() => void handleSyncDownload()} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-sidebar">下载并恢复</button>
-              {syncMessage && <span className="text-xs text-emerald-600">{syncMessage}</span>}
-            </div>
-            {syncConflict && (
-              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-                <p className="font-medium">远端备份与本地不同，请选择保留哪一方：</p>
-                <p className="mt-1">
-                  本地：{syncConflict.local?.version ?? "无记录"} · 远端：{syncConflict.remote?.version ?? "未知"}
-                </p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleSyncUpload("local")}
-                    className="rounded border border-amber-400 bg-white px-2 py-1 hover:bg-amber-100"
-                  >
-                    保留本地并覆盖远端
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleSyncDownload()}
-                    className="rounded border border-amber-400 bg-white px-2 py-1 hover:bg-amber-100"
-                  >
-                    保留远端并恢复本地
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSyncConflict(null)}
-                    className="rounded border border-border px-2 py-1 hover:bg-sidebar"
-                  >
-                    取消
-                  </button>
-                </div>
-              </div>
-            )}
-            {!syncConflict && autoConflictRun && (
-              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-                <p className="font-medium">
-                  自动备份因远端有更新的备份而跳过（{autoConflictRun.started_at.slice(0, 19)}）。请选择保留哪一方：
-                </p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleSyncUpload("local")}
-                    className="rounded border border-amber-400 bg-white px-2 py-1 hover:bg-amber-100"
-                  >
-                    保留本地并覆盖远端
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleSyncDownload()}
-                    className="rounded border border-amber-400 bg-white px-2 py-1 hover:bg-amber-100"
-                  >
-                    保留远端并恢复本地
-                  </button>
-                </div>
-              </div>
-            )}
-            <p className="text-xs text-text-secondary">
-              上次同步：{sync?.last_sync_at ?? "无"} · 版本 {sync?.last_version ?? "—"} · 方向 {sync?.last_direction ?? "—"}
-            </p>
-            {syncRuns.length > 0 && (
-              <div className="space-y-1 text-xs text-text-secondary">
-                {syncRuns.slice(0, 5).map((run) => (
-                  <p key={run.id}>{run.started_at.slice(0, 19)} · {run.direction} · {run.status}{run.error ? ` · ${run.error}` : ""}</p>
-                ))}
-              </div>
-            )}
-          </SettingsCard>
           <SettingsCard title="设置备份" description="导出或导入 OpenTalos 应用设置。">
             <div className="mt-3 flex flex-wrap gap-2">
               <button
@@ -1047,10 +825,11 @@ export default function SettingsPage() {
               />
             </div>
           </SettingsCard>
-          <SettingsCard title="Agent 与资源备份" description="配置、技能、MCP 和资源的版本化备份。">
-            <LinkRow label="资源库" value="技能、MCP、记忆、插件和备份" href="/resources" />
+          <SettingsCard title="相关配置" description="模型、Agent 与本地数据管理。">
             <LinkRow label="供应商" value="Provider 账号和模型配置" href="/providers" />
-            <LinkRow label="Agent" value="外部 Agent 配置事务和恢复" href="/agents" />
+            <LinkRow label="Agent" value="外部 Agent 配置与恢复" href="/agents" />
+            <LinkRow label="项目与文件" value="本地项目资料与文件" href="/projects" />
+            <LinkRow label="知识库" value="本地 RAG 索引与来源" href="/knowledge" />
           </SettingsCard>
         </div>
       )}

@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and 
 - Docker build accepts optional `UV_DEFAULT_INDEX` / `NPM_REGISTRY` build args for mirror-friendly builds; docs updated with local knowledge base and hybrid retrieval details.
 
 ### Removed
+- Removed low-value default product surfaces: billing center, enterprise identity/guardrails/security screens, subscription pool UI, plugins/media screens, complex resource library, cloud sync settings, and provider subscription section. Local privacy masking remains as a focused page.
 - Removed the entire AgentRL module: its standalone service, GPU/capture workers, desktop supervision, scripts packaging, web routes/API client/navigation, environment configuration, tests and docs.
 - Removed the simple/advanced UI mode toggle and mode state (`ui-mode`); navigation is now unified.
 

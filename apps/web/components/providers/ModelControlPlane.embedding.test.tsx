@@ -33,7 +33,6 @@ vi.mock("next/link", () => ({
     <a href={href} {...props}>{children}</a>
   ),
 }));
-vi.mock("@/lib/m7-api", () => ({ listSubscriptions: vi.fn(async () => []) }));
 vi.mock("@/lib/settings-api", () => ({
   getAppSettings: vi.fn(async () => ({
     provider_in_model_names: false, bare_model_ids: false, provider_first: false,

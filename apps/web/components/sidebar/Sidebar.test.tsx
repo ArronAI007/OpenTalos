@@ -47,7 +47,6 @@ test("unified sidebar lists every workbench and observability destination", asyn
   expect(screen.getByRole("link", { name: "项目与文件" })).toHaveAttribute("href", "/projects");
   expect(screen.getByRole("link", { name: "深度研究" })).toHaveAttribute("href", "/deepresearch");
   expect(screen.getByRole("link", { name: "历史会话" })).toHaveAttribute("href", "/conversations");
-  expect(screen.getByRole("link", { name: "资源库" })).toHaveAttribute("href", "/resources");
   expect(screen.getByRole("link", { name: "模型与供应商" })).toHaveAttribute("href", "/providers");
   expect(screen.getByRole("link", { name: "本地网关" })).toHaveAttribute("href", "/gateway");
   expect(screen.getByRole("link", { name: "路由" })).toHaveAttribute("href", "/routing");

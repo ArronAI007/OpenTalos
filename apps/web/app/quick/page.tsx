@@ -88,7 +88,7 @@ export default function QuickPanelPage() {
       <div className="mt-5 flex flex-wrap gap-2 text-sm">
         <Link href="/usage" className="rounded-lg border border-border px-3 py-1.5 hover:bg-sidebar">用量</Link>
         <Link href="/providers" className="rounded-lg border border-border px-3 py-1.5 hover:bg-sidebar">供应商</Link>
-        <Link href="/subscriptions" className="rounded-lg border border-border px-3 py-1.5 hover:bg-sidebar">订阅池</Link>
+        <Link href="/providers" className="rounded-lg border border-border px-3 py-1.5 hover:bg-sidebar">供应商</Link>
       </div>
     </section>
   );

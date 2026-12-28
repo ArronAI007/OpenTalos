@@ -18,10 +18,10 @@ const BASE = arg("base", "http://127.0.0.1:3010");
 const API = arg("api", "http://127.0.0.1:8400");
 const OUT = new URL("../e2e/screenshots/i18n/", import.meta.url).pathname;
 const ROUTES = [
-  "/", "/settings", "/usage", "/resources", "/providers", "/routing",
+  "/", "/settings", "/usage", "/providers", "/routing",
   "/routing-groups", "/agents", "/memory", "/mcp", "/skills", "/eval",
-  "/subscriptions", "/conversations", "/gateway", "/security",
-  "/privacy", "/plugins", "/deepresearch", "/quick",
+  "/conversations", "/gateway", "/privacy", "/deepresearch", "/quick",
+  "/experts", "/knowledge", "/projects",
 ];
 
 async function settings(patch) {

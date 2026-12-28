@@ -52,7 +52,6 @@ import {
   type RoutingMode,
   type UsageSummary,
 } from "@/lib/model-control-api";
-import { listSubscriptions, type SubscriptionAccount } from "@/lib/m7-api";
 import { displayModelName, type NamingSettings } from "@/lib/model-naming";
 import { getAppSettings } from "@/lib/settings-api";
 import { TrashIcon } from "@/components/ui/icons";
@@ -87,7 +86,6 @@ export function ModelControlPlane() {
   const [groups, setGroups] = useState<RoutingGroup[]>([]);
   const [quotas, setQuotas] = useState<QuotaSnapshot[]>([]);
   const [health, setHealth] = useState<AccountHealth[]>([]);
-  const [subscriptions, setSubscriptions] = useState<SubscriptionAccount[]>([]);
   const [prices, setPrices] = useState<ModelPrice[]>([]);
   const [priceCurrency, setPriceCurrencyState] = useState("USD");
   const [priceModel, setPriceModel] = useState("");
@@ -161,7 +159,6 @@ export function ModelControlPlane() {
       getOtlpSettings(),
       getEmbeddingConfig(),
       listAccountHealth(),
-      listSubscriptions(),
     ])
       .then(async ([
         nextPresets,
@@ -175,7 +172,6 @@ export function ModelControlPlane() {
         nextOtlp,
         nextEmbeddingConfig,
         nextHealth,
-        nextSubscriptions,
       ]) => {
         setPresets(nextPresets);
         setAccounts(nextAccounts);
@@ -194,7 +190,6 @@ export function ModelControlPlane() {
           max_total_chars: String(nextEmbeddingConfig.max_total_chars),
         });
         setHealth(nextHealth);
-        setSubscriptions(nextSubscriptions);
         const entries = await Promise.all(
           nextAccounts.map(async (account) => [
             account.id,
@@ -886,42 +881,6 @@ export function ModelControlPlane() {
           {embeddingConfigMessage && <span className="text-xs text-emerald-600">{embeddingConfigMessage}</span>}
         </div>
       </div>
-
-      <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-sm font-medium">订阅账号</h3>
-        <Link href="/subscriptions" className="text-xs text-accent hover:underline">
-          管理订阅池
-        </Link>
-      </div>
-      {subscriptions.length === 0 ? (
-        <p className="mb-5 text-sm text-text-secondary">还没有订阅账号。</p>
-      ) : (
-        <div className="mb-6 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {subscriptions.map((account) => (
-            <div key={account.id} className="rounded-xl border border-border bg-surface p-3">
-              <div className="flex items-start gap-3">
-                <ProviderIcon provider={account.provider} size={34} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{account.name}</p>
-                  <p className="text-xs text-text-secondary">{account.provider}</p>
-                </div>
-                <span className={account.signed_in ? "text-xs text-emerald-600" : "text-xs text-text-secondary"}>
-                  {account.signed_in ? "已登录" : "未登录"}
-                </span>
-              </div>
-              <div className="mt-3 flex flex-wrap gap-1 text-[11px] text-text-secondary">
-                <span className="rounded-full bg-sidebar px-2 py-0.5">订阅</span>
-                <span className="rounded-full bg-sidebar px-2 py-0.5">{account.models.length} 模型</span>
-              </div>
-              <div className="mt-2 flex flex-wrap gap-1">
-                {account.models.slice(0, 5).map((model) => (
-                  <span key={model} className="rounded border border-border px-1.5 py-0.5 text-[10px] text-text-secondary">{model}</span>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
 
       <div className="mb-3 flex items-center justify-between">
         <div>

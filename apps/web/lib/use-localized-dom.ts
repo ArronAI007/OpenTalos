@@ -2106,6 +2106,7 @@ const EN: Record<string, string> = {
   "专家": "Experts",
   "连接器": "Connectors",
   "管理专属 Agent、可复用技能，以及 MCP 外部工具与数据源连接。": "Manage custom agents, reusable skills, and MCP connectors for external tools and data sources.",
+  "备份与导入": "Backup & import",
 };
 
 const ATTRS = ["placeholder", "aria-label", "title"] as const;
