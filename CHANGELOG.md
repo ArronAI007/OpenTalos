@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and 
 - Docker build accepts optional `UV_DEFAULT_INDEX` / `NPM_REGISTRY` build args for mirror-friendly builds; docs updated with local knowledge base and hybrid retrieval details.
 
 ### Removed
+- Removed the remaining enterprise backend modules (`billing_platform`, `identity_platform`, `governance_platform`, `guardrail_platform`) and their Gateway/CLI integrations; the Gateway now runs without billing/governance/guardrail middleware.
 - Removed obsolete sync/subscription/media/plugin backend modules and API routes (`sync_routes`, `billing_routes`, `identity_routes`, `governance_routes`, `guardrail_routes`, plugin/subscription/media packages); kept local privacy masking and Gateway sharing config through a slimmed M7 router.
 - Removed low-value default product surfaces: billing center, enterprise identity/guardrails/security screens, subscription pool UI, plugins/media screens, complex resource library, cloud sync settings, and provider subscription section. Local privacy masking remains as a focused page.
 - Removed the entire AgentRL module: its standalone service, GPU/capture workers, desktop supervision, scripts packaging, web routes/API client/navigation, environment configuration, tests and docs.

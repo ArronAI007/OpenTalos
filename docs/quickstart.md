@@ -79,7 +79,7 @@ curl -sf -o /dev/null http://127.0.0.1:3010/
 
 ## 7. 下一步
 
-- 多模型与订阅账号：见 [workflows/multi-provider.md](workflows/multi-provider.md)。
+- 多模型与 Provider：见 [workflows/multi-provider.md](workflows/multi-provider.md)。
 - 本地 Gateway 接入外部 Agent：见 [workflows/local-gateway.md](workflows/local-gateway.md)。
 - 外部 Agent 会话聚合：见 [workflows/external-agent.md](workflows/external-agent.md)。
 - 评估与观测演示：见 [workflows/eval-observability.md](workflows/eval-observability.md)。

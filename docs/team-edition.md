@@ -1,10 +1,6 @@
 # Team Edition 与 022 缺口处置
 
-OpenTalos 的核心定位是**本地优先的 AI 控制台（Local-first AI Control Plane）**。017–021 已实现的租户、钱包计费、OIDC/短时密钥、套餐限流、安全护栏与 Embeddings 能力保留在代码库中，作为**可选的 Team Edition（自托管团队版）能力**：
-
-- 不进入开源 v1 首屏主宣传与首次启动主路径；
-- 开源 v1 三个月内不继续扩张企业级 MaaS 特性；
-- 需要团队治理的用户可在自托管环境按需启用；具体部署/权限边界见仓库配置与后续 Team Edition 文档。
+OpenTalos 当前定位是**本地优先的 AI 工作台与控制面（Local-first AI Workbench & Control Plane）**。原先 017–021 的企业级模块（多租户钱包计费、OIDC/短时密钥、套餐限流、安全护栏、订阅账号池、插件平台、媒体生成、云同步等）已从主代码库移除，不再作为可选能力随核心产品分发。本文件保留为后续独立 Team Edition 规划的缺口参考。
 
 > 评估基线：`specs/022-maas-gap-analysis/spec.md` 的 37 条缺口（G-01–G-37）。开源 v1 **只保留**与采纳/传播直接相关的 4 个子集，其余 33 条进入 Team Edition Backlog（不阻塞 v1.0）。
 

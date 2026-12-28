@@ -9,7 +9,7 @@
 </div>
 
 > 一个桌面应用与本地工作台/控制面：统一管理模型 Provider、API Key、本地 OpenAI 兼容 Gateway、Agent 任务、Skills/MCP、项目文件、本地知识库与用量观测；数据、密钥、会话和用量记录留在本机。
-> 默认体验聚焦 **工作台 + 控制台**；企业治理能力仅作为独立文档中的可选 Team Edition 扩展，不进入默认叙事。
+> 默认体验聚焦 **工作台 + 控制台**；企业治理、订阅账号池、插件平台、云同步等能力已从主代码库移除，仅保留必要的规划文档。
 
 > **Demo GIF 占位**：发布前替换为真实录制的 10 秒演示（Provider 切换 + 流式对话 + 外部 Agent 会话）。
 
@@ -66,7 +66,7 @@ OpenTalos 的定位是 **本地优先的 AI 工作台与控制面**：不追逐�
 
 - 本地数据目录、密钥存储、日志与 Trace 说明见 [docs/privacy.md](docs/privacy.md)；数据与密钥默认保留在本机。
 - 遥测默认关闭；任何外部上报都需显式同意并支持关闭。
-- 订阅账号池属于实验性可选能力，不进入默认工作台叙事，也不绕过厂商认证/配额条款；合规说明见 [docs/subscription-compliance.md](docs/subscription-compliance.md)。
+- 订阅账号池已从核心产品移除；相关合规说明仅作为历史记录保留于 [docs/subscription-compliance.md](docs/subscription-compliance.md)。
 
 ## 社区与贡献
 

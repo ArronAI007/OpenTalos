@@ -9,7 +9,7 @@
 </div>
 
 > A desktop app and local workbench/control plane that unifies model providers, API keys, a local OpenAI-compatible gateway, agent tasks, skills/MCP, project files, local knowledge, and usage observability — while keeping data, keys, sessions, and usage on your machine.
-> The default experience focuses on **Workbench + Console**; enterprise governance remains an optional Team Edition extension in separate docs, not part of the core narrative.
+> The default experience focuses on **Workbench + Console**; enterprise governance, subscription pooling, plugin platform, and cloud sync have been removed from the core codebase, with only planning docs retained.
 
 > **Demo GIF placeholder**: replace with a real 10-second recording (provider switch + streaming chat + external agent sessions) before release.
 
@@ -66,7 +66,7 @@ OpenTalos is positioned as a **local-first AI workbench and control plane**: not
 
 - Local data directories, key storage, logs, and traces are documented in [docs/privacy.md](docs/privacy.md); data and keys stay local by default.
 - Telemetry is off by default; any external reporting requires explicit opt-in and can be disabled.
-- Subscription account pooling is an experimental optional capability outside the default workbench narrative and never bypasses provider authentication or quota terms; see [docs/subscription-compliance.md](docs/subscription-compliance.md).
+- Subscription account pooling has been removed from the core product; the compliance note is retained only as historical context in [docs/subscription-compliance.md](docs/subscription-compliance.md).
 
 ## Community
 

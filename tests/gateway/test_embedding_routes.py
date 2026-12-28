@@ -48,7 +48,7 @@ class FakeEmbeddingUpstream:
                 "usage": {"prompt_tokens": 7, "total_tokens": 7}}
 
 
-async def _client(tmp_path, monkeypatch, *, upstream=None, billing=None):
+async def _client(tmp_path, monkeypatch, *, upstream=None):
     db = tmp_path / "embed.db"
     monkeypatch.setenv("OPENTALOS_DB_PATH", str(db))
     monkeypatch.delenv("OPENTALOS_BILLING_ENABLED", raising=False)
@@ -66,7 +66,6 @@ async def _client(tmp_path, monkeypatch, *, upstream=None, billing=None):
     app = create_app(
         GatewayService(store, upstreams={"openai-compatible": fake}),
         access_store=GatewayAccessStore(db),
-        billing_service=billing,
     )
     client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
     return client, fake, store, account
