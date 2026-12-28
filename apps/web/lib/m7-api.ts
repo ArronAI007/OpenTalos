@@ -65,13 +65,15 @@ export async function updatePrivacySettings(
   patch: Partial<PrivacySettings>,
 ): Promise<PrivacySettings> {
   return fetchJson(`${M7_API_URL}/api/m7/privacy/settings`, {
-    method: "PUT",
+    method: "PATCH",
     body: JSON.stringify(patch),
   });
 }
 
 export async function listPrivacyRules(): Promise<PrivacyRule[]> {
-  return fetchJson(`${M7_API_URL}/api/m7/privacy/rules`, { cache: "no-store" });
+  return fetchJson<{ rules: PrivacyRule[] }>(`${M7_API_URL}/api/m7/privacy/rules`, {
+    cache: "no-store",
+  }).then((data) => data.rules);
 }
 
 export async function savePrivacyRule(input: {
@@ -112,22 +114,24 @@ export interface PrivacyMaskingRequest {
 }
 
 export async function listPrivacyRequests(limit = 30): Promise<PrivacyMaskingRequest[]> {
-  return fetchJson(
+  return fetchJson<{ requests: PrivacyMaskingRequest[] }>(
     `${M7_API_URL}/api/m7/privacy/requests?limit=${encodeURIComponent(String(limit))}`,
     { cache: "no-store" },
-  );
+  ).then((data) => data.requests);
 }
 
 export async function listPrivacyAudit(): Promise<PrivacyAuditEntry[]> {
-  return fetchJson(`${M7_API_URL}/api/m7/privacy/audit`, { cache: "no-store" });
+  return fetchJson<{ audit: PrivacyAuditEntry[] }>(`${M7_API_URL}/api/m7/privacy/audit`, {
+    cache: "no-store",
+  }).then((data) => data.audit);
 }
 
 export async function getSharingConfig(): Promise<SharingConfig> {
-  return fetchJson(`${M7_API_URL}/api/m7/sharing`, { cache: "no-store" });
+  return fetchJson(`${M7_API_URL}/api/m7/sharing/config`, { cache: "no-store" });
 }
 
 export async function updateSharingConfig(patch: Partial<SharingConfig>): Promise<SharingConfig> {
-  return fetchJson(`${M7_API_URL}/api/m7/sharing`, {
+  return fetchJson(`${M7_API_URL}/api/m7/sharing/config`, {
     method: "PUT",
     body: JSON.stringify(patch),
   });
