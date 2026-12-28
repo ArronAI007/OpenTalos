@@ -1,5 +1,6 @@
-export const M7_API_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8400";
+export const M7_API_URL = (
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8400"
+).replace(/\/+$/, "");
 
 export function m7Endpoint(path: string): string {
   return `${M7_API_URL}/api/m7${path.startsWith("/") ? path : `/${path}`}`;
