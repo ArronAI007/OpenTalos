@@ -20,10 +20,8 @@ describe("unified sidebar navigation", () => {
       "知识库",
       "项目与文件",
       "深度研究",
-      "历史会话",
       "模型与供应商",
       "本地网关",
-      "路由",
       "用量与成本",
       "评估中心",
     ]);
@@ -63,7 +61,7 @@ describe("unified sidebar navigation", () => {
       label: "路由组",
     });
     expect(navigationItemForPath("/routing")).toEqual({
-      section: "控制台",
+      section: "设置",
       label: "路由",
     });
     expect(navigationItemForPath("/providers/import")).toEqual({

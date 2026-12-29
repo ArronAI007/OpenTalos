@@ -34,7 +34,6 @@ import {
   LayoutGridIcon,
   LibraryIcon,
   MessageCircleIcon,
-  MessageSquareIcon,
   PinIcon,
   SearchIcon,
   SettingsIcon,
@@ -67,10 +66,8 @@ export function SidebarRail({ onExpand, onOpenSearch, className }: SidebarRailPr
     { href: "/knowledge", label: "知识库", icon: <BrainIcon /> },
     { href: "/projects", label: "项目与文件", icon: <LibraryIcon /> },
     { href: "/deepresearch", label: "深度研究", icon: <TelescopeIcon /> },
-    { href: "/conversations", label: "历史会话", icon: <MessageSquareIcon /> },
     { href: "/providers", label: "模型与供应商", icon: <TerminalIcon /> },
     { href: "/gateway", label: "本地网关", icon: <LayoutGridIcon /> },
-    { href: "/routing", label: "路由", icon: <LayoutGridIcon /> },
     { href: "/usage", label: "用量与成本", icon: <ChartBarIcon /> },
     { href: "/eval", label: "评估中心", icon: <ChartBarIcon /> },
   ];
@@ -414,17 +411,23 @@ export function TaskList() {
 
   return (
     <section aria-label="任务历史" className="flex min-h-0 flex-1 flex-col border-t border-border/60 pt-2">
-      <div className="flex shrink-0 items-center justify-between px-3 py-2">
+      <div className="flex shrink-0 items-center justify-between px-3 py-1.5">
         <button
           type="button"
           onClick={toggleRecent}
           aria-expanded={showRecent}
-          className="flex items-center gap-1.5 text-sm font-normal text-text-secondary hover:text-text"
+          className="flex items-center gap-1.5 text-xs font-medium text-text-secondary hover:text-text"
         >
           {showRecent ? <ChevronDownIcon width={13} height={13} /> : <ChevronRightIcon width={13} height={13} />}
           <ClockIcon width={14} height={14} />
           最近
         </button>
+        <Link
+          href="/conversations"
+          className="rounded px-1.5 py-0.5 text-[11px] text-text-secondary hover:bg-surface hover:text-text"
+        >
+          全部
+        </Link>
       </div>
       {showRecent && (
         <div className="min-h-0 flex-1 overflow-y-auto">

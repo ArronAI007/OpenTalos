@@ -140,7 +140,7 @@ export function Sidebar({
         href={item.href}
         onClick={onCloseMobile}
         aria-current={active ? "page" : undefined}
-        className={`group relative flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-sm transition-all ${
+        className={`group relative flex items-center gap-2 rounded-lg px-2 py-1 text-sm transition-all ${
           active
             ? "bg-surface font-medium text-text shadow-sm ring-1 ring-border"
             : "text-text hover:bg-surface/75"
@@ -149,17 +149,17 @@ export function Sidebar({
         {active && (
           <span
             aria-hidden="true"
-            className="absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-accent"
+            className="absolute left-0 top-1/2 h-3 w-0.5 -translate-y-1/2 rounded-full bg-accent"
           />
         )}
         <span
-          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-colors ${
+          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md transition-colors ${
             active
               ? "bg-accent/10 text-accent"
               : "text-text-secondary group-hover:bg-background group-hover:text-accent"
           }`}
         >
-          <Icon width={16} height={16} />
+          <Icon width={14} height={14} />
         </span>
         <span className="min-w-0 truncate">{item.label}</span>
       </Link>
@@ -212,13 +212,13 @@ export function Sidebar({
           </Link>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="space-y-1 px-0.5 pt-2">
+        <div className="max-h-[52vh] shrink-0 overflow-y-auto px-0.5 pt-1.5">
+          <div className="space-y-0.5">
             {NAVIGATION_GROUPS.map((group, index) => (
               <div key={group.id}>
-                {index > 0 && <div className="mx-2 my-2 border-t border-border/70" />}
+                {index > 0 && <div className="mx-2 my-1.5 border-t border-border/70" />}
                 {group.label && (
-                  <p className="flex items-center gap-1.5 px-2 pb-1 pt-1 text-[10px] font-semibold tracking-[0.14em] text-text-secondary/80">
+                  <p className="flex items-center gap-1.5 px-2 pb-0.5 pt-0.5 text-[10px] font-semibold tracking-[0.14em] text-text-secondary/80">
                     <span
                       aria-hidden="true"
                       className={`h-1.5 w-1.5 rounded-full ${
@@ -228,21 +228,17 @@ export function Sidebar({
                     {group.label}
                   </p>
                 )}
-                <div className="space-y-1">{group.items.map(renderNavItem)}</div>
+                <div className="space-y-0.5">{group.items.map(renderNavItem)}</div>
               </div>
             ))}
           </div>
-          <TaskList />
         </div>
+        <TaskList />
 
-        <div className="mx-0.5 mt-2 shrink-0 rounded-xl border border-border bg-surface p-2.5">
-          <div className="flex items-center gap-1.5 text-xs font-medium text-text">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            本地优先
-          </div>
-          <p className="mt-1 text-[11px] leading-4 text-text-secondary">
-            数据、密钥与知识库保存在本机
-          </p>
+        <div className="mx-1 mt-1 flex shrink-0 items-center gap-1.5 px-1 text-[11px] text-text-secondary">
+          <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+          <span className="shrink-0 font-medium text-text">本地优先</span>
+          <span className="truncate">· 数据保存在本机</span>
         </div>
         <div className="mt-1 shrink-0 border-t border-border/70 px-0.5 pt-2">
           <div className="flex items-center gap-1">

@@ -40,7 +40,6 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
       { href: "/knowledge", label: "知识库", icon: "memory" },
       { href: "/projects", label: "项目与文件", icon: "library" },
       { href: "/deepresearch", label: "深度研究", icon: "deepresearch" },
-      { href: "/conversations", label: "历史会话", icon: "conversation" },
     ],
   },
   {
@@ -49,7 +48,6 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
     items: [
       { href: "/providers", label: "模型与供应商", icon: "provider" },
       { href: "/gateway", label: "本地网关", icon: "gateway" },
-      { href: "/routing", label: "路由", icon: "route" },
       { href: "/usage", label: "用量与成本", icon: "usage" },
       { href: "/eval", label: "评估中心", icon: "eval" },
     ],
@@ -109,6 +107,9 @@ export function navigationItemForPath(
   }
   if (pathname === "/skills" || pathname.startsWith("/skills/")) {
     return { section: "工作台", label: "专家·技能·连接器" };
+  }
+  if (pathname === "/conversations" || pathname.startsWith("/conversations/")) {
+    return { section: "工作台", label: "历史会话" };
   }
 
   // Exact matches win over prefix matches so /providers stays in 控制台 while

@@ -57,6 +57,7 @@ test("renders a compact recent-task list with dates and hover actions", async ()
   expect(await screen.findByText("最近")).toBeInTheDocument();
   expect(await screen.findByText("任务一")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "搜索全部" })).toBeNull();
+  expect(screen.getByRole("link", { name: "全部" })).toHaveAttribute("href", "/conversations");
   expect(screen.queryByRole("button", { name: /新建任务/ })).not.toBeInTheDocument();
 
   const toggle = screen.getByRole("button", { name: /最近/ });

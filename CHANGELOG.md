@@ -29,6 +29,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and 
 - Desktop service supervision now includes the DeepResearch service (`:8441`), with configurable data directory, CORS, bundled package imports, and health supervision so the `/deepresearch` page works in packaged builds.
 
 ### Changed
+- Compacted sidebar dense mode: tighter menu rows, removed duplicate 路由/历史会话 entries (history accessible via 最近 → 全部), single-line local-first status, and independently scrollable recent task list.
 - Improved sidebar visual hierarchy: distinct section labels/dividers, clearer inactive text colors, icon containers, accent-colored active items and rail highlights.
 - Home is now a WorkBuddy-style workbench: centered greeting, scenario category tabs, large composer with local-first/model status footer, suggestion pills, and hidden breadcrumb/top bar on the home page.
 - Added 专家·技能·连接器 hub (`/experts`) with 专家 / 技能 / 连接器 tabs so the sidebar entry covers agents, skills, and MCP connectors instead of only skills.
